@@ -392,11 +392,16 @@ class StockBalanceGroupOut(StockBalanceOut):
     минимальный ``balance_id`` группы, ``product_id``/``product_sku`` —
     артикул-представитель (SKU с минимальным ``product_id``, канонического
     артикула нет).
+
+    ``rows`` заполняется только в режиме ``?group_by=article``: это верхний
+    уровень «артикул (группа эквивалентов) + качество», а ``rows`` — его
+    складские строки по осям. В режиме ``row`` (по умолчанию) поле ``None``.
     """
 
     alias_group_key: int
     alias_group_skus: list[str] = Field(default_factory=list)
     items: list[StockBalanceItemOut] = Field(default_factory=list)
+    rows: list[StockBalanceGroupOut] | None = None
 
 
 class StockBalancesListResponse(BaseModel):
@@ -697,6 +702,21 @@ class _BalanceGroupView:
     refreshed_at: str | None
 
 
+@dataclass(slots=True)
+class _BalanceArticleView:
+    """Верхний уровень группировки: артикул (группа эквивалентов) + качество.
+
+    Суммы считаются по всем складским строкам артикула — участкам, размерам и
+    группам операций. Годное и брак не смешиваются: качество входит в ключ.
+    """
+
+    key: int
+    skus: tuple[str, ...]
+    quality: str
+    total_qty: Decimal
+    rows: list[_BalanceGroupView]
+
+
 def _quality_value(value) -> str:
     """Значение качества строкой: у ``str``-enum это ``.value``, а не ``repr``."""
     return value.value if isinstance(value, QualityState) else str(value)
@@ -912,13 +932,97 @@ def _serialize_balance_group(view: _BalanceGroupView) -> StockBalanceGroupOut:
     )
 
 
+def _group_balance_articles(
+    views: list[_BalanceGroupView],
+) -> list[_BalanceArticleView]:
+    """Свернуть складские строки в группы «артикул + качество».
+
+    Артикул — группа эквивалентов (#394/ADR-0073): A и B на разных складах
+    остаются одним артикулом. Качество — часть ключа, чтобы годное и брак
+    никогда не попадали в одну сумму. Сумма — по всем осям строки (участок,
+    размер, пройденные операции): это ответ на «сколько артикула всего».
+    """
+    articles: dict[tuple[int, str], _BalanceArticleView] = {}
+    for view in views:
+        key = (view.group.key, view.quality)
+        existing = articles.get(key)
+        if existing is None:
+            articles[key] = _BalanceArticleView(
+                key=view.group.key,
+                skus=view.group.skus,
+                quality=view.quality,
+                total_qty=view.total_qty,
+                rows=[view],
+            )
+        else:
+            existing.total_qty += view.total_qty
+            existing.rows.append(view)
+    return list(articles.values())
+
+
+def _article_representative(view: _BalanceArticleView) -> _BalanceGroupView:
+    """Строка-представитель артикула: первая по полному ключу остатка."""
+    return min(view.rows, key=_balance_group_tiebreaker)
+
+
+# Поле ``?sort=`` → значение группы-артикула. Оси, которые внутри артикула
+# разные (участок, размер, операции), сортируются по строке-представителю —
+# иначе «сортировка по участку» была бы неопределённой.
+_ARTICLE_GROUP_SORT_KEYS = {
+    "sku": lambda view: ", ".join(view.skus) if view.skus else None,
+    "quantity": lambda view: view.total_qty,
+    "operations": lambda view: _article_representative(view).operations_label,
+    "quality": lambda view: view.quality,
+    "location": lambda view: _article_representative(view).representative.location_name,
+    "product_id": lambda view: (
+        _article_representative(view).representative.balance.product_id
+    ),
+}
+
+
+def _article_group_tiebreaker(view: _BalanceArticleView):
+    """Стабильный порядок артикулов между страницами: представитель + качество."""
+    return (
+        _article_representative(view).representative.balance.product_id,
+        view.quality,
+    )
+
+
+def _serialize_balance_article(view: _BalanceArticleView) -> StockBalanceGroupOut:
+    """Артикул → строка ответа: сумма по всем осям и раскрытие ``rows``.
+
+    Поля-представители (участок, размер, операции, SKU) в шапке артикула
+    условны — панель их не печатает; контракт базовой строки их требует.
+    """
+    rows = sorted(view.rows, key=_balance_group_tiebreaker)
+    serialized_rows = [_serialize_balance_group(row) for row in rows]
+    first = serialized_rows[0]
+    return StockBalanceGroupOut(
+        id=min(row.id for row in serialized_rows),
+        product_id=first.product_id,
+        product_sku=first.product_sku,
+        location_id=first.location_id,
+        location_name=first.location_name,
+        quality_state=first.quality_state,
+        balance_qty=str(view.total_qty),
+        dimensions=first.dimensions,
+        dimensions_label=first.dimensions_label,
+        completed_operations=first.completed_operations,
+        completed_stages=first.completed_stages,
+        refreshed_at=first.refreshed_at,
+        alias_group_key=view.key,
+        alias_group_skus=list(view.skus),
+        items=[item for row in serialized_rows for item in row.items],
+        rows=serialized_rows,
+    )
+
+
 def _serialize_balance(
     row: StockBalance,
     location_name: str | None,
     product_sku: str | None = None,
     completed_stages: list[StockBalanceCompletedStageOut] | None = None,
-) -> StockBalanceOut:
-    return StockBalanceOut(
+) -> StockBalanceOut:    return StockBalanceOut(
         id=row.id,
         product_id=row.product_id,
         product_sku=product_sku,
@@ -1009,6 +1113,14 @@ async def list_balances(
         default="sku:asc",
         description="Сортировка через запятую: field:asc|desc, например quantity:desc,location:asc",
     ),
+    group_by: Literal["row", "article"] = Query(
+        default="row",
+        description=(
+            "row — строка на оси (участок, качество, размер, операции); "
+            "article — верхний уровень «артикул + качество» с суммой по всем "
+            "осям и раскрытием rows. Пагинация и total — по выбранному уровню."
+        ),
+    ),
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
@@ -1020,6 +1132,13 @@ async def list_balances(
     пройденные операции)``, а не отдельная ``StockBalance`` (спека §7–§8,
     ADR-0073): склад, где A и B — один профиль, показывает одну кучу.
     ``balance_qty`` — сумма по группе, ``items`` — фактические SKU-строки.
+
+    ``?group_by=article`` поднимает ещё один уровень: артикул (та же группа
+    эквивалентов) + качество, сумма по всем участкам, размерам и группам
+    операций, а складские строки уезжают в ``rows``. Качество в ключе, чтобы
+    годное и брак не складывались; размеры внутри артикула суммируются — это
+    тот же счёт штук, что у «свободно на складах» (#207). Пагинация, ``total``
+    и сортировка считаются по уровню, который запросили.
 
     Группировка, фильтрация по члену группы, сортировка и пагинация считаются
     в Python на сервере: замыкание ``Product.aliases`` живёт на чтение, и
@@ -1087,6 +1206,23 @@ async def list_balances(
 
     ops_dict = await resolve_operations_dictionary(db)
     views = [_build_balance_group_view(group, ops_dict) for group in visible]
+    if group_by == "article":
+        articles = _group_balance_articles(views)
+        ordered_articles = sort_items(
+            articles,
+            sort_clauses,
+            _ARTICLE_GROUP_SORT_KEYS,
+            nulls_last=BALANCE_SORT_NULLS_LAST_FIELDS,
+            tiebreaker=_article_group_tiebreaker,
+        )
+        total = len(ordered_articles)
+        page = ordered_articles[offset : offset + limit]
+        return StockBalancesListResponse(
+            balances=[_serialize_balance_article(view) for view in page],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
     ordered = sort_items(
         views,
         sort_clauses,

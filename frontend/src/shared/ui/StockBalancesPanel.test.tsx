@@ -258,6 +258,62 @@ describe("StockBalancesPanel: группы эквивалентов приход
   });
 });
 
+describe("StockBalancesPanel: группировка по артикулу", () => {
+  /** Верхний уровень: один артикул, две складские строки, сумма 4286. */
+  const article = entry(1, {
+    product_sku: "SKU-ALS",
+    alias_group_skus: ["SKU-ALS"],
+    balance_qty: "4286",
+    items: [item(11, { product_id: 1, sku: "SKU-ALS", quantity: "2300" })],
+    rows: [
+      entry(11, {
+        product_sku: "SKU-ALS",
+        location_name: "Склад сырья",
+        balance_qty: "2300",
+        items: [item(11, { product_id: 1, sku: "SKU-ALS", quantity: "2300" })],
+      }),
+      entry(12, {
+        product_sku: "SKU-ALS",
+        location_name: "Дробеструй",
+        balance_qty: "1986",
+        items: [item(12, { product_id: 1, sku: "SKU-ALS", quantity: "1986" })],
+      }),
+    ],
+  });
+
+  beforeEach(() => {
+    vi.mocked(getStockBalances).mockResolvedValue({
+      balances: [article],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it("свёрнутый артикул показывает сумму, а складские строки — только после раскрытия", async () => {
+    renderPanel([1]);
+
+    const articleRow = await screen.findByTestId("stock-balance-article-1");
+    expect(articleRow.textContent).toContain("SKU-ALS");
+    expect(articleRow.textContent).toContain("×2");
+    expect(articleRow.textContent).toContain("4286");
+    // Строки артикула скрыты, пока шапка свёрнута.
+    expect(screen.queryByText("2300")).toBeNull();
+    expect(screen.queryByText("1986")).toBeNull();
+
+    fireEvent.click(articleRow);
+    await waitFor(() => expect(screen.getByText("2300")).toBeTruthy());
+    expect(screen.getByText("1986")).toBeTruthy();
+  });
+
+  it("всегда просит у сервера верхний уровень «артикул»", async () => {
+    renderPanel([1]);
+    await screen.findByTestId("stock-balance-article-1");
+
+    expect(vi.mocked(getStockBalances).mock.calls[0]?.[0]?.group_by).toBe("article");
+  });
+});
+
 describe("StockBalancesPanel: порядок по умолчанию", () => {
   /** Сервер отдал порядок, который клиент НЕ должен переставлять. */
   const serverRows: StockBalanceEntry[] = [

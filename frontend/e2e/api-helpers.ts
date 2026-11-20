@@ -664,9 +664,10 @@ export async function apiGetStockBalances(productId: number): Promise<StockBalan
  * Строка списка `GET /api/stock/balance` — группа эквивалентов на осях
  * `(участок, качество, размер, операции)` (спека §8, ADR-0073).
  *
- * `balance_qty` — сумма группы, `items` — её фактические SKU-строки. Форма
- * повторяет `backend/app/stock/api.py::StockBalanceGroupOut`; SKU-уровень
- * остаётся у `apiGetStockBalances` (`by-product`).
+ * `balance_qty` — сумма группы, `items` — её фактические SKU-строки. С
+ * `group_by=article` верхний уровень — артикул (сумма по всем осям), а его
+ * складские строки лежат в `rows`. SKU-уровень остаётся у
+ * `apiGetStockBalances` (`by-product`).
  */
 export type StockBalanceGroupRow = StockBalanceRow & {
   alias_group_key: number;
@@ -677,16 +678,25 @@ export type StockBalanceGroupRow = StockBalanceRow & {
     sku: string | null;
     quantity: string;
   }>;
+  rows?: StockBalanceGroupRow[] | null;
 };
 
 /** Группы остатков с серверной суммой и раскрытием до SKU. */
 export async function apiGetStockBalanceGroups(
-  params: { search?: string; productId?: number; locationId?: number; limit?: number; offset?: number } = {},
+  params: {
+    search?: string;
+    productId?: number;
+    locationId?: number;
+    limit?: number;
+    offset?: number;
+    groupBy?: "row" | "article";
+  } = {},
 ): Promise<{ balances: StockBalanceGroupRow[]; total: number; limit: number; offset: number }> {
   const query = new URLSearchParams();
   if (params.search) query.set("search", params.search);
   if (params.productId !== undefined) query.set("product_id", String(params.productId));
   if (params.locationId !== undefined) query.set("location_id", String(params.locationId));
+  if (params.groupBy) query.set("group_by", params.groupBy);
   query.set("limit", String(params.limit ?? 500));
   query.set("offset", String(params.offset ?? 0));
   const res = await fetch(`${BACKEND_URL}/api/stock/balance?${query.toString()}`, {

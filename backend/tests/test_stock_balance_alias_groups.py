@@ -500,3 +500,138 @@ async def test_alias_groups_read_does_not_grow_with_rows(
 
     assert second["total"] == first["total"] + 5
     assert second_count == first_count, (first_count, second_count)
+
+
+# ─── group_by=article: верхний уровень «артикул + качество» ──────────────────
+
+
+async def test_article_mode_sums_across_locations_dimensions_and_operations(
+    client: AsyncClient, session: AsyncSession,
+) -> None:
+    """Артикул — одна строка с суммой по всем осям, раскрытие — в ``rows``.
+
+    Тот же ALS-1290 из демо: сырьё 2,7 м, дробеструй 0,9 м до и после
+    операции, готовый 0,9 м. Четыре складские строки — один артикул.
+    """
+    user = await _make_user(session)
+    _auth(client, user)
+    raw = await _make_location(session, code="ART-RAW")
+    finished = await _make_location(session, code="ART-FIN")
+    shot = await _make_operation(session, code="ART-SHOT", name="Дробеструй", sort_order=10)
+    product = await _make_product(session, sku="ART-ALS-1290")
+
+    await _seed(
+        session, product=product, location=raw, quantity=2300, user_id=user.id,
+        dimensions=DIMS_27,
+    )
+    await _seed(
+        session, product=product, location=shot, quantity=546, user_id=user.id,
+        dimensions={"length_mm": 900},
+    )
+    await _seed(
+        session, product=product, location=shot, quantity=1140, user_id=user.id,
+        dimensions={"length_mm": 900}, operations=["ART-SHOT"],
+    )
+    await _seed(
+        session, product=product, location=finished, quantity=300, user_id=user.id,
+        dimensions={"length_mm": 900},
+    )
+
+    body = await _list_balances(client, group_by="article", location_ids=[raw.id, finished.id, shot.id])
+    assert body["total"] == 1, body
+    article = body["balances"][0]
+    assert article["balance_qty"] == "4286.000"
+    assert article["alias_group_skus"] == ["ART-ALS-1290"]
+    # Складские строки — прежний контракт: сумма, участок, размер, операции.
+    assert len(article["rows"]) == 4
+    assert {row["location_id"] for row in article["rows"]} == {raw.id, finished.id, shot.id}
+    assert sum(Decimal(row["balance_qty"]) for row in article["rows"]) == Decimal("4286.000")
+    # Верхний уровень — артикул: ``rows`` у его строк не рекурсируется.
+    assert all(row["rows"] is None for row in article["rows"])
+
+
+async def test_article_mode_keeps_quality_apart(
+    client: AsyncClient, session: AsyncSession,
+) -> None:
+    """Годное и брак — разные верхние строки: суммы не смешиваются."""
+    user = await _make_user(session)
+    _auth(client, user)
+    location = await _make_location(session, code="ART-QUALITY")
+    product = await _make_product(session, sku="ART-QUALITY-A")
+    await _seed(session, product=product, location=location, quantity=100, user_id=user.id)
+    await _seed(
+        session, product=product, location=location, quantity=14, user_id=user.id,
+        quantity_state=QualityState.SCRAP,
+    )
+
+    body = await _list_balances(client, group_by="article", location_id=location.id)
+    assert body["total"] == 2, body
+    by_quality = {row["quality_state"]: row["balance_qty"] for row in body["balances"]}
+    assert by_quality == {"good": "100.000", "scrap": "14.000"}
+
+
+async def test_article_mode_paginates_and_sorts_by_article_total(
+    client: AsyncClient, session: AsyncSession,
+) -> None:
+    """Пагинация и сортировка считают артикулы, а не складские строки.
+
+    Один артикул разложен по двум участкам: страница из одной строки обязана
+    отдать целый артикул с суммой, а не половину.
+    """
+    user = await _make_user(session)
+    _auth(client, user)
+    first_loc = await _make_location(session, code="ART-PAGE-1")
+    second_loc = await _make_location(session, code="ART-PAGE-2")
+    big = await _make_product(session, sku="ART-PAGE-BIG")
+    small = await _make_product(session, sku="ART-PAGE-SMALL")
+    await _seed(session, product=big, location=first_loc, quantity=60, user_id=user.id)
+    await _seed(session, product=big, location=second_loc, quantity=40, user_id=user.id)
+    await _seed(session, product=small, location=first_loc, quantity=30, user_id=user.id)
+
+    body = await _list_balances(
+        client,
+        group_by="article",
+        location_ids=[first_loc.id, second_loc.id],
+        sort="quantity:desc",
+        limit=1,
+    )
+    assert body["total"] == 2, body
+    assert len(body["balances"]) == 1
+    assert body["balances"][0]["product_sku"] == "ART-PAGE-BIG"
+    assert body["balances"][0]["balance_qty"] == "100.000"
+
+
+async def test_article_mode_filter_narrows_article_sum(
+    client: AsyncClient, session: AsyncSession,
+) -> None:
+    """Фильтр участка сужает сумму артикула до отфильтрованных строк."""
+    user = await _make_user(session)
+    _auth(client, user)
+    first_loc = await _make_location(session, code="ART-FILTER-1")
+    second_loc = await _make_location(session, code="ART-FILTER-2")
+    product = await _make_product(session, sku="ART-FILTER-A")
+    await _seed(session, product=product, location=first_loc, quantity=70, user_id=user.id)
+    await _seed(session, product=product, location=second_loc, quantity=30, user_id=user.id)
+
+    body = await _list_balances(client, group_by="article", location_id=first_loc.id)
+    assert body["total"] == 1, body
+    assert body["balances"][0]["balance_qty"] == "70.000"
+    assert len(body["balances"][0]["rows"]) == 1
+
+
+async def test_row_mode_remains_default(
+    client: AsyncClient, session: AsyncSession,
+) -> None:
+    """Без ``group_by`` контракт прежний: строки по осям, ``rows`` — null."""
+    user = await _make_user(session)
+    _auth(client, user)
+    first_loc = await _make_location(session, code="ART-ROW-1")
+    second_loc = await _make_location(session, code="ART-ROW-2")
+    product = await _make_product(session, sku="ART-ROW-A")
+    await _seed(session, product=product, location=first_loc, quantity=70, user_id=user.id)
+    await _seed(session, product=product, location=second_loc, quantity=30, user_id=user.id)
+
+    body = await _list_balances(client, location_ids=[first_loc.id, second_loc.id])
+    assert body["total"] == 2, body
+    assert all(row["rows"] is None for row in body["balances"])
+

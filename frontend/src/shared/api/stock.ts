@@ -54,6 +54,12 @@ export type StockBalanceEntry = {
   /** SKU группы по возрастанию `product_id` (как отдал сервер). */
   alias_group_skus?: string[];
   items?: StockBalanceItem[];
+  /**
+   * Верхний уровень группировки `?group_by=article`: у строки-артикула здесь
+   * лежат её складские строки (участок, размер, операции), а `balance_qty` —
+   * сумма по всем осям. У складской строки поле `null`.
+   */
+  rows?: StockBalanceEntry[] | null;
 };
 
 /** SKU группы: подпись сервера, а для ответа SKU-уровня — сам артикул. */
@@ -283,6 +289,8 @@ export type StockBalancesParams = {
   quality?: string;
   location?: string;
   operations?: string;
+  /** Уровень группировки: строка по осям или артикул с суммой (панель). */
+  group_by?: "row" | "article";
   /** Строка сортировки `field:order,field:order` (см. `buildSortParam`). */
   sort?: string;
   limit?: number;
@@ -341,6 +349,7 @@ export async function getStockBalances(
   if (params?.quality) search.set("quality", params.quality);
   if (params?.location) search.set("location", params.location);
   if (params?.operations) search.set("operations", params.operations);
+  if (params?.group_by) search.set("group_by", params.group_by);
   if (params?.sort) search.set("sort", params.sort);
   if (params?.limit !== undefined) search.set("limit", String(params.limit));
   if (params?.offset !== undefined) search.set("offset", String(params.offset));

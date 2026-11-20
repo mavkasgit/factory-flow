@@ -433,12 +433,14 @@ test.describe("@ui @ui-narrow эквиваленты: общий пул оста
       { length_mm: LENGTH_MM },
     );
 
-    const groups = await apiGetStockBalanceGroups({ search: SKU_A });
+    const groups = await apiGetStockBalanceGroups({ search: SKU_A, groupBy: "article" });
     expect(groups.total, "A и B не свернулись в одну группу").toBe(1);
-    const group = groups.balances[0];
-    expect(group.alias_group_skus).toEqual([SKU_A, SKU_B]);
-    expect(Number(group.balance_qty)).toBe(100);
-    expect(group.items.map((item) => item.sku).sort()).toEqual([SKU_A, SKU_B]);
+    const article = groups.balances[0];
+    expect(article.alias_group_skus).toEqual([SKU_A, SKU_B]);
+    expect(Number(article.balance_qty)).toBe(100);
+    expect(article.items.map((item) => item.sku).sort()).toEqual([SKU_A, SKU_B]);
+    expect(article.rows, "у артикула нет складских строк").toHaveLength(1);
+    const group = article.rows![0];
     const itemA = group.items.find((item) => item.product_id === a.id);
     const itemB = group.items.find((item) => item.product_id === b.id);
     expect(itemA, "в группе нет SKU-строки A").toBeTruthy();
@@ -452,17 +454,25 @@ test.describe("@ui @ui-narrow эквиваленты: общий пул оста
       .getByPlaceholder("Глобальный поиск по артикулу или названию...")
       .fill(SKU_A);
 
-    const groupRow = page.getByTestId(`stock-balance-group-${group.id}`);
-    await expect(groupRow, "группа A+B не показана одной строкой").toBeVisible({
+    const articleRow = page.getByTestId(`stock-balance-article-${article.id}`);
+    await expect(articleRow, "артикул A+B не показан одной строкой").toBeVisible({
       timeout: 15_000,
     });
     await expect(
-      page.locator('tr[data-testid^="stock-balance-group-"]'),
+      page.locator('tr[data-testid^="stock-balance-article-"]'),
     ).toHaveCount(1);
-    await expect(groupRow).toContainText(`${SKU_A}, ${SKU_B} (эквиваленты)`);
+    await expect(articleRow).toContainText(`${SKU_A}, ${SKU_B} (эквиваленты)`);
+    await expect(articleRow.getByTestId("stock-balance-article-qty")).toHaveText("100");
+
+    // Раскрытие артикула — складские строки; куча A+B — одна из них.
+    await articleRow.click();
+    const groupRow = page.getByTestId(`stock-balance-group-${group.id}`);
+    await expect(groupRow, "складская строка A+B не показана").toBeVisible({
+      timeout: 10_000,
+    });
     await expect(groupRow.getByTestId("stock-balance-group-qty")).toHaveText("100");
 
-    // Раскрытие — фактические SKU-строки со своими количествами.
+    // Второе раскрытие — фактические SKU-строки со своими количествами.
     await groupRow.click();
     await expect(
       page.getByTestId(`stock-balance-item-${itemA!.balance_id}`),
@@ -477,6 +487,6 @@ test.describe("@ui @ui-narrow эквиваленты: общий пул оста
         .getByTestId(`stock-balance-item-${itemB!.balance_id}`)
         .getByTestId("stock-balance-item-qty"),
     ).toHaveText("60");
-    console.log("[scenario C] группа A+B = 100, раскрытие: A=40, B=60");
+    console.log("[scenario C] артикул A+B = 100, раскрытие: A=40, B=60");
   });
 });
