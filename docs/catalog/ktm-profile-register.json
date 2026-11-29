@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-11-27T12:54:50+00:00",
-  "db_fingerprint": "d63badbc3f7579c6",
+  "generated_at": "2026-11-29T19:44:58+00:00",
+  "db_fingerprint": "eb62fd0b4f9f548f",
   "review_fingerprint": "309fa2e391ef09aa",
   "db": {
     "container": "ktm2000-postgres-prod",
     "database": "ktm2000_prod",
-    "products": 217
+    "products": 219
   },
   "meta": {
     "version": 1,
@@ -607,12 +607,14 @@
       },
       {
         "id": "threshold_033_035",
-        "name": "Стыки 033/035",
+        "name": "Пороги 033/035/70/72",
         "members": [
           "033",
-          "035"
+          "035",
+          "70",
+          "72"
         ],
-        "basis": "2025: 70/035 и 72/033; стыки с дюбелем",
+        "basis": "2025: 70/035 и 72/033; 033 и 72 — один товар под двумя номерами (постер «033 / 72»), 035/70 — пара по каталогу 2025",
         "status": "probable",
         "kind": "size_variant"
       },
@@ -3905,7 +3907,8 @@
       "anod_type": "",
       "dimension_state": "length",
       "aliases": [
-        "035"
+        "035",
+        "70"
       ],
       "lengths": [
         {
@@ -4034,6 +4037,7 @@
         "confidence:92",
         "status:probable",
         "alias:035",
+        "alias:70",
         "open"
       ],
       "relations": [
@@ -4044,9 +4048,17 @@
           "status": "confirmed",
           "source": "db:aliases",
           "note": "DB-алиас: тот же товар под другим кодом"
+        },
+        {
+          "from_sku": "АТ-7121",
+          "relation": "alias_of",
+          "to_sku": "70",
+          "status": "confirmed",
+          "source": "db:aliases",
+          "note": "DB-алиас: тот же товар под другим кодом"
         }
       ],
-      "relation_text": "alias_of→035",
+      "relation_text": "alias_of→035; alias_of→70",
       "confirmed": [
         {
           "claim": "Периметр 75 по чертежу",
@@ -9867,7 +9879,8 @@
       "anod_type": "",
       "dimension_state": "length",
       "aliases": [
-        "033"
+        "033",
+        "72"
       ],
       "lengths": [
         {
@@ -10006,6 +10019,7 @@
         "review:resolved",
         "review-drawing:есть",
         "alias:033",
+        "alias:72",
         "open"
       ],
       "relations": [
@@ -10016,9 +10030,17 @@
           "status": "confirmed",
           "source": "db:aliases",
           "note": "DB-алиас: тот же товар под другим кодом"
+        },
+        {
+          "from_sku": "ЮП-2630",
+          "relation": "alias_of",
+          "to_sku": "72",
+          "status": "confirmed",
+          "source": "db:aliases",
+          "note": "DB-алиас: тот же товар под другим кодом"
         }
       ],
-      "relation_text": "alias_of→033",
+      "relation_text": "alias_of→033; alias_of→72",
       "confirmed": [
         {
           "claim": "Периметр 96,1 по чертежу",
@@ -33245,6 +33267,7 @@
       "anod_type": "",
       "dimension_state": "length",
       "aliases": [
+        "72",
         "ЮП-2630"
       ],
       "lengths": [
@@ -33337,7 +33360,7 @@
       "classification_shape": "flat",
       "classification_series": "KTM",
       "classification_family": "threshold_033_035",
-      "classification_family_name": "Стыки 033/035 [threshold_033_035]",
+      "classification_family_name": "Пороги 033/035/70/72 [threshold_033_035]",
       "material": "—",
       "identity_confidence": 100,
       "dimension_confidence": 100,
@@ -33358,9 +33381,20 @@
         "perimeter:чертёж",
         "confidence:98",
         "status:confirmed",
-        "alias:ЮП-2630"
+        "alias:72",
+        "alias:ЮП-2630",
+        "shared_photo_full:72",
+        "shared_photo_thumb:72"
       ],
       "relations": [
+        {
+          "from_sku": "033",
+          "relation": "alias_of",
+          "to_sku": "72",
+          "status": "confirmed",
+          "source": "db:aliases",
+          "note": "DB-алиас: тот же товар под другим кодом"
+        },
         {
           "from_sku": "033",
           "relation": "alias_of",
@@ -33376,9 +33410,25 @@
           "status": "confirmed",
           "source": "poster2024",
           "note": "ячейка 2024 309,2665,581,3033"
+        },
+        {
+          "from_sku": "033",
+          "relation": "shared_photo_full",
+          "to_sku": "72",
+          "status": "confirmed",
+          "source": "storage:sha256",
+          "note": "31d9aca9ca63"
+        },
+        {
+          "from_sku": "033",
+          "relation": "shared_photo_thumb",
+          "to_sku": "72",
+          "status": "confirmed",
+          "source": "storage:sha256",
+          "note": "631c9d88d108"
         }
       ],
-      "relation_text": "alias_of→ЮП-2630",
+      "relation_text": "alias_of→72; alias_of→ЮП-2630",
       "confirmed": [
         {
           "claim": "Периметр 97.6 по чертежу",
@@ -33409,6 +33459,7 @@
       "anod_type": "",
       "dimension_state": "length",
       "aliases": [
+        "70",
         "АТ-7121"
       ],
       "lengths": [
@@ -33436,11 +33487,11 @@
       "photo_thumb": "products/035_206_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
-      "photo_full_px": "1062x1460",
+      "photo_full_px": "1058x931",
       "photo_thumb_px": "1662x490",
-      "photo_full_bytes": 234562,
+      "photo_full_bytes": 146860,
       "photo_thumb_bytes": 48712,
-      "photo_full_sha12": "90ba9f844881",
+      "photo_full_sha12": "26a70c54619a",
       "photo_thumb_sha12": "6c16c9209346",
       "attributes_json": {
         "hanger_mode": "auto",
@@ -33501,7 +33552,7 @@
       "classification_shape": "flat",
       "classification_series": "KTM",
       "classification_family": "threshold_033_035",
-      "classification_family_name": "Стыки 033/035 [threshold_033_035]",
+      "classification_family_name": "Пороги 033/035/70/72 [threshold_033_035]",
       "material": "—",
       "identity_confidence": 100,
       "dimension_confidence": 100,
@@ -33522,9 +33573,20 @@
         "perimeter:чертёж",
         "confidence:98",
         "status:confirmed",
-        "alias:АТ-7121"
+        "alias:70",
+        "alias:АТ-7121",
+        "shared_photo_full:70",
+        "shared_photo_thumb:70"
       ],
       "relations": [
+        {
+          "from_sku": "035",
+          "relation": "alias_of",
+          "to_sku": "70",
+          "status": "confirmed",
+          "source": "db:aliases",
+          "note": "DB-алиас: тот же товар под другим кодом"
+        },
         {
           "from_sku": "035",
           "relation": "alias_of",
@@ -33540,9 +33602,25 @@
           "status": "confirmed",
           "source": "poster2024",
           "note": "ячейка 2024 309,2665,581,3033"
+        },
+        {
+          "from_sku": "035",
+          "relation": "shared_photo_full",
+          "to_sku": "70",
+          "status": "confirmed",
+          "source": "storage:sha256",
+          "note": "26a70c54619a"
+        },
+        {
+          "from_sku": "035",
+          "relation": "shared_photo_thumb",
+          "to_sku": "70",
+          "status": "confirmed",
+          "source": "storage:sha256",
+          "note": "6c16c9209346"
         }
       ],
-      "relation_text": "alias_of→АТ-7121",
+      "relation_text": "alias_of→70; alias_of→АТ-7121",
       "confirmed": [
         {
           "claim": "Периметр 75.2 по чертежу",
@@ -36176,6 +36254,378 @@
           "evidence": "файл отсутствует"
         }
       ]
+    },
+    {
+      "id": 226,
+      "sku": "70",
+      "code": "",
+      "name": "Порог алюм. 70",
+      "type": "component",
+      "unit": "шт",
+      "is_active": true,
+      "is_catalog_item": true,
+      "profile_type_db": "",
+      "alloy": "",
+      "color": "",
+      "anod_type": "",
+      "dimension_state": "length",
+      "aliases": [
+        "035",
+        "АТ-7121"
+      ],
+      "lengths": [
+        {
+          "length_mm": 900,
+          "raw_length_mm": null,
+          "is_primary": false
+        },
+        {
+          "length_mm": 1350,
+          "raw_length_mm": null,
+          "is_primary": false
+        },
+        {
+          "length_mm": 1800,
+          "raw_length_mm": null,
+          "is_primary": false
+        },
+        {
+          "length_mm": 2700,
+          "raw_length_mm": 2750,
+          "is_primary": true
+        }
+      ],
+      "length_primary_mm": 2700,
+      "perimeter_mm": 75.2,
+      "mount_width_mm": 30.0,
+      "hanger_mode": "auto",
+      "quantity_per_hanger": {
+        "2700": {
+          "auto": 58,
+          "manual": 58
+        }
+      },
+      "n_per_hanger": 58,
+      "n_per_hanger_manual": 58,
+      "n_per_hanger_auto": 58,
+      "n_mismatch": false,
+      "photo_full": "products/70_226_full.png",
+      "photo_thumb": "products/70_226_thumb.png",
+      "photo_full_exists": true,
+      "photo_thumb_exists": true,
+      "photo_full_px": "1058x931",
+      "photo_thumb_px": "1662x490",
+      "photo_full_bytes": 146860,
+      "photo_thumb_bytes": 48712,
+      "photo_full_sha12": "26a70c54619a",
+      "photo_thumb_sha12": "6c16c9209346",
+      "attributes_json": {
+        "hanger_mode": "auto",
+        "perimeter_mm": 75.2,
+        "mount_width_mm": 30.0,
+        "quantity_per_hanger": {
+          "2700": {
+            "auto": 58,
+            "manual": 58
+          }
+        }
+      },
+      "dimensions": [],
+      "notes": "Эквивалент 035 / АТ-7121 (КТМ-нумерация; каталог 2025: 70/035)",
+      "source": "changeset",
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
+      "composition": [],
+      "audit_group": "08-unknown-missing",
+      "base_audit_group": "08-unknown-missing",
+      "review_status": "",
+      "review_drawing": "",
+      "review_cause": "",
+      "review_note": "",
+      "review_resolution": "",
+      "review_kpz_n": null,
+      "review_register_n": null,
+      "review_observations": null,
+      "audit_verdict": "",
+      "audit_confidence": "",
+      "audit_note": "",
+      "audit_evidence": "",
+      "photo_status": "full+thumb",
+      "photo_label": "full+thumb",
+      "photo_origin": "own",
+      "photo_from": "",
+      "photo_origin_scope": "",
+      "photo_origin_note": "",
+      "photo_verdict": "unverified",
+      "perimeter_archive": "",
+      "perimeter_poster": "",
+      "perimeter_best": "",
+      "perimeter_source": "БД",
+      "dimension_status": "",
+      "dimension_note": "",
+      "applied_decision": "",
+      "archive_file": "",
+      "poster_source": "",
+      "linear_best": "",
+      "linear_source": "name",
+      "classification_profile": "unknown",
+      "classification_profile_label": "не определено",
+      "classification_shape": "unknown",
+      "classification_series": "KTM",
+      "classification_family": "threshold_033_035",
+      "classification_family_name": "Пороги 033/035/70/72 [threshold_033_035]",
+      "material": "—",
+      "identity_confidence": 80,
+      "dimension_confidence": 60,
+      "photo_confidence": 80,
+      "classification_confidence": 55,
+      "overall_confidence": 72,
+      "overall_status": "needs_review",
+      "tags": [
+        "group:08-unknown-missing",
+        "profile:unknown",
+        "shape:unknown",
+        "series:KTM",
+        "family:threshold_033_035",
+        "photo:full+thumb",
+        "photo-origin:own",
+        "photo-verdict:unverified",
+        "perimeter:бд",
+        "confidence:72",
+        "status:needs_review",
+        "alias:035",
+        "alias:АТ-7121",
+        "shared_photo_full:035",
+        "shared_photo_thumb:035"
+      ],
+      "relations": [
+        {
+          "from_sku": "70",
+          "relation": "alias_of",
+          "to_sku": "035",
+          "status": "confirmed",
+          "source": "db:aliases",
+          "note": "DB-алиас: тот же товар под другим кодом"
+        },
+        {
+          "from_sku": "70",
+          "relation": "alias_of",
+          "to_sku": "АТ-7121",
+          "status": "confirmed",
+          "source": "db:aliases",
+          "note": "DB-алиас: тот же товар под другим кодом"
+        },
+        {
+          "from_sku": "70",
+          "relation": "shared_photo_full",
+          "to_sku": "035",
+          "status": "confirmed",
+          "source": "storage:sha256",
+          "note": "26a70c54619a"
+        },
+        {
+          "from_sku": "70",
+          "relation": "shared_photo_thumb",
+          "to_sku": "035",
+          "status": "confirmed",
+          "source": "storage:sha256",
+          "note": "6c16c9209346"
+        }
+      ],
+      "relation_text": "alias_of→035; alias_of→АТ-7121",
+      "confirmed": [],
+      "refuted": [],
+      "open_claims": []
+    },
+    {
+      "id": 227,
+      "sku": "72",
+      "code": "",
+      "name": "Порог алюм. 72",
+      "type": "component",
+      "unit": "шт",
+      "is_active": true,
+      "is_catalog_item": true,
+      "profile_type_db": "",
+      "alloy": "",
+      "color": "",
+      "anod_type": "",
+      "dimension_state": "length",
+      "aliases": [
+        "033",
+        "ЮП-2630"
+      ],
+      "lengths": [
+        {
+          "length_mm": 900,
+          "raw_length_mm": null,
+          "is_primary": false
+        },
+        {
+          "length_mm": 1350,
+          "raw_length_mm": null,
+          "is_primary": false
+        },
+        {
+          "length_mm": 1800,
+          "raw_length_mm": null,
+          "is_primary": false
+        },
+        {
+          "length_mm": 2700,
+          "raw_length_mm": 2750,
+          "is_primary": true
+        }
+      ],
+      "length_primary_mm": 2700,
+      "perimeter_mm": 97.6,
+      "mount_width_mm": 40.6,
+      "hanger_mode": "auto",
+      "quantity_per_hanger": {
+        "2700": {
+          "auto": 46,
+          "manual": 46
+        }
+      },
+      "n_per_hanger": 46,
+      "n_per_hanger_manual": 46,
+      "n_per_hanger_auto": 46,
+      "n_mismatch": false,
+      "photo_full": "products/72_227_full.jpg",
+      "photo_thumb": "products/72_227_thumb.png",
+      "photo_full_exists": true,
+      "photo_thumb_exists": true,
+      "photo_full_px": "1634x1420",
+      "photo_thumb_px": "1844x546",
+      "photo_full_bytes": 409493,
+      "photo_thumb_bytes": 47874,
+      "photo_full_sha12": "31d9aca9ca63",
+      "photo_thumb_sha12": "631c9d88d108",
+      "attributes_json": {
+        "hanger_mode": "auto",
+        "perimeter_mm": 97.6,
+        "mount_width_mm": 40.6,
+        "quantity_per_hanger": {
+          "2700": {
+            "auto": 46,
+            "manual": 46
+          }
+        }
+      },
+      "dimensions": [],
+      "notes": "Эквивалент 033 / ЮП-2630 (КТМ-нумерация; каталог 2025: 033/72)",
+      "source": "changeset",
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
+      "composition": [],
+      "audit_group": "08-unknown-missing",
+      "base_audit_group": "08-unknown-missing",
+      "review_status": "",
+      "review_drawing": "",
+      "review_cause": "",
+      "review_note": "",
+      "review_resolution": "",
+      "review_kpz_n": null,
+      "review_register_n": null,
+      "review_observations": null,
+      "audit_verdict": "",
+      "audit_confidence": "",
+      "audit_note": "",
+      "audit_evidence": "",
+      "photo_status": "full+thumb",
+      "photo_label": "full+thumb",
+      "photo_origin": "own",
+      "photo_from": "",
+      "photo_origin_scope": "",
+      "photo_origin_note": "",
+      "photo_verdict": "unverified",
+      "perimeter_archive": "",
+      "perimeter_poster": "",
+      "perimeter_best": "",
+      "perimeter_source": "БД",
+      "dimension_status": "",
+      "dimension_note": "",
+      "applied_decision": "",
+      "archive_file": "",
+      "poster_source": "",
+      "linear_best": "",
+      "linear_source": "name",
+      "classification_profile": "unknown",
+      "classification_profile_label": "не определено",
+      "classification_shape": "unknown",
+      "classification_series": "KTM",
+      "classification_family": "threshold_033_035",
+      "classification_family_name": "Пороги 033/035/70/72 [threshold_033_035]",
+      "material": "—",
+      "identity_confidence": 80,
+      "dimension_confidence": 60,
+      "photo_confidence": 80,
+      "classification_confidence": 55,
+      "overall_confidence": 72,
+      "overall_status": "needs_review",
+      "tags": [
+        "group:08-unknown-missing",
+        "profile:unknown",
+        "shape:unknown",
+        "series:KTM",
+        "family:threshold_033_035",
+        "photo:full+thumb",
+        "photo-origin:own",
+        "photo-verdict:unverified",
+        "perimeter:бд",
+        "confidence:72",
+        "status:needs_review",
+        "alias:033",
+        "alias:ЮП-2630",
+        "shared_photo_full:033",
+        "shared_photo_thumb:033"
+      ],
+      "relations": [
+        {
+          "from_sku": "72",
+          "relation": "alias_of",
+          "to_sku": "033",
+          "status": "confirmed",
+          "source": "db:aliases",
+          "note": "DB-алиас: тот же товар под другим кодом"
+        },
+        {
+          "from_sku": "72",
+          "relation": "alias_of",
+          "to_sku": "ЮП-2630",
+          "status": "confirmed",
+          "source": "db:aliases",
+          "note": "DB-алиас: тот же товар под другим кодом"
+        },
+        {
+          "from_sku": "72",
+          "relation": "shared_photo_full",
+          "to_sku": "033",
+          "status": "confirmed",
+          "source": "storage:sha256",
+          "note": "31d9aca9ca63"
+        },
+        {
+          "from_sku": "72",
+          "relation": "shared_photo_thumb",
+          "to_sku": "033",
+          "status": "confirmed",
+          "source": "storage:sha256",
+          "note": "631c9d88d108"
+        }
+      ],
+      "relation_text": "alias_of→033; alias_of→ЮП-2630",
+      "confirmed": [],
+      "refuted": [],
+      "open_claims": []
     }
   ],
   "relations": [
@@ -36198,6 +36648,22 @@
     {
       "from_sku": "033",
       "relation": "alias_of",
+      "to_sku": "72",
+      "status": "confirmed",
+      "source": "db:aliases",
+      "note": "DB-алиас: тот же товар под другим кодом"
+    },
+    {
+      "from_sku": "72",
+      "relation": "alias_of",
+      "to_sku": "033",
+      "status": "confirmed",
+      "source": "db:aliases",
+      "note": "DB-алиас: тот же товар под другим кодом"
+    },
+    {
+      "from_sku": "033",
+      "relation": "alias_of",
       "to_sku": "ЮП-2630",
       "status": "confirmed",
       "source": "db:aliases",
@@ -36207,6 +36673,22 @@
       "from_sku": "ЮП-2630",
       "relation": "alias_of",
       "to_sku": "033",
+      "status": "confirmed",
+      "source": "db:aliases",
+      "note": "DB-алиас: тот же товар под другим кодом"
+    },
+    {
+      "from_sku": "035",
+      "relation": "alias_of",
+      "to_sku": "70",
+      "status": "confirmed",
+      "source": "db:aliases",
+      "note": "DB-алиас: тот же товар под другим кодом"
+    },
+    {
+      "from_sku": "70",
+      "relation": "alias_of",
+      "to_sku": "035",
       "status": "confirmed",
       "source": "db:aliases",
       "note": "DB-алиас: тот же товар под другим кодом"
@@ -36623,6 +37105,38 @@
       "from_sku": "ЮП-2974",
       "relation": "alias_of",
       "to_sku": "481",
+      "status": "confirmed",
+      "source": "db:aliases",
+      "note": "DB-алиас: тот же товар под другим кодом"
+    },
+    {
+      "from_sku": "70",
+      "relation": "alias_of",
+      "to_sku": "АТ-7121",
+      "status": "confirmed",
+      "source": "db:aliases",
+      "note": "DB-алиас: тот же товар под другим кодом"
+    },
+    {
+      "from_sku": "АТ-7121",
+      "relation": "alias_of",
+      "to_sku": "70",
+      "status": "confirmed",
+      "source": "db:aliases",
+      "note": "DB-алиас: тот же товар под другим кодом"
+    },
+    {
+      "from_sku": "72",
+      "relation": "alias_of",
+      "to_sku": "ЮП-2630",
+      "status": "confirmed",
+      "source": "db:aliases",
+      "note": "DB-алиас: тот же товар под другим кодом"
+    },
+    {
+      "from_sku": "ЮП-2630",
+      "relation": "alias_of",
+      "to_sku": "72",
       "status": "confirmed",
       "source": "db:aliases",
       "note": "DB-алиас: тот же товар под другим кодом"
@@ -38836,6 +39350,38 @@
       "note": "6bc3fb58b291"
     },
     {
+      "from_sku": "033",
+      "relation": "shared_photo_full",
+      "to_sku": "72",
+      "status": "confirmed",
+      "source": "storage:sha256",
+      "note": "31d9aca9ca63"
+    },
+    {
+      "from_sku": "72",
+      "relation": "shared_photo_full",
+      "to_sku": "033",
+      "status": "confirmed",
+      "source": "storage:sha256",
+      "note": "31d9aca9ca63"
+    },
+    {
+      "from_sku": "035",
+      "relation": "shared_photo_full",
+      "to_sku": "70",
+      "status": "confirmed",
+      "source": "storage:sha256",
+      "note": "26a70c54619a"
+    },
+    {
+      "from_sku": "70",
+      "relation": "shared_photo_full",
+      "to_sku": "035",
+      "status": "confirmed",
+      "source": "storage:sha256",
+      "note": "26a70c54619a"
+    },
+    {
       "from_sku": "АТ-4893",
       "relation": "shared_photo_thumb",
       "to_sku": "ЮП-3485",
@@ -38962,6 +39508,38 @@
       "status": "confirmed",
       "source": "storage:sha256",
       "note": "f93870a718b4"
+    },
+    {
+      "from_sku": "033",
+      "relation": "shared_photo_thumb",
+      "to_sku": "72",
+      "status": "confirmed",
+      "source": "storage:sha256",
+      "note": "631c9d88d108"
+    },
+    {
+      "from_sku": "72",
+      "relation": "shared_photo_thumb",
+      "to_sku": "033",
+      "status": "confirmed",
+      "source": "storage:sha256",
+      "note": "631c9d88d108"
+    },
+    {
+      "from_sku": "035",
+      "relation": "shared_photo_thumb",
+      "to_sku": "70",
+      "status": "confirmed",
+      "source": "storage:sha256",
+      "note": "6c16c9209346"
+    },
+    {
+      "from_sku": "70",
+      "relation": "shared_photo_thumb",
+      "to_sku": "035",
+      "status": "confirmed",
+      "source": "storage:sha256",
+      "note": "6c16c9209346"
     }
   ],
   "families": [
@@ -39139,12 +39717,14 @@
     },
     {
       "id": "threshold_033_035",
-      "name": "Стыки 033/035",
+      "name": "Пороги 033/035/70/72",
       "members": [
         "033",
-        "035"
+        "035",
+        "70",
+        "72"
       ],
-      "basis": "2025: 70/035 и 72/033; стыки с дюбелем",
+      "basis": "2025: 70/035 и 72/033; 033 и 72 — один товар под двумя номерами (постер «033 / 72»), 035/70 — пара по каталогу 2025",
       "status": "probable",
       "kind": "size_variant"
     },

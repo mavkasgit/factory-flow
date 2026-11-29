@@ -1,10 +1,16 @@
 ﻿from_sku,relation,to_sku,status,source,note
 031,alias_of,80,confirmed,db:aliases,"Один профиль 80×3,9, P=188,5. Монтируются одинаково; различие — самоклеящийся слой: 031 — самоклейка, 80 — без самоклейки."
 031,shared_photo_thumb,80,confirmed,storage:sha256,f93870a718b4
+033,alias_of,72,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 033,alias_of,ЮП-2630,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 033,shared_cell_2024,035,confirmed,poster2024,"ячейка 2024 309,2665,581,3033"
+033,shared_photo_full,72,confirmed,storage:sha256,31d9aca9ca63
+033,shared_photo_thumb,72,confirmed,storage:sha256,631c9d88d108
+035,alias_of,70,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 035,alias_of,АТ-7121,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 035,shared_cell_2024,033,confirmed,poster2024,"ячейка 2024 309,2665,581,3033"
+035,shared_photo_full,70,confirmed,storage:sha256,26a70c54619a
+035,shared_photo_thumb,70,confirmed,storage:sha256,6c16c9209346
 10,alias_of,ЮП-1767,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 100,alias_of,ЮП-2901,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 100,shared_cell_2024,110,confirmed,poster2024,"ячейка 2024 36,2665,308,3033"
@@ -90,6 +96,14 @@
 518,shared_cell_2024,517,confirmed,poster2024,"ячейка 2024 1499,1826,1771,2198"
 518,shared_photo_full,517,confirmed,storage:sha256,5040e307e967
 60,shared_cell_2024,3584,confirmed,poster2024,"ячейка 2024 2094,140,2366,515"
+70,alias_of,035,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
+70,alias_of,АТ-7121,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
+70,shared_photo_full,035,confirmed,storage:sha256,26a70c54619a
+70,shared_photo_thumb,035,confirmed,storage:sha256,6c16c9209346
+72,alias_of,033,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
+72,alias_of,ЮП-2630,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
+72,shared_photo_full,033,confirmed,storage:sha256,31d9aca9ca63
+72,shared_photo_thumb,033,confirmed,storage:sha256,631c9d88d108
 80,alias_of,031,confirmed,db:aliases,"Один профиль 80×3,9, P=188,5. Монтируются одинаково; различие — самоклеящийся слой: 031 — самоклейка, 80 — без самоклейки."
 80,shared_photo_thumb,031,confirmed,storage:sha256,f93870a718b4
 84,visual_similar,ЮП-045,confirmed,manual:audit,"Похожи визуально, но разные: 84 — 28,5×5,7/P=63,7; 045 — 31,5×7/P=68,6."
@@ -105,6 +119,7 @@ ALS917,alias_of,335,confirmed,db:aliases,DB-алиас: тот же товар �
 АТ-4893,shared_photo_full,ЮП-3485,confirmed,storage:sha256,7a38ca01fcfa
 АТ-4893,shared_photo_thumb,ЮП-3485,confirmed,storage:sha256,2800522983fa
 АТ-7121,alias_of,035,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
+АТ-7121,alias_of,70,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 АТ-7314,alias_of,ЮП-3284,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 Кр.труба 16мм,alias_of,ЮП-2972,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 Кр.труба 16мм,shared_photo_full,Кр.труба 25мм,confirmed,storage:sha256,4e25e6debfc2
@@ -304,6 +319,7 @@ ALS917,alias_of,335,confirmed,db:aliases,DB-алиас: тот же товар �
 ЮП-2616,pair_with,ЮП-3098,confirmed,db:product_pairs,"пара для фасовки, N={'2700': {'manual': 35}}"
 ЮП-2616,pair_with,ЮП-3158,confirmed,db:product_pairs,"пара для фасовки, N={'2700': {'manual': 32}}"
 ЮП-2630,alias_of,033,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
+ЮП-2630,alias_of,72,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 ЮП-2695,pair_with,ЮП-2878,confirmed,db:product_pairs,"пара для фасовки, N={'2700': {'manual': 24}}"
 ЮП-272,alias_of,110,confirmed,manual:meta,"Подтверждено: тот же товар, что 110; P≈62,8–62,9, qty 58, монтаж 30."
 ЮП-2878,pair_with,ЮП-2695,confirmed,db:product_pairs,"пара для фасовки, N={'2700': {'manual': 24}}"
