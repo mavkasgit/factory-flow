@@ -14,6 +14,7 @@ import ast
 from pathlib import Path
 
 from app.models.production_plan import PlanChangeItemStatus
+from app.seeds.canon.display_data import WARNING_LABELS
 from app.seeds.plant_policies import VALIDATION_ERROR_MESSAGES
 from app.services.plan_import_service import (
     PLAN_IMPORT_ERROR_CODES,
@@ -109,6 +110,18 @@ def test_every_error_code_has_operator_text():
     оператор в колонке «Ошибки» и в деталях строки увидит сам код, а текст
     до фронта не доедет — лейблы генерируются из этого канона."""
     without_text = sorted(code for code in CATALOG_ERROR_CODES if not VALIDATION_ERROR_MESSAGES.get(code))
+    assert without_text == []
+
+
+def test_every_warning_code_has_operator_text():
+    """У каждого warning-кода есть текст в каноне подписей ``WARNING_LABELS``.
+
+    Ячейка «Предупр.» печатает подпись по базе кода, а фронт получает подписи
+    только из этого канона (``npm run gen:labels``): код без текста показал бы
+    оператору служебное имя вроде ``color_partial_match``.
+    """
+    warning_bases = set(PLAN_IMPORT_WARNING_CODES) | set(PLAN_IMPORT_WARNING_PREFIXES)
+    without_text = sorted(code for code in warning_bases if not WARNING_LABELS.get(code))
     assert without_text == []
 
 

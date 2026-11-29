@@ -43,6 +43,7 @@ from app.seeds.route_rule_profiles import ROUTE_RULE_PROFILES
 from app.seeds.sections import SECTION_OPS, SECTIONS_DATA
 from app.seeds.seeders.selection_rules_seeder import seed_selection_rules
 from app.seeds.selection_rules import SELECTION_RULES
+from app.services.excel_import import parse_factory_plan_workbook
 from app.services.plan_import_service import (
     create_excel_import_change_set,
     preview_excel_sheet,
@@ -108,11 +109,11 @@ PF_SECTIONS = [
 ]
 
 
-def _template_mapping() -> dict:
+def _template_mapping(code: str = TEMPLATE_CODE) -> dict:
     for template in IMPORT_TEMPLATES:
-        if template["code"] == TEMPLATE_CODE:
+        if template["code"] == code:
             return template["column_mapping"]
-    raise AssertionError(f"шаблон {TEMPLATE_CODE} не найден в сидах")
+    raise AssertionError(f"шаблон {code} не найден в сидах")
 
 
 def _profile_seed() -> dict:
@@ -372,6 +373,57 @@ async def test_gp_row_builds_laminated_drill_saw_pack_route(session) -> None:
     assert "Дуб" in after["route_name"]
 
 
+# ─── 1b. Пила по длине раскроя: правила «вход ≠ выход» (§6.2) ────────────────
+
+
+@pytest.mark.asyncio
+async def test_gp_sawing_1800_for_input_2700_output_1800(session) -> None:
+    """Вход 2,7 → выход 1,8 даёт операцию пилы ``SAW_1800``.
+
+    Правило требует input ≠ output: длины 1800/2700 есть у продукта, поэтому
+    раскрой на 1,8 м — резка, а не «вход без резки».
+    """
+    profile = await _seed_profile(session)
+    template = await _seed_template(session)
+    await _make_product(session)
+
+    item = await _import_row(
+        session,
+        profile,
+        template,
+        _row(E="дуб", G=2.7, H="сверловка", K=1.8, L=100, O="ГП"),
+    )
+
+    assert not item.errors, f"строка невалидна: {item.errors}"
+    after = item.after_data or {}
+    sections, operations = await _route_composition(session, after["route_id"])
+
+    assert "SAWING" in sections
+    assert operations[:3] == ["LAM_017", "DRILL", "SAW_1800"], operations
+
+
+@pytest.mark.asyncio
+async def test_gp_sawing_2700_for_input_1800_output_2700(session) -> None:
+    """Вход 1,8 → выход 2,7 даёт операцию пилы ``SAW_2700``."""
+    profile = await _seed_profile(session)
+    template = await _seed_template(session)
+    await _make_product(session)
+
+    item = await _import_row(
+        session,
+        profile,
+        template,
+        _row(E="дуб", G=1.8, H="сверловка", K=2.7, L=100, O="ГП"),
+    )
+
+    assert not item.errors, f"строка невалидна: {item.errors}"
+    after = item.after_data or {}
+    sections, operations = await _route_composition(session, after["route_id"])
+
+    assert "SAWING" in sections
+    assert operations[:3] == ["LAM_017", "DRILL", "SAW_2700"], operations
+
+
 # ─── 2. П/ф ──────────────────────────────────────────────────────────────────
 
 
@@ -459,8 +511,54 @@ async def test_hanger_normalization_off_keeps_file_quantity(session) -> None:
     )
 
 
-# ─── 5. Строгий матчинг цвета (#501) ─────────────────────────────────────────
+# ─── 5. Колонка «Цвет» — единственный источник для ламинации (спека §7) ─────
 
+#: Токен из канона (``COLOR_TOKENS``): «анодзолото» → цвет «золото».
+NAME_WITH_ANOD_TOKEN = "Порог анодзолото 70"
+
+
+@pytest.mark.asyncio
+async def test_lamination_template_does_not_take_color_from_name(session) -> None:
+    """Пустая «Цвет» + анод-токен в наименовании — ``color_not_set``.
+
+    Для ``plan_lamination`` колонка «Цвет» — единственный источник (спека
+    §7.2.5): fallback по наименованию подставил бы цвет, которого оператор
+    не писал, и строгий матчинг промолчал бы.
+    """
+    profile = await _seed_profile(session)
+    template = await _seed_template(session)
+    await _make_product(session)
+
+    item = await _import_row(
+        session,
+        profile,
+        template,
+        _row(C=NAME_WITH_ANOD_TOKEN, E=None, G=2.7, H="сверловка", K=0.9, L=100, O="ГП"),
+        normalize_hanger_quantity=False,
+    )
+
+    assert item.errors == ["color_not_set"], item.errors
+    assert item.status == PlanChangeItemStatus.invalid
+
+
+def test_packing_template_still_takes_color_from_name() -> None:
+    """Прочие шаблоны не меняются: fallback по наименованию остаётся."""
+    content = _workbook(
+        [
+            _row(C=NAME_WITH_ANOD_TOKEN, G=2.7, H="сверловка", K=0.9, L=100, O="ГП"),
+        ]
+    )
+
+    parsed = parse_factory_plan_workbook(
+        content,
+        "Упаковочная карта.xlsx",
+        column_mapping=_template_mapping("upakovochnaya_karta_rp"),
+    )
+
+    assert parsed.parsed_rows[0].payload["color"] == "золото"
+
+
+# ─── 6. Строгий матчинг цвета (#501) ─────────────────────────────────────────
 #: Группа, которую наполняет правило ``lamination_color_operation``.
 LAMINATION_OP = ("LAMINATION", "LAMINATION")
 
@@ -499,6 +597,33 @@ def test_strict_matcher_normalizes_case_and_spaces() -> None:
 
     assert match.status == "exact"
     assert match.operation_code == "LAM_018"
+
+
+@pytest.mark.parametrize(
+    ("value", "operation"),
+    [(17, "LAM_017"), (13, "LAM_013"), ("17", "LAM_017")],
+)
+def test_numeric_color_code_restores_leading_zeros(
+    value: object, operation: str
+) -> None:
+    """Excel отдаёт код цвета числом: ``017`` → ``17`` → строка «17».
+
+    Без восстановления ведущих нулей код уходил в ``unknown_color``; значение
+    целиком из 1–2 цифр дополняется до трёхзначного кода.
+    """
+    match = match_operation_by_mapping(value, _color_mapping(), match_mode="strict")
+
+    assert match.status == "exact", match
+    assert match.operation_code == operation
+
+
+def test_phrase_with_number_is_not_a_color_code() -> None:
+    """Дополнение нулями не превращает фразу с числом в код цвета."""
+    match = match_operation_by_mapping("дуб 17", _color_mapping(), match_mode="strict")
+
+    assert match.status == "partial", match
+    assert match.operation_code == "LAM_017"
+    assert match.matched_keywords == ("дуб",)
 
 
 def test_default_match_mode_keeps_first_substring_match() -> None:

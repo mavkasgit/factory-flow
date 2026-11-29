@@ -18,7 +18,13 @@ from app.models.production_plan import (
 )
 from app.models.release_batch import ReleaseBatch, ReleaseBatchPosition
 from app.models.rework_task import ReworkTask
-from app.models.route import RouteRuleProfile, RouteSelectionRule, SectionOperation
+from app.models.route import (
+    ProductionRoute,
+    RouteRuleProfile,
+    RouteSelectionRule,
+    RouteStage,
+    SectionOperation,
+)
 from app.models.section import Section
 from app.models.transfer import Transfer
 from app.models.work_task import WorkTask
@@ -31,6 +37,7 @@ from app.seeds.selection_rules import SELECTION_RULES
 from app.services.route_selection import select_route_for_payload
 from app.stock.models import StockBalance, StockTransaction
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 
 def _declared_rule_codes() -> set[str]:
@@ -236,9 +243,6 @@ async def test_seed_lands_lamination_dynamic_route_in_profile_order(client, sess
     Порядок этапов — порядок ``route_sections`` профиля: сверло после
     ламинации, затем пила, упаковка и складская цепочка.
     """
-    from app.models.route import ProductionRoute, RouteStage
-    from sqlalchemy.orm import selectinload
-
     await _seed_default_sections(session)
     assert (await client.post("/api/routes-seed")).status_code == 201
 

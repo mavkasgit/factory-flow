@@ -81,6 +81,10 @@ IMPORT_TEMPLATES = [
             "_config": {
                 "default_normalize_hanger": False,
                 "show_hanger_toggle": False,
+                # Спека §7.2.5: для ламинации колонка «Цвет» — единственный
+                # источник. Fallback по наименованию (анод-токен) подставил бы
+                # цвет, которого оператор не писал, и строгий матчинг промолчал.
+                "color_from_name": False,
             },
         },
     },

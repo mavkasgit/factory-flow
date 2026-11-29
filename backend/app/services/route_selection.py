@@ -113,9 +113,16 @@ STRICT_MAPPING_STATUSES = frozenset(
 
 
 def normalize_mapping_value(value: Any) -> str:
-    """Нормализация значения для матчинга: lower(), ё→е, пробелы, trim."""
+    """Нормализация значения для матчинга: lower(), ё→е, пробелы, trim.
+
+    Код цвета, отданный Excel числом, теряет ведущие нули (``017`` → ``17``);
+    значение целиком из 1–2 цифр дополняется до трёхзначного кода.
+    """
     text = "" if value is None else str(value).lower().replace("ё", "е")
-    return " ".join(text.split())
+    normalized = " ".join(text.split())
+    if normalized.isdigit() and len(normalized) <= 2:
+        return normalized.zfill(3)
+    return normalized
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,14 +172,6 @@ def match_operation_by_mapping(
     других профилей не меняется.
     """
     normalized = normalize_mapping_value(value)
-    entries: list[tuple[str, str]] = []
-    for entry in mapping or []:
-        if not isinstance(entry, dict):
-            continue
-        keyword = normalize_mapping_value(entry.get("keyword"))
-        operation_code = str(entry.get("operation_code") or "")
-        if keyword and operation_code:
-            entries.append((keyword, operation_code))
 
     if str(match_mode or "") != MAPPING_MATCH_MODE_STRICT:
         if not isinstance(value, str):
@@ -197,6 +196,17 @@ def match_operation_by_mapping(
         return OperationMappingMatch(
             status=MAPPING_STATUS_LEGACY, normalized_value=normalized
         )
+
+    # Строгая ветка: нормализованные ключевые слова нужны только ей, legacy
+    # работает по сырому значению — лишней работы там нет.
+    entries: list[tuple[str, str]] = []
+    for entry in mapping or []:
+        if not isinstance(entry, dict):
+            continue
+        keyword = normalize_mapping_value(entry.get("keyword"))
+        operation_code = str(entry.get("operation_code") or "")
+        if keyword and operation_code:
+            entries.append((keyword, operation_code))
 
     found = [(keyword, code) for keyword, code in entries if keyword in normalized]
     found_keywords = {keyword for keyword, _code in found}
