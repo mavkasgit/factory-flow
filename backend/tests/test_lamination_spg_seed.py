@@ -4,6 +4,7 @@ import pytest
 from app.models.section import Section
 from app.models.spg import SpgSection, SpgStorageKind, StorageProductionGroup
 from app.seeds.canon.models import SPGDef
+from app.seeds.sections import SECTIONS_DATA
 from app.seeds.seeders.spgs_seeder import seed_spgs
 from app.seeds.spgs import SPGS_DATA
 from sqlalchemy import func, select
@@ -14,25 +15,10 @@ def _spg_defs() -> list[SPGDef]:
     return [SPGDef.model_validate(item) for item in SPGS_DATA]
 
 
-DEFAULT_SECTIONS = [
-    {"code": "RAW_STOCK", "name": "Склад сырья", "sort_order": 10, "type": "raw_stock"},
-    {"code": "DRILLING", "name": "Сверловка", "sort_order": 20, "type": "production"},
-    {"code": "PRESSING", "name": "Пресс", "sort_order": 30, "type": "production"},
-    {"code": "SHOT_BLAST", "name": "Дробеструй", "sort_order": 40, "type": "production"},
-    {"code": "ANODIZING", "name": "Анодирование", "sort_order": 50, "type": "production"},
-    {"code": "LAMINATION", "name": "Ламинация", "sort_order": 55, "type": "production"},
-    {"code": "WIP_STOCK", "name": "Склад полуфабриката", "sort_order": 60, "type": "wip_stock"},
-    {"code": "SAWING", "name": "Пила", "sort_order": 70, "type": "production"},
-    {"code": "PACKING", "name": "Упаковка", "sort_order": 80, "type": "production"},
-    {"code": "FINISHED_STOCK", "name": "Склад готовой продукции", "sort_order": 90, "type": "finished_stock"},
-    {"code": "SHIPMENT", "name": "К отгрузке", "sort_order": 100, "type": "finished_stock"},
-    {"code": "SHIPPED", "name": "Отправлено", "sort_order": 110, "type": "terminal"},
-]
-
-
 async def _seed_default_sections(session) -> dict[str, Section]:
+    """Участки — из сида справочника, а не из ручного дубля в тесте."""
     sections: dict[str, Section] = {}
-    for item in DEFAULT_SECTIONS:
+    for item in SECTIONS_DATA:
         sec = Section(
             code=item["code"],
             name=item["name"],

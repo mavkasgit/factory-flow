@@ -898,12 +898,12 @@ SELECTION_RULES = [
     },
     {
         # Цвет колонки — единственный источник операции ламинации (#500).
-        # Сопоставление подстрочное и берёт ПЕРВОЕ совпадение, поэтому в
-        # mapping сначала коды, затем составные названия, и только потом
-        # общие слова («дуб», «белый»): иначе «дуб натуральный» перехватило
-        # бы правило «дуб». Ё/е и варианты ОСВ («дуб деревен»/«дуб деревенск»,
-        # «клён», «грэй»/«грей», «тёмный»/«темный») — отдельные ключевые
-        # слова: движок не нормализует ё (#501 добавит строгий матчинг).
+        # С 501-м цвет матчится строго: «самый длинный матч побеждает», код и
+        # название разных цветов — ошибка строки. Движок нормализует ё→е и
+        # пробелы (`normalize_mapping_value`), поэтому варианты ОСВ
+        # «клён»/«клен», «тёмный»/«темный» — одно ключевое слово, а не два.
+        # Коды — самые узкие ключевые слова, составные названия — раньше общих
+        # слов «дуб» и «белый».
         "code": "lamination_color_operation",
         "name": "Ламинация: операция по цвету",
         "profile_code": "lamination_plan",
@@ -958,15 +958,11 @@ SELECTION_RULES = [
                     {"keyword": "дуб деревенск", "operation_code": "LAM_117"},
                     {"keyword": "дуб деревен", "operation_code": "LAM_117"},
                     {"keyword": "клен северный", "operation_code": "LAM_301"},
-                    {"keyword": "клён северный", "operation_code": "LAM_301"},
                     {"keyword": "дуб топаз", "operation_code": "LAM_307"},
                     {"keyword": "орех золотой", "operation_code": "LAM_308"},
                     {"keyword": "орех темный", "operation_code": "LAM_310"},
-                    {"keyword": "орех тёмный", "operation_code": "LAM_310"},
                     {"keyword": "черное дерево", "operation_code": "LAM_313"},
-                    {"keyword": "чёрное дерево", "operation_code": "LAM_313"},
                     {"keyword": "ясень темный", "operation_code": "LAM_408"},
-                    {"keyword": "ясень тёмный", "operation_code": "LAM_408"},
                     {"keyword": "ясень белый", "operation_code": "LAM_409"},
                     {"keyword": "дуб кантри", "operation_code": "LAM_410"},
                     {"keyword": "дуб светлый", "operation_code": "LAM_415"},
@@ -977,7 +973,6 @@ SELECTION_RULES = [
                     {"keyword": "дуб верден", "operation_code": "LAM_615"},
                     {"keyword": "дуб ваниль", "operation_code": "LAM_616"},
                     {"keyword": "дуб беленый", "operation_code": "LAM_617"},
-                    {"keyword": "дуб белёный", "operation_code": "LAM_617"},
                     {"keyword": "дуб снежный", "operation_code": "LAM_618"},
                     {"keyword": "дуб каньон", "operation_code": "LAM_619"},
                     {"keyword": "дуб тобакко", "operation_code": "LAM_620"},

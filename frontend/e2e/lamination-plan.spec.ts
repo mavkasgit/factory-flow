@@ -1,5 +1,4 @@
 import { test, expect, type Page } from "./fixtures";
-import type { Locator } from "@playwright/test";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
@@ -90,19 +89,7 @@ async function openPlanImportWithTemplateViaUI(
   return wizard;
 }
 
-/** Ячейка превью по индексу среди `td` строки (раскладка `PlanImportPreviewTable`). */
-function previewCell(row: Locator, index: number) {
-  return row.locator("td").nth(index);
-}
-
-/**
- * Ячейка ошибок строки превью: единственная красная ячейка `MessageCell`.
- * У таблицы превью нет `data-testid` на ячейках, поэтому цвет — единственный
- * стабильный признак, отделяющий «Ошибки» от «Предупр.» (янтарные).
- */
-function previewErrorCell(row: Locator) {
-  return row.locator("td.text-red-600");
-}
+/** Ячейки превью: `<tr>` и колонки адресуются `data-testid` (см. таблицу). */
 
 function routeOperation(route: RouteDetailOut, sectionCode: string): string | null {
   return (
@@ -146,14 +133,18 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
       LAMINATION_TEMPLATE_NAME,
     );
 
-    // ── Превью: строки ищутся по своему маршруту/ошибке, не по общему тексту.
-    const gpRow = wizard.getByRole("row").filter({ hasText: "Сверловка" });
-    const pfRow = wizard.getByRole("row").filter({ hasText: "П/ф" });
-    const invalidRow = wizard.getByRole("row").filter({ hasText: "Цвет не распознан" });
+    // ── Превью: строки, маршрут и сообщения читаются по testid, а не по
+    // CSS-классам или индексам колонок.
+    const previewRows = wizard.getByTestId("plan-preview-row");
+    const gpRow = previewRows.filter({ hasText: "Сверловка" });
+    const pfRow = previewRows.filter({ hasText: "П/ф" });
+    const invalidRow = previewRows.filter({ has: page.getByTestId("plan-preview-errors") });
 
+    await expect(previewRows).toHaveCount(3);
     await expect(gpRow).toHaveCount(1);
     await expect(pfRow).toHaveCount(1);
     await expect(invalidRow).toHaveCount(1);
+    await expect(invalidRow).toHaveAttribute("data-status", "invalid");
 
     // Шаблон ламинации прячет тумблер подвесов (#502): подвесы не должны
     // округлять количество, и оператору нечего переключать. Проверка идёт
@@ -165,33 +156,35 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
 
     // ГП: цвет «Дуб», сверловка, резка на 0,9 м. Имя собирает профиль
     // (`{output_kind} - {color} - {drill_op} - {saw_op} - {packing_op}`).
-    const gpRouteCell = previewCell(gpRow, 6);
+    const gpRouteCell = gpRow.getByTestId("plan-preview-route");
     await expect(gpRouteCell).toContainText("ГП");
     await expect(gpRouteCell).toContainText("Дуб");
     await expect(gpRouteCell).toContainText("Сверловка");
     await expect(gpRouteCell).toContainText("Резка на 0,9 м");
-    await expect(previewErrorCell(gpRow)).toHaveCount(0);
-    await expect(previewCell(gpRow, 4)).toHaveText(/^100\b/);
-    await expect(previewCell(gpRow, 4)).not.toContainText("105");
+    await expect(gpRow.getByTestId("plan-preview-errors")).toHaveCount(0);
+    await expect(gpRow.getByTestId("plan-preview-quantity")).toHaveText(/^100\b/);
+    await expect(gpRow.getByTestId("plan-preview-quantity")).not.toContainText("105");
     // Ни одного предупреждения, в том числе про подвес.
-    await expect(gpRow.locator("td.text-amber-600")).toHaveCount(0);
+    await expect(gpRow.getByTestId("plan-preview-warnings")).toHaveCount(0);
 
     // П/ф: цвет «018» → «Дуб натуральный», без сверловки, пилы и упаковки.
-    const pfRouteCell = previewCell(pfRow, 6);
+    const pfRouteCell = pfRow.getByTestId("plan-preview-route");
     await expect(pfRouteCell).toContainText("П/ф");
     await expect(pfRouteCell).toContainText("Дуб натуральный");
     await expect(pfRouteCell).not.toContainText(/Сверловка|Резка|Упаковка/);
-    await expect(previewErrorCell(pfRow)).toHaveCount(0);
+    await expect(pfRow.getByTestId("plan-preview-errors")).toHaveCount(0);
 
     // Неизвестный цвет: маршрута нет вообще — ни «—»-подстановки LAM_013.
-    await expect(previewCell(invalidRow, 6)).toHaveText("—");
+    await expect(invalidRow.getByTestId("plan-preview-route")).toHaveText("—");
     await expect(invalidRow).not.toContainText(/LAM_013|Ламинация: Белый/);
-    await expect(previewErrorCell(invalidRow)).toContainText(/Цвет не распознан/);
+    await expect(invalidRow.getByTestId("plan-preview-errors")).toContainText(
+      /Цвет не распознан/,
+    );
 
     console.log(
       `[preview] ГП «${(await gpRouteCell.innerText()).trim()}» | ` +
         `П/ф «${(await pfRouteCell.innerText()).trim()}» | ` +
-        `неизвестный цвет «${(await previewErrorCell(invalidRow).innerText()).trim()}»`,
+        `неизвестный цвет «${(await invalidRow.getByTestId("plan-preview-errors").innerText()).trim()}»`,
     );
 
     // ── Применение change-set: невалидная строка позицию не создаёт.

@@ -1021,18 +1021,19 @@ async def _make_change_items(
             )
             select_route_cache[route_sel_key] = selection
 
-        if (
+        # Профиль ламинации: строгий цвет даёт коды строки, а невалидный цвет
+        # не должен собирать маршрут — без операции группа ламинации взяла бы
+        # дефолт LAM_013 «Белый» (#501/#504).
+        is_lamination_profile = (
             batch_profile is not None
             and batch_profile.code == LAMINATION_PLAN_PROFILE_CODE
-        ):
+        )
+
+        if is_lamination_profile:
             _apply_lamination_row_checks(row.payload, selection, errors, warnings)
 
-        # Невалидный цвет не должен собирать маршрут: без операции группа
-        # ламинации возьмёт дефолт LAM_013 «Белый» (#504).
-        lamination_color_invalid = (
-            batch_profile is not None
-            and batch_profile.code == LAMINATION_PLAN_PROFILE_CODE
-            and any(code in errors for code in LAMINATION_COLOR_ERROR_CODES)
+        lamination_color_invalid = is_lamination_profile and any(
+            code in errors for code in LAMINATION_COLOR_ERROR_CODES
         )
 
         # #227: непустое значение операции обязано быть узнано хотя бы одним

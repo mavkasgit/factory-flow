@@ -14,6 +14,12 @@ export type ImportTemplateColumn = {
 export type ImportTemplateColumnConfig = {
   default_normalize_hanger?: boolean;
   show_hanger_toggle?: boolean;
+  /**
+   * Разрешён ли fallback цвета по наименованию, когда колонка «Цвет» пуста.
+   * `false` — у «Плана ламинации»: цвет берётся только из колонки (спека §7).
+   * Отсутствие ключа означает `true` (прежнее поведение).
+   */
+  color_from_name?: boolean;
 };
 
 export type ImportTemplateColumnMapping = Record<
