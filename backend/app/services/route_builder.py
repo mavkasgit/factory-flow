@@ -656,6 +656,10 @@ async def _resolve_operation_names(
 _NAME_VAR_MAPPING: dict[str, tuple[str, str]] = {
     "press_op": ("PRESSING", "PRESSING"),
     "drill_op": ("DRILLING", "DRILLING"),
+    # Цвет — профильный слот (#499): `_assemble_name_values` подменяет участок
+    # на ANODIZING или LAMINATION в зависимости от состава маршрута. Значение
+    # здесь — дефолт для маршрутов с анодированием (packaging_map_rp), чтобы
+    # проверка слотов по канону видела существующую группу.
     "color": ("ANODIZING", "ANODIZING"),
     "pack_op": ("ANODIZING", "PACK"),
     # Упаковка и резка различают строки плана между собой (#226): без их
@@ -667,6 +671,18 @@ _NAME_VAR_MAPPING: dict[str, tuple[str, str]] = {
     "packing_op": ("PACKING", "PACKING"),
     "saw_op": ("SAWING", "SAWING"),
 }
+
+#: Участки, с которых `{color}` берёт операцию цвета: анодирование важнее
+#: ламинации. Отдельной `{decor}` нет — это тот же цвет.
+_COLOR_SECTION_PRIORITY: tuple[str, ...] = ("ANODIZING", "LAMINATION")
+
+
+def _resolve_color_section(included_sections: list[str]) -> str | None:
+    """Участок, дающий слот `{color}`; ``None`` — в маршруте нет цвета."""
+    for section_code in _COLOR_SECTION_PRIORITY:
+        if section_code in included_sections:
+            return section_code
+    return None
 
 
 def _assemble_name_values(
@@ -686,8 +702,18 @@ def _assemble_name_values(
     values["output_kind"] = payload.get("output_kind") or ""
     values["shot_op"] = payload.get("shot_op") or ""
 
+    color_section = _resolve_color_section(included_sections)
+
     # Operation names from resolved_names, gated by section inclusion
     for var_name, (section_code, group_code) in _NAME_VAR_MAPPING.items():
+        if var_name == "color":
+            # Цвет — профильный слот (#499): анодирование или ламинация.
+            values["color"] = (
+                resolved_names.get((color_section, color_section), "")
+                if color_section is not None
+                else ""
+            )
+            continue
         if section_code in included_sections:
             values[var_name] = resolved_names.get((section_code, group_code), "")
         else:

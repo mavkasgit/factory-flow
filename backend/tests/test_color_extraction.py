@@ -75,3 +75,75 @@ def test_dynamic_route_name_for_anodtitan_contains_titan() -> None:
     assert "Титан" in route_name
     assert "Медь" not in route_name
     assert "Серебро" not in route_name
+
+
+# ─── {color} профильный слот (#499) ──────────────────────────────────────────
+
+
+def test_color_slot_resolves_from_lamination_without_anodizing() -> None:
+    """В профиле ламинации цвет берётся с участка ``LAMINATION``."""
+    resolved_names = {("LAMINATION", "LAMINATION"): "Дуб"}
+    included_sections = [
+        "RAW_STOCK",
+        "LAMINATION",
+        "DRILLING",
+        "SAWING",
+        "PACKING",
+        "FINISHED_STOCK",
+        "SHIPMENT",
+        "SHIPPED",
+    ]
+
+    values = _assemble_name_values(resolved_names, included_sections, {"output_kind": "ГП"})
+
+    assert values["color"] == "Дуб"
+
+
+def test_color_slot_keeps_anodizing_priority_when_both_sections_present() -> None:
+    """Упаковочный профиль (ANODIZING + LAMINATION) остаётся прежним."""
+    resolved_names = {
+        ("ANODIZING", "ANODIZING"): "Титан",
+        ("LAMINATION", "LAMINATION"): "Дуб",
+    }
+    included_sections = ["RAW_STOCK", "ANODIZING", "LAMINATION", "PACKING"]
+
+    values = _assemble_name_values(resolved_names, included_sections, {"output_kind": "ГП"})
+
+    assert values["color"] == "Титан"
+
+
+def test_color_slot_empty_when_no_color_section_included() -> None:
+    """Профиль без анодирования и ламинации не получает цвет."""
+    resolved_names = {("LAMINATION", "LAMINATION"): "Дуб"}
+    included_sections = ["RAW_STOCK", "DRILLING", "SAWING", "PACKING"]
+
+    values = _assemble_name_values(resolved_names, included_sections, {"output_kind": "ГП"})
+
+    assert values["color"] == ""
+    assert values["operations"] == ""
+
+
+def test_lamination_route_name_uses_color_from_lamination_section() -> None:
+    """Имя маршрута ламинации: ``{output_kind} - {color} - ...``."""
+    pattern = "{output_kind} - {color} - {drill_op} - {saw_op} - {packing_op}"
+    resolved_names = {
+        ("LAMINATION", "LAMINATION"): "Дуб",
+        ("DRILLING", "DRILLING"): "Сверловка",
+        ("SAWING", "SAWING"): "Резка на 0,9 м",
+        ("PACKING", "PACKING"): "Упаковка",
+    }
+    included_sections = [
+        "RAW_STOCK",
+        "LAMINATION",
+        "DRILLING",
+        "SAWING",
+        "PACKING",
+        "FINISHED_STOCK",
+        "SHIPMENT",
+        "SHIPPED",
+    ]
+
+    values = _assemble_name_values(resolved_names, included_sections, {"output_kind": "ГП"})
+    route_name = build_route_name(pattern, values)
+
+    assert route_name == "ГП - Дуб - Сверловка - Резка на 0,9 м - Упаковка"

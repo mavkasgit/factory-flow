@@ -230,6 +230,61 @@ async def test_seed_lands_the_declared_sawing_and_packing_operations(client, ses
 
 
 @pytest.mark.asyncio
+async def test_seed_lands_lamination_dynamic_route_in_profile_order(client, session) -> None:
+    """#499: динамический маршрут ``dynamic_lamination_plan`` — 8 этапов.
+
+    Порядок этапов — порядок ``route_sections`` профиля: сверло после
+    ламинации, затем пила, упаковка и складская цепочка.
+    """
+    from app.models.route import ProductionRoute, RouteStage
+    from sqlalchemy.orm import selectinload
+
+    await _seed_default_sections(session)
+    assert (await client.post("/api/routes-seed")).status_code == 201
+
+    profile = await session.scalar(
+        select(RouteRuleProfile).where(RouteRuleProfile.code == "lamination_plan")
+    )
+    assert profile is not None, "профиль lamination_plan не засеян"
+
+    route = await session.scalar(
+        select(ProductionRoute).where(ProductionRoute.code == "dynamic_lamination_plan")
+    )
+    assert route is not None, "динамический маршрут dynamic_lamination_plan не создан"
+    assert route.name == "Dynamic: План ламинации"
+    assert route.is_active is True
+
+    stages = (await session.execute(
+        select(RouteStage)
+        .where(RouteStage.route_id == route.id)
+        .order_by(RouteStage.sequence)
+        .options(
+            selectinload(RouteStage.section),
+            selectinload(RouteStage.storage_section),
+        )
+    )).scalars().all()
+
+    expected_sections = [
+        "RAW_STOCK",
+        "LAMINATION",
+        "DRILLING",
+        "SAWING",
+        "PACKING",
+        "FINISHED_STOCK",
+        "SHIPMENT",
+        "SHIPPED",
+    ]
+    assert list(profile.route_sections) == expected_sections
+    assert len(stages) == 8
+
+    actual_sections = [
+        (stage.section.code if stage.section_id is not None else stage.storage_section.code)
+        for stage in stages
+    ]
+    assert actual_sections == expected_sections
+
+
+@pytest.mark.asyncio
 async def test_route_selection_rule_can_be_updated(client, session) -> None:
     await _seed_default_sections(session)
 
