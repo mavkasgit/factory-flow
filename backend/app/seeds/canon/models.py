@@ -302,6 +302,10 @@ class SetOperationByMappingAction(BaseModel):
     group_code: str = Field(min_length=1)
     lookup_field: str = Field(min_length=1)
     mapping: list[dict[str, str]] = Field(default_factory=list)
+    #: ``contains`` — прежнее «первое подстрочное совпадение» (другие
+    #: профили). ``strict`` — «самый длинный матч побеждает» + диагностика
+    #: exact/partial/ambiguous/missing (#501, спека §7.2).
+    match_mode: Literal["contains", "strict"] = "contains"
 
 
 class ResolveByTypeAction(BaseModel):
