@@ -29,6 +29,16 @@ SPGS_DATA = [
         "section_codes": ["ANODIZING", "WIP_STOCK"],
     },
     {
+        "code": "LAMINATION",
+        "name": "Ламинация",
+        "description": "Ламинирование профилей: нанесение ПВХ-плёнки по цветам; участок ламинации",
+        "storage_kind": "wip",
+        "sort_order": 40,
+        "icon": "BetweenHorizontalStart",
+        "icon_color": "#8B5CF6",
+        "section_codes": ["LAMINATION"],
+    },
+    {
         "code": "PACKING",
         "name": "Упаковка",
         "description": "Резка и упаковка",

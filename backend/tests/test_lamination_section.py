@@ -1,9 +1,9 @@
 """#491 (скоуп 27.11.2026): справочник участка «Ламинация».
 
-Проверяем только канон: ``build_plant_config()`` содержит секцию
-``LAMINATION`` и 25 операций-декоров ``LAM_<декор>``. Маршрутов, правил
-выбора и карточек продуктов здесь нет — это следующие шаги, поэтому секция
-обязана отсутствовать в ``route_sections`` профилей.
+Проверяем канон: ``build_plant_config()`` содержит секцию ``LAMINATION`` и
+25 операций-декоров ``LAM_<декор>``. С #499 участок входит только в
+``route_sections`` профиля ``lamination_plan`` — упаковочный и
+подготовительный профили его не получают.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def test_section_is_declared_in_canon() -> None:
     assert section.name == "Ламинация"
     assert section.type == "production"
     assert section.sort_order == 55
-    assert section.icon == "Layers"
+    assert section.icon == "BetweenHorizontalStart"
     assert section.icon_color == "#8B5CF6"
     assert section.is_output_default is False
 
@@ -96,11 +96,18 @@ def test_operation_codes_are_unique_within_section() -> None:
     assert len(codes) == len(set(codes))
 
 
-def test_section_has_no_routes_yet() -> None:
-    """Маршруты и план — отдельный шаг: секции нет в ``route_sections``."""
+def test_section_is_only_in_lamination_plan_route() -> None:
+    """#499: LAMINATION входит только в маршрут профиля ``lamination_plan``."""
     config = build_plant_config()
-    for profile in config.routing.route_rule_profiles:
-        assert "LAMINATION" not in profile.route_sections, (
-            f"профиль {profile.code} уже содержит LAMINATION: "
-            "маршруты этой задачи не входят (#491)"
-        )
+    profiles = {profile.code: profile for profile in config.routing.route_rule_profiles}
+
+    assert "LAMINATION" in profiles["lamination_plan"].route_sections
+    assert "LAMINATION" not in profiles["packaging_map_rp"].route_sections
+    assert "LAMINATION" not in profiles["prep_stage_plan"].route_sections
+
+    profiles_with_lamination = {
+        profile.code
+        for profile in config.routing.route_rule_profiles
+        if "LAMINATION" in profile.route_sections
+    }
+    assert profiles_with_lamination == {"lamination_plan"}

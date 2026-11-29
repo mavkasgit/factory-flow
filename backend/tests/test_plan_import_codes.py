@@ -14,6 +14,7 @@ import ast
 from pathlib import Path
 
 from app.models.production_plan import PlanChangeItemStatus
+from app.seeds.canon.display_data import WARNING_LABELS
 from app.seeds.plant_policies import VALIDATION_ERROR_MESSAGES
 from app.services.plan_import_service import (
     PLAN_IMPORT_ERROR_CODES,
@@ -39,6 +40,11 @@ SPEC_ERROR_CODES = frozenset(
         "normal_length_not_found",
         "route_signature_conflict",
         "route_operation_not_recognized",
+        # #501: строгий матчинг цвета ламинации — значение не задано,
+        # не найдено или указывает на два разных цвета.
+        "color_not_set",
+        "unknown_color",
+        "ambiguous_color",
     }
 )
 # Валидационная сторона (#327): коды, которые добавляют plan_validation.py и
@@ -69,6 +75,8 @@ SPEC_WARNING_BASES = frozenset(
         "sku_matched_by_alias",  # #347: части — дубли-алиасы одного артикула
         "sku_ambiguous_numeric",  # #444: числовой код подходит нескольким продуктам
         "sku_dash_variant",  # #474: совпадение только без учёта дефиса
+        "color_partial_match",  # #501: цвет найден с лишним текстом
+        "output_kind_not_set",  # #501: пустой «Вид конечного продукта» — трактуем как ГП
     }
 )
 
@@ -105,6 +113,18 @@ def test_every_error_code_has_operator_text():
     assert without_text == []
 
 
+def test_every_warning_code_has_operator_text():
+    """У каждого warning-кода есть текст в каноне подписей ``WARNING_LABELS``.
+
+    Ячейка «Предупр.» печатает подпись по базе кода, а фронт получает подписи
+    только из этого канона (``npm run gen:labels``): код без текста показал бы
+    оператору служебное имя вроде ``color_partial_match``.
+    """
+    warning_bases = set(PLAN_IMPORT_WARNING_CODES) | set(PLAN_IMPORT_WARNING_PREFIXES)
+    without_text = sorted(code for code in warning_bases if not WARNING_LABELS.get(code))
+    assert without_text == []
+
+
 def test_classify_errors():
     for code in CATALOG_ERROR_CODES:
         assert classify_plan_import_code(code) == "error", code
@@ -125,6 +145,8 @@ def test_classify_warnings_with_params():
         "sku_matched_by_alias:ЮП-3485",
         "sku_ambiguous_numeric:33, 033",
         "sku_dash_variant:ALS1103",
+        "color_partial_match",
+        "output_kind_not_set",
     ]
     for code in samples:
         assert classify_plan_import_code(code) == "warning", code

@@ -154,6 +154,24 @@ describe("PlanImportPreviewTable — колонка «Кол-во» и марш�
   });
 });
 
+describe("PlanImportPreviewTable — data-testid для e2e", () => {
+  it("помечает строку, маршрут и ячейки сообщений стабильными testid", () => {
+    const html = messageRowHtml({
+      errors: ["unknown_color"],
+      warnings: ["color_partial_match"],
+    });
+
+    // Строка и её статус: спека e2e не читает CSS-классы и индексы колонок.
+    expect(html).toContain('data-testid="plan-preview-row"');
+    expect(html).toContain('data-status="warning"');
+    // Колонки адресуются по testid, а не по порядку `td`.
+    expect(html).toContain('data-testid="plan-preview-quantity"');
+    expect(html).toContain('data-testid="plan-preview-route"');
+    expect(html).toContain('data-testid="plan-preview-errors"');
+    expect(html).toContain('data-testid="plan-preview-warnings"');
+  });
+});
+
 /** Ячейка сообщений в отрендеренной разметке: `colSpan` и текст без тегов. */
 function messageCell(html: string, tone: "red" | "amber"): { colSpan: number; text: string } | null {
   const match = html.match(

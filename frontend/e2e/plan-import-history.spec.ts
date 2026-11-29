@@ -196,8 +196,8 @@ test.describe("@ui История импортов плана", () => {
     const snapshot = async () => {
       const { positions } = await apiGetAllPlanPositions();
       return positions
-        .map((p: { id: number; status: string }) => [p.id, p.status])
-        .sort((a: [number, string], b: [number, string]) => a[0] - b[0]);
+        .map((p) => [p.id, p.status] as [number, string])
+        .sort((a, b) => a[0] - b[0]);
     };
     const positionsBefore = await snapshot();
     const balancesBefore = await apiGetStockBalances(product.id);

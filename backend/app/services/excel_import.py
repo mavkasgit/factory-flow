@@ -100,6 +100,12 @@ def detect_workbook_format(content: bytes, filename: str) -> str:
     return Path(filename).suffix.lower().lstrip(".") or "unknown"
 
 
+def _template_config(column_mapping: dict[str, Any] | None) -> dict[str, Any]:
+    """Служебный блок ``_config`` шаблона: ``None``/битый — пустой конфиг."""
+    config = (column_mapping or {}).get("_config")
+    return config if isinstance(config, dict) else {}
+
+
 def _plan_resolver_mapping(column_mapping: dict[str, Any] | None) -> dict[str, Any]:
     """Resolver-конфиг плана: базовые заголовки HEADER_ALIASES + данные шаблона.
 
@@ -143,6 +149,10 @@ def parse_factory_plan_workbook(
         raise ValueError("Workbook sheet is empty")
 
     resolver_mapping = _plan_resolver_mapping(column_mapping)
+    # Спека §7: шаблон может запретить fallback цвета по наименованию
+    # (``_config.color_from_name = False`` у «Плана ламинации»). Без ключа —
+    # прежнее поведение, прямые вызовы парсера не меняются.
+    color_from_name = _template_config(column_mapping).get("color_from_name") is not False
     detected = detect_header_row(rows, resolver_mapping)
     header_index = detected if detected is not None else _find_header_row(
         rows, {k: cfg.get("header", k) for k, cfg in resolver_mapping.items() if cfg}
@@ -158,6 +168,7 @@ def parse_factory_plan_workbook(
         headers,
         column_map,
         merged_anchors,
+        color_from_name=color_from_name,
     )
     selected_rows = parse_row_selection(row_selection) if row_selection else None
     auto_included_rows: set[int] = set()
@@ -279,6 +290,8 @@ def _parse_rows(
     headers: list[str],
     column_map: dict[str, int],
     merged_anchors: dict[tuple[int, int], int] | None = None,
+    *,
+    color_from_name: bool = True,
 ) -> list[ParsedPlanRow]:
     parsed: list[ParsedPlanRow] = []
     last_full_by_sku: dict[str, dict[str, Any]] = {}
@@ -348,6 +361,7 @@ def _parse_rows(
             raw_columns_meta,
             quantity,
             inherited,
+            color_from_name=color_from_name,
         )
 
         # Артикулы пары не склеиваются (#312): каждая строка листа — своя
@@ -615,11 +629,14 @@ def _make_plan_row(
     raw_columns_meta: list[dict[str, Any]],
     quantity: Decimal,
     inherited: bool,
+    *,
+    color_from_name: bool = True,
 ) -> ParsedPlanRow:
     component = _component_from_raw(row_number, raw)
     raw_operation = _cell_text(raw.get("operation")) or None
     raw_output_kind = _cell_text(raw.get("output_kind")) or None
     product_name = _cell_text(raw.get("product_name")) or None
+    raw_color = _cell_text(raw.get("color")) or None
     # Габариты операции (ADR-0003): Excel-метры → мм через доменный парсер.
     input_quantity = _decimal_or_none(raw.get("input_quantity"))
     input_dims, input_length_warning = _parse_length_cell(raw.get("input_length"))
@@ -642,7 +659,7 @@ def _make_plan_row(
         "row_numbers": [row_number],
         "components": [component],
         "source_name": product_name,
-        "color": resolve_payload_color(_cell_text(raw.get("color")) or None, product_name),
+        "color": resolve_payload_color(raw_color, product_name if color_from_name else None),
         "input_length": _decimal_to_str(_decimal_or_none(raw.get("input_length"))),
         "operation": raw_operation,
         "operation_code": None,

@@ -372,6 +372,12 @@ export async function apiEnsureCatalogProduct(spec: {
   perimeterMm?: number;
   mountWidthMm?: number;
   quantityPerHanger?: number;
+  /**
+   * Режим нормы подвеса (#127): `manual` — норма из `quantityPerHanger`,
+   * `auto` (дефолт) — расчёт по периметру/габариту. Без явного `manual`
+   * per-length значения в авто-режиме не используются.
+   */
+  hangerMode?: "auto" | "manual";
   type?: string;
   /**
    * Эквивалентные артикулы (ADR-0073). Передаются в PATCH/POST как есть:
@@ -385,7 +391,13 @@ export async function apiEnsureCatalogProduct(spec: {
   const hanger =
     spec.quantityPerHanger !== undefined
       ? Object.fromEntries(
-          spec.lengthsMm.map((l) => [String(l), { auto: spec.quantityPerHanger, manual: null }]),
+          spec.lengthsMm.map((l) => [
+            String(l),
+            {
+              auto: spec.quantityPerHanger,
+              manual: spec.hangerMode === "manual" ? spec.quantityPerHanger : null,
+            },
+          ]),
         )
       : null;
   const fields = {
@@ -400,6 +412,7 @@ export async function apiEnsureCatalogProduct(spec: {
     perimeter_mm: spec.perimeterMm ?? null,
     mount_width_mm: spec.mountWidthMm ?? null,
     quantity_per_hanger: hanger,
+    hanger_mode: spec.hangerMode,
     // `undefined` JSON.stringify отбрасывает: без явного aliases PATCH не
     // трогает существующий список эквивалентов.
     aliases: spec.aliases,
@@ -512,19 +525,90 @@ export async function apiGetPlanPositions(planId: number) {
 }
 
 /**
+ * Строка `GET /api/production-plans/all-positions` (`PlanPositionOut`).
+ *
+ * Поля объявлены только нужные e2e-сценариям; сервер отдаёт больше. Форма —
+ * из контракта backend, а не `any`: `res.json()` без типа скрывал опечатки
+ * вроде `source_sku` → `sku`.
+ */
+export type PlanPositionRow = {
+  id: number;
+  production_plan_id: number;
+  source_sku: string;
+  source_name: string | null;
+  quantity: string;
+  status: string;
+  validation_status: string;
+  errors: unknown[];
+  validation_warnings: unknown[];
+  source_row_number: number | null;
+  source_row_numbers: number[] | null;
+  product_id: number | null;
+  route_id: number | null;
+  route_name: string | null;
+  quantity_per_hanger: number | null;
+};
+
+export type AllPlanPositionsResponse = {
+  positions: PlanPositionRow[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+/**
  * @ui — все позиции плана БЕЗ фильтра по статусу (ADR-0056): снимок для
  * проверок «действие ничего не сдвинуло». Ответ `/{id}/all-positions`
  * отсекает `approved`/`released`, и смена статуса позиции выглядела бы там как
  * «позиция исчезла из обоих снимков» — то есть как «ничего не изменилось».
  */
-export async function apiGetAllPlanPositions() {
+export async function apiGetAllPlanPositions(): Promise<AllPlanPositionsResponse> {
   const res = await fetch(`${BACKEND_URL}/api/production-plans/all-positions?limit=500`, {
     headers: await authHeaders(),
   });
   if (!res.ok) {
     throw new Error(`Get all plan positions failed: ${res.statusText} (${res.status})`);
   }
-  return res.json();
+  return (await res.json()) as AllPlanPositionsResponse;
+}
+
+/** Этап `GET /api/routes/{id}` (`StepOut`): участок + операция маршрута. */
+export type RouteStepOut = {
+  id: number;
+  route_id: number;
+  sequence: number;
+  section_id: number | null;
+  section_code: string | null;
+  section_name: string | null;
+  operation_code: string | null;
+  operation_name: string;
+  is_final: boolean;
+  stage_kind: string;
+  storage_section_id: number | null;
+};
+
+/** Ответ `GET /api/routes/{id}` (`RouteDetailOut`). */
+export type RouteDetailOut = {
+  id: number;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  steps: RouteStepOut[];
+};
+
+/**
+ * @ui — карточка маршрута этапами. Нужна там, где проверяется не имя, а состав
+ * и порядок: превью плана показывает только строку имени, а `section_code` /
+ * `operation_code` каждого шага отдаёт этот ответ.
+ */
+export async function apiGetRouteDetail(routeId: number): Promise<RouteDetailOut> {
+  const res = await fetch(`${BACKEND_URL}/api/routes/${routeId}`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(`Get route ${routeId} failed: ${res.statusText} (${res.status})`);
+  }
+  return (await res.json()) as RouteDetailOut;
 }
 
 /**

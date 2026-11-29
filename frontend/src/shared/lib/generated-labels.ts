@@ -28,7 +28,9 @@ export const outputKindLabels: Record<string, string> = {
 export const errorLabels: Record<string, string> = {
   "active_route_has_no_steps": "Маршрут не содержит этапов",
   "active_route_not_found": "Не найден активный маршрут",
+  "ambiguous_color": "Цвет неоднозначен — в значении найдены разные цвета, оставьте один",
   "auto_fallback": "Маршрут скорректирован автоматически — проверьте корректность",
+  "color_not_set": "Цвет не заполнен — укажите код или название цвета",
   "duplicate_sku_due_date": "Дубликат строки Excel: такая же строка уже есть в плане.",
   "hanger_calc_zero": "Авторасчёт количества на подвес невозможен — для этой длины получается 0 штук",
   "manual_route_inactive": "Ручной маршрут неактивен",
@@ -52,11 +54,17 @@ export const errorLabels: Record<string, string> = {
   "route_signature_conflict": "Маршрут с таким именем уже есть и отличается по составу этапов. Подставлять его нельзя — приведите его в соответствие вручную.",
   "route_signature_incomplete": "Сигнатура маршрута позиции неполная",
   "selection_rules": "Маршрут выбран правилами",
+  "unknown_color": "Цвет не распознан — укажите код или название цвета ламинации из справочника",
 }
 
 // Лейблы предупреждений (warning codes)
 export const warningLabels: Record<string, string> = {
+  "color_partial_match": "Цвет распознан частично — в значении есть лишний текст, проверьте цвет",
   "hanger_quantity_not_set": "Не задано количество на подвес — количество не округлено",
+  "input_dimensions_unresolved": "Габарит входа не распознан — проверьте размер",
+  "invalid_input_length": "Некорректная длина входа",
+  "invalid_output_length": "Некорректная длина выхода",
+  "output_kind_not_set": "Вид конечного продукта не указан — маршрут собран как ГП",
   "paired_hanger_adjusted": "Округлено до кратности подвеса",
   "paired_row_auto_included": "Автодобавлена парная строка",
   "period_not_detected": "не определен",

@@ -196,6 +196,35 @@ class TestRoutingCanonIntegrity:
                     f"Profile '{profile.code}' -> unknown section '{section_code}'"
                 )
 
+    def test_lamination_plan_profile_links_existing_template(self) -> None:
+        """#499: профиль ``lamination_plan`` привязан к шаблону ``plan_lamination``."""
+        from app.seeds.import_templates import IMPORT_TEMPLATES
+
+        config = build_plant_config()
+        profiles = {profile.code: profile for profile in config.routing.route_rule_profiles}
+        template_codes = {t["code"] for t in IMPORT_TEMPLATES}
+
+        profile = profiles.get("lamination_plan")
+        assert profile is not None, "профиль lamination_plan отсутствует в каноне"
+        assert profile.name == "План ламинации"
+        assert profile.is_active is True
+        assert profile.priority == 800
+        assert profile.import_template_code == "plan_lamination"
+        assert profile.import_template_code in template_codes
+        assert profile.route_sections == [
+            "RAW_STOCK",
+            "LAMINATION",
+            "DRILLING",
+            "SAWING",
+            "PACKING",
+            "FINISHED_STOCK",
+            "SHIPMENT",
+            "SHIPPED",
+        ]
+        assert profile.route_name_pattern == (
+            "{output_kind} - {color} - {drill_op} - {saw_op} - {packing_op}"
+        )
+
     def test_spg_sections_exist(self) -> None:
         """section_codes SPG ссылаются на существующие sections."""
         config = build_plant_config()
