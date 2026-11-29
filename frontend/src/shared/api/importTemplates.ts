@@ -1,5 +1,26 @@
 import { apiClient } from "./client";
 
+/** Колонка Excel в `column_mapping` шаблона. */
+export type ImportTemplateColumn = {
+  header?: string;
+  column?: string;
+  aliases?: string[];
+};
+
+/**
+ * Служебный блок настроек шаблона (`column_mapping._config`). Поля необязательны
+ * и не доверены: потребитель читает их с проверкой типа.
+ */
+export type ImportTemplateColumnConfig = {
+  default_normalize_hanger?: boolean;
+  show_hanger_toggle?: boolean;
+};
+
+export type ImportTemplateColumnMapping = Record<
+  string,
+  string | ImportTemplateColumn | ImportTemplateColumnConfig
+>;
+
 export type ImportTemplate = {
   id: number;
   code: string | null;
@@ -7,7 +28,7 @@ export type ImportTemplate = {
   button_label: string | null;
   is_active: boolean;
   sort_order: number;
-  column_mapping: Record<string, string | { header?: string; column?: string }>;
+  column_mapping: ImportTemplateColumnMapping;
   description: string | null;
   profile_name?: string | null;
   created_at: string;
@@ -19,7 +40,7 @@ export type CreateImportTemplateInput = {
   button_label?: string | null;
   is_active?: boolean;
   sort_order?: number;
-  column_mapping?: Record<string, string | { header?: string; column?: string }>;
+  column_mapping?: ImportTemplateColumnMapping;
   description?: string | null;
 };
 
