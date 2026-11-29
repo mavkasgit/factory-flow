@@ -131,6 +131,12 @@ PLAN_IMPORT_ERROR_CODES: frozenset[str] = frozenset(
         "route_sequence_invalid",
         "route_missing_required_step",
         "route_contains_excluded_step",
+#: ── Ламинация (#501) ──────────────────────────────────────────────────────
+#: Строгий матчинг цвета (спека docs/specs/lamination-plan.md §7.2):
+#: пустая колонка «Цвет», ни одного совпадения, два разных цвета.
+        "color_not_set",
+        "unknown_color",
+        "ambiguous_color",
     }
 )
 #: Точные warning-коды без параметров.
@@ -138,6 +144,11 @@ PLAN_IMPORT_WARNING_CODES: frozenset[str] = frozenset(
     {
         "product_name_missing",
         "input_dimensions_unresolved",
+        #: #501: цвет найден, но в значении есть лишний текст — операция
+        #: назначена, строка остаётся валидной.
+        "color_partial_match",
+        #: #501: пустой «Вид конечного продукта» — маршрут трактуется как ГП.
+        "output_kind_not_set",
     }
 )
 #: Warning-коды с параметрами после «:» (префикс до первого «:»).
@@ -281,6 +292,51 @@ def _operation_value_recognized(
                 if group_key in selection.resolved_operations:
                     return True
     return False
+
+
+#: Профиль, для которого диагностика строгого цвета становится кодами строки.
+LAMINATION_PLAN_PROFILE_CODE = "lamination_plan"
+
+
+def _apply_lamination_row_checks(
+    payload: dict,
+    selection: RouteSelectionResult,
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    """Строгий цвет ламинации в коды строки импорта (#501, спека §7.2).
+
+    Правило ``lamination_color_operation`` с ``match_mode="strict"`` не
+    подставляет операцию при промахе — группа молча взяла бы первую операцию
+    («Белый»). Здесь промах и неоднозначность становятся ошибкой строки, а
+    частичное совпадение — видимым предупреждением. Колонка «Цвет» пустая
+    тоже ошибка: условие ``not_empty`` правило не запускает, диагностики нет.
+
+    Проверка — только для профиля ``lamination_plan``: остальные профили
+    продолжают работать без этих кодов.
+    """
+    color_value = payload.get("color")
+    color_missing = not (isinstance(color_value, str) and color_value.strip())
+    if color_missing and "color_not_set" not in errors:
+        errors.append("color_not_set")
+
+    for diagnostic in selection.operation_mapping_diagnostics:
+        if diagnostic.get("lookup_field") != "color":
+            continue
+        status = diagnostic.get("status")
+        if status == "missing" and "unknown_color" not in errors:
+            errors.append("unknown_color")
+        elif status == "ambiguous" and "ambiguous_color" not in errors:
+            errors.append("ambiguous_color")
+        elif status == "partial" and "color_partial_match" not in warnings:
+            warnings.append("color_partial_match")
+
+    output_kind = payload.get("output_kind")
+    output_kind_missing = not (
+        isinstance(output_kind, str) and output_kind.strip()
+    )
+    if output_kind_missing and "output_kind_not_set" not in warnings:
+        warnings.append("output_kind_not_set")
 
 
 def _drop_resolved_route(after_data: dict) -> None:
@@ -957,6 +1013,12 @@ async def _make_change_items(
                 batch_cache=selection_batch,
             )
             select_route_cache[route_sel_key] = selection
+
+        if (
+            batch_profile is not None
+            and batch_profile.code == LAMINATION_PLAN_PROFILE_CODE
+        ):
+            _apply_lamination_row_checks(row.payload, selection, errors, warnings)
 
         # #227: непустое значение операции обязано быть узнано хотя бы одним
         # правилом профиля. Раньше нераспознанное значение молча уезжало в

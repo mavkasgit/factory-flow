@@ -39,6 +39,11 @@ SPEC_ERROR_CODES = frozenset(
         "normal_length_not_found",
         "route_signature_conflict",
         "route_operation_not_recognized",
+        # #501: строгий матчинг цвета ламинации — значение не задано,
+        # не найдено или указывает на два разных цвета.
+        "color_not_set",
+        "unknown_color",
+        "ambiguous_color",
     }
 )
 # Валидационная сторона (#327): коды, которые добавляют plan_validation.py и
@@ -69,6 +74,8 @@ SPEC_WARNING_BASES = frozenset(
         "sku_matched_by_alias",  # #347: части — дубли-алиасы одного артикула
         "sku_ambiguous_numeric",  # #444: числовой код подходит нескольким продуктам
         "sku_dash_variant",  # #474: совпадение только без учёта дефиса
+        "color_partial_match",  # #501: цвет найден с лишним текстом
+        "output_kind_not_set",  # #501: пустой «Вид конечного продукта» — трактуем как ГП
     }
 )
 
@@ -125,6 +132,8 @@ def test_classify_warnings_with_params():
         "sku_matched_by_alias:ЮП-3485",
         "sku_ambiguous_numeric:33, 033",
         "sku_dash_variant:ALS1103",
+        "color_partial_match",
+        "output_kind_not_set",
     ]
     for code in samples:
         assert classify_plan_import_code(code) == "warning", code

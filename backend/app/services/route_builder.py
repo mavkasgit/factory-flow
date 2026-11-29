@@ -31,6 +31,7 @@ from app.services.route_selection import (
     apply_normalize_to_payload,
     build_route_rule_context,
     load_selection_rules_for_profile,
+    match_operation_by_mapping,
 )
 from app.services.route_signature import signature_from_built_steps
 from app.services.section_ref import SectionRef, load_section_refs
@@ -558,16 +559,11 @@ async def _resolve_operations(
                 if section_code and group_code and mapping:
                     # Get the actual value from payload
                     actual_value = context.get("payload", {}).get(lookup_field) or ""
-                    if isinstance(actual_value, str):
-                        actual_lower = actual_value.lower()
-                        # Find first matching keyword in mapping
-                        for entry in mapping:
-                            keyword = str(entry.get("keyword") or "").lower()
-                            if keyword and keyword in actual_lower:
-                                op_code = str(entry.get("operation_code") or "")
-                                if op_code:
-                                    resolved[(section_code, group_code)] = op_code
-                                    break
+                    match = match_operation_by_mapping(
+                        actual_value, mapping, match_mode=action.get("match_mode")
+                    )
+                    if match.operation_code:
+                        resolved[(section_code, group_code)] = match.operation_code
 
     return resolved
 

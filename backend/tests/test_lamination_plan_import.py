@@ -1,4 +1,4 @@
-"""План ламинации (#500): маршрут участка и операции строки.
+"""План ламинации (#500, #501): маршрут участка, операции и строгий цвет.
 
 Покрывает правила профиля ``lamination_plan`` на реальном пути импорта
 (``preview_excel_sheet`` / ``create_excel_import_change_set``):
@@ -7,7 +7,9 @@
 2. П/ф: без сверловки, пилы и упаковки;
 3. пустой ``output_kind`` трактуется как ГП (маршрут с пилой и упаковкой);
 4. ``normalize_hanger_quantity=False``: количество не округляется до подвеса
-   и предупреждения ``hanger_quantity_not_set`` нет.
+   и предупреждения ``hanger_quantity_not_set`` нет;
+5. строгий матчинг цвета (#501): exact/partial/ambiguous/missing, пустая
+   колонка, коды строк и одинаковый результат обоих движков.
 
 Синтетический артикул ``70`` — ламинированный порог с нормальными длинами
 900/1350/1800/2700 мм.
@@ -21,7 +23,13 @@ from io import BytesIO
 import pytest
 from app.models.import_template import ImportTemplate
 from app.models.product import ProcessingFlag, Product, ProductLength, ProductType
-from app.models.production_plan import PlanChangeItem, ProductionPlan
+from app.models.production_plan import (
+    PlanChangeItem,
+    PlanChangeItemStatus,
+    PlanChangeSet,
+    PlanPosition,
+    ProductionPlan,
+)
 from app.models.route import (
     RouteOperation,
     RouteRuleProfile,
@@ -38,6 +46,13 @@ from app.seeds.selection_rules import SELECTION_RULES
 from app.services.plan_import_service import (
     create_excel_import_change_set,
     preview_excel_sheet,
+)
+from app.services.production_plan_service import apply_change_set
+from app.services.route_builder import _resolve_operations
+from app.services.route_selection import (
+    load_selection_rules_for_profile,
+    match_operation_by_mapping,
+    select_route_for_payload,
 )
 from openpyxl import Workbook
 from sqlalchemy import select
@@ -105,6 +120,17 @@ def _profile_seed() -> dict:
         if profile["code"] == PROFILE_CODE:
             return profile
     raise AssertionError(f"профиль {PROFILE_CODE} не найден в сидах")
+
+
+def _color_mapping() -> list[dict]:
+    """Маппинг 25 цветов из правила ``lamination_color_operation`` (#500)."""
+    for rule in SELECTION_RULES:
+        if rule["code"] != "lamination_color_operation":
+            continue
+        for action in rule["actions"]:
+            if action.get("action") == "set_operation_by_mapping":
+                return list(action["mapping"])
+    raise AssertionError("правило lamination_color_operation с маппингом не найдено")
 
 
 def _row(**values: object) -> dict:
@@ -241,6 +267,8 @@ async def _import_row(
     profile: RouteRuleProfile,
     template: ImportTemplate,
     row: dict,
+    *,
+    normalize_hanger_quantity: bool = True,
 ) -> PlanChangeItem:
     plan = ProductionPlan(plan_no="LAM-001", name="План ламинации")
     session.add(plan)
@@ -255,6 +283,7 @@ async def _import_row(
         template_id=template.id,
         column_mapping=_template_mapping(),
         rule_profile_id=profile.id,
+        normalize_hanger_quantity=normalize_hanger_quantity,
     )
 
     items = (
@@ -375,7 +404,7 @@ async def test_pf_row_skips_drilling_sawing_and_packing(session) -> None:
 
 @pytest.mark.asyncio
 async def test_empty_output_kind_builds_gp_route(session) -> None:
-    """Пустой ``output_kind`` — тот же маршрут, что у ГП: пила и упаковка есть."""
+    """Пустой ``output_kind`` — маршрут как у ГП, но строка с предупреждением."""
     profile = await _seed_profile(session)
     template = await _seed_template(session)
     await _make_product(session)
@@ -385,14 +414,17 @@ async def test_empty_output_kind_builds_gp_route(session) -> None:
         profile,
         template,
         _row(E="дуб", G=2.7, H="сверловка", K=1.35, L=40, O=""),
+        normalize_hanger_quantity=False,
     )
 
     assert not item.errors, f"строка невалидна: {item.errors}"
+    assert "output_kind_not_set" in item.warnings, item.warnings
     after = item.after_data or {}
     sections, operations = await _route_composition(session, after["route_id"])
 
     assert sections == GP_SECTIONS
     assert operations[:3] == ["LAM_017", "DRILL", "SAW_1350"], operations
+    assert "SAWING" in sections and "PACKING" in sections
 
 
 # ─── 4. Подвесы отключены ────────────────────────────────────────────────────
@@ -425,3 +457,221 @@ async def test_hanger_normalization_off_keeps_file_quantity(session) -> None:
         str(warning).startswith("hanger_quantity_not_set")
         for warning in item["warnings"]
     )
+
+
+# ─── 5. Строгий матчинг цвета (#501) ─────────────────────────────────────────
+
+#: Группа, которую наполняет правило ``lamination_color_operation``.
+LAMINATION_OP = ("LAMINATION", "LAMINATION")
+
+
+@pytest.mark.parametrize(
+    ("color", "status", "operation"),
+    [
+        ("017", "exact", "LAM_017"),
+        ("дуб", "exact", "LAM_017"),
+        ("дуб натуральный", "exact", "LAM_018"),
+        ("ясень белый", "exact", "LAM_409"),
+        ("плёнка дуб", "partial", "LAM_017"),
+        ("дуб 017", "partial", "LAM_017"),
+        ("дуб натуральный 017", "ambiguous", None),
+        ("неизвестный", "missing", None),
+    ],
+)
+def test_strict_matcher_table(color: str, status: str, operation: str | None) -> None:
+    """Чистая функция матчинга: таблица спеки §7.2 (общий движок, #501)."""
+    match = match_operation_by_mapping(
+        color, _color_mapping(), match_mode="strict"
+    )
+
+    assert match.status == status
+    assert match.operation_code == operation
+    assert match.normalized_value == " ".join(
+        color.lower().replace("ё", "е").split()
+    )
+
+
+def test_strict_matcher_normalizes_case_and_spaces() -> None:
+    """Нормализация: lower(), ё→е, схлопывание пробелов, trim."""
+    match = match_operation_by_mapping(
+        "  ДУБ   НАТУРАЛЬНЫЙ  ", _color_mapping(), match_mode="strict"
+    )
+
+    assert match.status == "exact"
+    assert match.operation_code == "LAM_018"
+
+
+def test_default_match_mode_keeps_first_substring_match() -> None:
+    """Другие профили не меняются: без ``match_mode`` — первое подстрочное."""
+    legacy = match_operation_by_mapping("дуб натуральный 017", _color_mapping())
+    strict = match_operation_by_mapping(
+        "дуб натуральный 017", _color_mapping(), match_mode="strict"
+    )
+
+    assert legacy.operation_code == "LAM_017"
+    assert legacy.status == "legacy"
+    assert strict.status == "ambiguous"
+    assert strict.operation_code is None
+
+
+@pytest.mark.parametrize(
+    ("color", "status", "operation"),
+    [
+        ("017", "exact", "LAM_017"),
+        ("дуб натуральный", "exact", "LAM_018"),
+        ("ясень белый", "exact", "LAM_409"),
+        ("плёнка дуб", "partial", "LAM_017"),
+        ("дуб 017", "partial", "LAM_017"),
+        ("дуб натуральный 017", "ambiguous", None),
+        ("неизвестный", "missing", None),
+    ],
+)
+@pytest.mark.asyncio
+async def test_strict_matching_is_the_same_in_both_engines(
+    session, color: str, status: str, operation: str | None
+) -> None:
+    """``select_route_for_payload`` и ``_resolve_operations`` дают один результат."""
+    profile = await _seed_profile(session)
+    rules = await load_selection_rules_for_profile(session, profile_id=profile.id)
+    payload = {"color": color}
+
+    builder_ops = await _resolve_operations(
+        session, profile.id, payload, None, cached_rules=rules
+    )
+    selection = await select_route_for_payload(
+        session, payload, None, profile_id=profile.id
+    )
+
+    assert builder_ops.get(LAMINATION_OP) == operation
+    assert selection.resolved_operations.get(LAMINATION_OP) == operation
+    diagnostics = [
+        diagnostic
+        for diagnostic in selection.operation_mapping_diagnostics
+        if diagnostic.get("lookup_field") == "color"
+    ]
+    assert len(diagnostics) == 1, diagnostics
+    diagnostic = diagnostics[0]
+    assert diagnostic["status"] == status
+    assert diagnostic["operation_code"] == operation
+    assert diagnostic["section_code"] == "LAMINATION"
+    assert diagnostic["group_code"] == "LAMINATION"
+    # «Самый длинный матч побеждает»: короткое слово не подменяет длинное.
+    if color == "дуб натуральный":
+        assert diagnostic["matched_keywords"] == ["дуб натуральный"]
+    if color == "ясень белый":
+        assert diagnostic["matched_keywords"] == ["ясень белый"]
+
+
+@pytest.mark.parametrize(
+    ("color", "operation", "errors", "warnings", "row_status"),
+    [
+        ("017", "LAM_017", [], [], PlanChangeItemStatus.pending),
+        ("дуб", "LAM_017", [], [], PlanChangeItemStatus.pending),
+        ("дуб натуральный", "LAM_018", [], [], PlanChangeItemStatus.pending),
+        (
+            "плёнка дуб",
+            "LAM_017",
+            [],
+            ["color_partial_match"],
+            PlanChangeItemStatus.warning,
+        ),
+        (
+            "дуб 017",
+            "LAM_017",
+            [],
+            ["color_partial_match"],
+            PlanChangeItemStatus.warning,
+        ),
+        (
+            "дуб натуральный 017",
+            None,
+            ["ambiguous_color"],
+            [],
+            PlanChangeItemStatus.invalid,
+        ),
+        ("неизвестный", None, ["unknown_color"], [], PlanChangeItemStatus.invalid),
+        (None, None, ["color_not_set"], [], PlanChangeItemStatus.invalid),
+    ],
+)
+@pytest.mark.asyncio
+async def test_color_value_row_status(
+    session, color, operation, errors, warnings, row_status
+) -> None:
+    """Значение «Цвет» → статус строки импорта → операция ламинации."""
+    profile = await _seed_profile(session)
+    template = await _seed_template(session)
+    await _make_product(session)
+
+    item = await _import_row(
+        session,
+        profile,
+        template,
+        _row(E=color, G=2.7, H="сверловка", K=0.9, L=100, O="ГП"),
+        normalize_hanger_quantity=False,
+    )
+
+    assert item.errors == errors, item.errors
+    assert item.warnings == warnings, item.warnings
+    assert item.status == row_status
+    if errors:
+        return
+
+    after = item.after_data or {}
+    assert after["route_id"], "маршрут не собран"
+    _sections, operations = await _route_composition(session, after["route_id"])
+    assert operations[0] == operation, operations
+
+
+@pytest.mark.asyncio
+async def test_unknown_color_row_creates_no_position_and_no_lam_013(session) -> None:
+    """Неизвестный цвет: строка invalid, с применением (skip_invalid) позиции нет."""
+    profile = await _seed_profile(session)
+    template = await _seed_template(session)
+    await _make_product(session)
+
+    item = await _import_row(
+        session,
+        profile,
+        template,
+        _row(E="неизвестный", G=2.7, H="сверловка", K=0.9, L=100, O="ГП"),
+        normalize_hanger_quantity=False,
+    )
+    assert item.errors == ["unknown_color"]
+    assert item.status == PlanChangeItemStatus.invalid
+
+    change_set = await session.get(PlanChangeSet, item.change_set_id)
+    assert change_set is not None
+    applied = await apply_change_set(session, change_set.id, skip_invalid=True)
+    assert applied["skipped_invalid_positions"] == 1
+
+    positions = (
+        (
+            await session.execute(
+                select(PlanPosition).where(
+                    PlanPosition.production_plan_id == change_set.production_plan_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert positions == [], "невалидная строка не должна создавать позицию плана"
+
+    # Позиций нет — значит и применённой операции LAM_013 «Белый» нет.
+    applied_operations = [
+        operation_code
+        for position in positions
+        for operation_code in (
+            (
+                await session.execute(
+                    select(RouteOperation.operation_code)
+                    .join(RouteStage, RouteStage.id == RouteOperation.route_stage_id)
+                    .where(RouteStage.route_id == position.route_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    ]
+    assert "LAM_013" not in applied_operations
+

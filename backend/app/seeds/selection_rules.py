@@ -919,6 +919,9 @@ SELECTION_RULES = [
                 "section_code": "LAMINATION",
                 "group_code": "LAMINATION",
                 "lookup_field": "color",
+                # #501: цвет строгий — «дуб натуральный» не должно уводить
+                # в «Дуб», а код и название разных цветов — ошибка строки.
+                "match_mode": "strict",
                 "mapping": [
                     # Коды декоров — самые узкие ключевые слова.
                     {"keyword": "013", "operation_code": "LAM_013"},
