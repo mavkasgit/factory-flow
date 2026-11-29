@@ -297,6 +297,13 @@ def _operation_value_recognized(
 #: Профиль, для которого диагностика строгого цвета становится кодами строки.
 LAMINATION_PLAN_PROFILE_CODE = "lamination_plan"
 
+#: Ошибки цвета: строка invalid, и маршрут для неё не собирается (#501/#504).
+#: Иначе группа ламинации без операции взяла бы первую операцию — LAM_013
+#: «Белый», и оператор увидел бы чужой цвет на невалидной строке.
+LAMINATION_COLOR_ERROR_CODES = frozenset(
+    {"color_not_set", "unknown_color", "ambiguous_color"}
+)
+
 
 def _apply_lamination_row_checks(
     payload: dict,
@@ -1020,6 +1027,14 @@ async def _make_change_items(
         ):
             _apply_lamination_row_checks(row.payload, selection, errors, warnings)
 
+        # Невалидный цвет не должен собирать маршрут: без операции группа
+        # ламинации возьмёт дефолт LAM_013 «Белый» (#504).
+        lamination_color_invalid = (
+            batch_profile is not None
+            and batch_profile.code == LAMINATION_PLAN_PROFILE_CODE
+            and any(code in errors for code in LAMINATION_COLOR_ERROR_CODES)
+        )
+
         # #227: непустое значение операции обязано быть узнано хотя бы одним
         # правилом профиля. Раньше нераспознанное значение молча уезжало в
         # маршрут, а группа операций без резолва брала первую операцию группы.
@@ -1297,7 +1312,7 @@ async def _make_change_items(
         }
         
         # Build dynamic route steps for preview
-        if batch_profile is not None:
+        if batch_profile is not None and not lamination_color_invalid:
             try:
                 # Include product_id in payload for preview so product-based rules work
                 preview_payload = row.payload
@@ -1348,7 +1363,11 @@ async def _make_change_items(
         # Build dynamic route and persist as real ProductionRoute (for real import, not preview)
         logger.info(f"Route persistence check: rule_profile_id={rule_profile_id}, change_set_id={change_set_id}")
         
-        if batch_profile is not None and change_set_id != 0:
+        if (
+            batch_profile is not None
+            and change_set_id != 0
+            and not lamination_color_invalid
+        ):
             try:
                 logger.info(f"Building dynamic route for product {product.id if product else 'None'}")
                 logger.info(f"Profile found: {batch_profile is not None}")

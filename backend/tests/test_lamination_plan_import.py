@@ -622,6 +622,51 @@ async def test_color_value_row_status(
     assert operations[0] == operation, operations
 
 
+@pytest.mark.parametrize(
+    ("color", "error", "expected_operation"),
+    [
+        ("неизвестный", "unknown_color", None),
+        ("дуб натуральный 017", "ambiguous_color", None),
+        (None, "color_not_set", None),
+        ("017", None, "LAM_017"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_preview_route_reflects_color_mapping(
+    session, color, error, expected_operation
+) -> None:
+    """Invalid цвет не показывает дефолт ``LAM_013`` в превью (#501/#504)."""
+    profile = await _seed_profile(session)
+    template = await _seed_template(session)
+    await _make_product(session)
+
+    item = await _import_row(
+        session,
+        profile,
+        template,
+        _row(E=color, G=2.7, H="сверловка", K=0.9, L=100, O="ГП"),
+        normalize_hanger_quantity=False,
+    )
+
+    after = item.after_data or {}
+    steps = after.get("route_steps") or []
+    operation_codes = [step["operation_code"] for step in steps]
+
+    if error is None:
+        assert not item.errors, item.errors
+        assert expected_operation in operation_codes, operation_codes
+        assert after.get("route_name")
+        return
+
+    assert error in item.errors
+    assert item.status == PlanChangeItemStatus.invalid
+    # Маршрут не собран вовсе: группа без операции иначе взяла бы LAM_013.
+    assert steps == [], steps
+    assert "LAM_013" not in operation_codes
+    assert not after.get("route_name")
+    assert after.get("route_source") == "missing"
+
+
 @pytest.mark.asyncio
 async def test_unknown_color_row_creates_no_position_and_no_lam_013(session) -> None:
     """Неизвестный цвет: строка invalid, с применением (skip_invalid) позиции нет."""
