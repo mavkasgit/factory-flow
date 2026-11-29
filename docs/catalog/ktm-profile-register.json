@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-11-29T19:10:40+00:00",
-  "db_fingerprint": "43964cd458ae5cb6",
+  "generated_at": "2026-11-29T19:44:58+00:00",
+  "db_fingerprint": "eb62fd0b4f9f548f",
   "review_fingerprint": "309fa2e391ef09aa",
   "db": {
     "container": "ktm2000-postgres-prod",
@@ -33487,11 +33487,11 @@
       "photo_thumb": "products/035_206_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
-      "photo_full_px": "1062x1460",
+      "photo_full_px": "1058x931",
       "photo_thumb_px": "1662x490",
-      "photo_full_bytes": 234562,
+      "photo_full_bytes": 146860,
       "photo_thumb_bytes": 48712,
-      "photo_full_sha12": "90ba9f844881",
+      "photo_full_sha12": "26a70c54619a",
       "photo_thumb_sha12": "6c16c9209346",
       "attributes_json": {
         "hanger_mode": "auto",
@@ -33575,6 +33575,7 @@
         "status:confirmed",
         "alias:70",
         "alias:АТ-7121",
+        "shared_photo_full:70",
         "shared_photo_thumb:70"
       ],
       "relations": [
@@ -33601,6 +33602,14 @@
           "status": "confirmed",
           "source": "poster2024",
           "note": "ячейка 2024 309,2665,581,3033"
+        },
+        {
+          "from_sku": "035",
+          "relation": "shared_photo_full",
+          "to_sku": "70",
+          "status": "confirmed",
+          "source": "storage:sha256",
+          "note": "26a70c54619a"
         },
         {
           "from_sku": "035",
@@ -36300,15 +36309,15 @@
       "n_per_hanger_manual": 58,
       "n_per_hanger_auto": 58,
       "n_mismatch": false,
-      "photo_full": "products/70_226_full.jpg",
+      "photo_full": "products/70_226_full.png",
       "photo_thumb": "products/70_226_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
-      "photo_full_px": "415x290",
+      "photo_full_px": "1058x931",
       "photo_thumb_px": "1662x490",
-      "photo_full_bytes": 29264,
+      "photo_full_bytes": 146860,
       "photo_thumb_bytes": 48712,
-      "photo_full_sha12": "9f84f8cd6537",
+      "photo_full_sha12": "26a70c54619a",
       "photo_thumb_sha12": "6c16c9209346",
       "attributes_json": {
         "hanger_mode": "auto",
@@ -36390,6 +36399,7 @@
         "status:needs_review",
         "alias:035",
         "alias:АТ-7121",
+        "shared_photo_full:035",
         "shared_photo_thumb:035"
       ],
       "relations": [
@@ -36408,6 +36418,14 @@
           "status": "confirmed",
           "source": "db:aliases",
           "note": "DB-алиас: тот же товар под другим кодом"
+        },
+        {
+          "from_sku": "70",
+          "relation": "shared_photo_full",
+          "to_sku": "035",
+          "status": "confirmed",
+          "source": "storage:sha256",
+          "note": "26a70c54619a"
         },
         {
           "from_sku": "70",
@@ -39346,6 +39364,22 @@
       "status": "confirmed",
       "source": "storage:sha256",
       "note": "31d9aca9ca63"
+    },
+    {
+      "from_sku": "035",
+      "relation": "shared_photo_full",
+      "to_sku": "70",
+      "status": "confirmed",
+      "source": "storage:sha256",
+      "note": "26a70c54619a"
+    },
+    {
+      "from_sku": "70",
+      "relation": "shared_photo_full",
+      "to_sku": "035",
+      "status": "confirmed",
+      "source": "storage:sha256",
+      "note": "26a70c54619a"
     },
     {
       "from_sku": "АТ-4893",
