@@ -11,7 +11,7 @@ SECTIONS_DATA = [
     {"code": "SHOT_BLAST", "is_output_default": False, "name": "Дробеструй", "sort_order": 40, "type": "production", "icon": "SprayCan", "icon_color": "#6B7280"},
     {"code": "PREP_STOCK", "is_output_default": False, "name": "Склад подготовки", "sort_order": 45, "type": "wip_stock", "icon": "PackageX", "icon_color": "#7C3AED"},
     {"code": "ANODIZING", "is_output_default": False, "name": "Анодирование", "sort_order": 50, "type": "production", "icon": "FlaskConical", "icon_color": "#06B6D4"},
-    {"code": "LAMINATION", "is_output_default": False, "name": "Ламинация", "sort_order": 55, "type": "production", "icon": "Layers", "icon_color": "#8B5CF6"},
+    {"code": "LAMINATION", "is_output_default": False, "name": "Ламинация", "sort_order": 55, "type": "production", "icon": "BetweenHorizontalStart", "icon_color": "#8B5CF6"},
     {"code": "WIP_STOCK", "is_output_default": False, "name": "Склад полуфабриката", "sort_order": 60, "type": "wip_stock", "icon": "Boxes", "icon_color": "#84CC16"},
     {"code": "SAWING", "is_output_default": False, "name": "Пила", "sort_order": 70, "type": "production", "icon": "Fan", "icon_color": "#F97316"},
     {"code": "PACKING", "is_output_default": False, "name": "Упаковка", "sort_order": 80, "type": "production", "icon": "Package", "icon_color": "#10B981"},

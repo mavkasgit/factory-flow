@@ -59,7 +59,7 @@ def test_section_is_declared_in_canon() -> None:
     assert section.name == "Ламинация"
     assert section.type == "production"
     assert section.sort_order == 55
-    assert section.icon == "Layers"
+    assert section.icon == "BetweenHorizontalStart"
     assert section.icon_color == "#8B5CF6"
     assert section.is_output_default is False
 
