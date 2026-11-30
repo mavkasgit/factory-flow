@@ -10,11 +10,22 @@ type SectionLoadCardProps = {
   section: PlantOverviewSection;
 };
 
+function ProgressBar({ width, tone }: { width: number; tone: "blue" | "emerald" }) {
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+      <div
+        className={`h-full rounded-full ${tone === "blue" ? "bg-blue-500" : "bg-emerald-600"}`}
+        style={{ width: `${width}%` }}
+      />
+    </div>
+  );
+}
+
 /**
- * Карточка участка на «Обзоре»: крупно — доля закрытых заданий в открытых
- * планах, рядом — доля в штуках. Два числа отвечают на разные вопросы и могут
- * расходиться: задание может быть закрыто при частичном факте, а незакрытое —
- * иметь сделанные штуки. Ниже — объём, открытые планы и загрузка доски.
+ * Карточка участка на «Обзоре»: две доли открытых планов на одной шкале.
+ * Задания — синим, штуки — зелёным; числа отвечают на разные вопросы и могут
+ * расходиться (ADR-0081). Под долями — «N открытых планов» и справа список
+ * крупнейших позиций участка (артикул и `сделано/план`), ниже — загрузка доски.
  * Вся карточка — ссылка на доску участка.
  */
 export function SectionLoadCard({ section }: SectionLoadCardProps) {
@@ -44,40 +55,50 @@ export function SectionLoadCard({ section }: SectionLoadCardProps) {
         </div>
       </div>
 
-      <div className="flex items-end justify-between gap-2">
+      <div className="grid grid-cols-2 gap-3">
         <div>
-          <div className="text-2xl font-semibold tabular-nums">{taskPercentLabel}</div>
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            заданий
+          <div className="text-2xl font-semibold leading-tight tabular-nums">
+            {taskPercentLabel}
+          </div>
+          <div className="mt-1.5">
+            <ProgressBar width={hasPlanItems ? section.done_percent : 0} tone="blue" />
+          </div>
+          <div className="mt-1 text-xs text-muted-foreground tabular-nums">
+            {section.items_done} из {section.items_total}
           </div>
         </div>
-        <div className="text-right">
-          <div className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-700">
-            {quantityPercentLabel} в штуках
+        <div>
+          <div className="text-2xl font-semibold leading-tight tabular-nums text-emerald-700">
+            {quantityPercentLabel}
           </div>
-          {hasPlanItems && (
-            <div className="mt-1 text-xs text-muted-foreground tabular-nums">
-              {fmtQtyPrecise(section.quantity_done)} из {fmtQtyPrecise(section.quantity_total)} шт.
-            </div>
-          )}
+          <div className="mt-1.5">
+            <ProgressBar
+              width={hasPlanItems ? section.quantity_done_percent : 0}
+              tone="emerald"
+            />
+          </div>
+          <div className="mt-1 text-xs text-muted-foreground tabular-nums">
+            {hasPlanItems
+              ? `${fmtQtyPrecise(section.quantity_done)} из ${fmtQtyPrecise(section.quantity_total)} шт.`
+              : "Планов нет"}
+          </div>
         </div>
       </div>
 
-      <div className="text-xs text-muted-foreground">
-        {hasPlanItems
-          ? `${section.items_done} из ${section.items_total} заданий`
-          : "Планов нет"}
-      </div>
-
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
-        <div
-          className="h-full rounded-full bg-blue-500"
-          style={{ width: `${hasPlanItems ? section.done_percent : 0}%` }}
-        />
-      </div>
-
-      <div className="text-xs font-medium">
-        {section.open_plans} {pluralRu(section.open_plans, "открытый план", "открытых плана", "открытых планов")}
+      <div className="flex items-end justify-between gap-2">
+        <div className="text-xs font-medium">
+          {section.open_plans} {pluralRu(section.open_plans, "открытый план", "открытых плана", "открытых планов")}
+        </div>
+        {section.top_tasks.length > 0 && (
+          <ul className="shrink-0 text-right text-[10.5px] leading-tight text-muted-foreground tabular-nums">
+            {section.top_tasks.map((task) => (
+              <li key={task.task_id} className="whitespace-nowrap">
+                <span className="font-medium text-foreground">{task.product_sku}</span>{" "}
+                {fmtQtyPrecise(task.completed_quantity)}/{fmtQtyPrecise(task.planned_quantity)}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* «На доске» — потому что это счётчики всех открытых заданий участка,

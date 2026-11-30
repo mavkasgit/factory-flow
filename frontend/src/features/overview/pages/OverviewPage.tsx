@@ -1,20 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 
 import { getPlantOverview } from "@/shared/api/shopfloor";
 import { operationalPollingOptions } from "@/shared/api/operationalPolling";
 import { queryKeys } from "@/shared/api/queryKeys";
 import { Button } from "@/shared/ui";
 
-import { OverviewSortToggle } from "../components/OverviewSortToggle";
 import { PlantTotals } from "../components/PlantTotals";
 import { SectionLoadCard } from "../components/SectionLoadCard";
 import { TransfersReady } from "../components/TransfersReady";
-import {
-  DEFAULT_OVERVIEW_SORT,
-  sortOverviewSections,
-  type OverviewSortState,
-} from "../lib/overviewSort";
 
 function OverviewSkeleton() {
   return (
@@ -40,14 +33,11 @@ function OverviewSkeleton() {
  * тяжёлых зависимостей здесь нет: иконки — явная карта, полосы — CSS.
  */
 export function OverviewPage() {
-  const [sort, setSort] = useState<OverviewSortState>(DEFAULT_OVERVIEW_SORT);
   const overview = useQuery({
     queryKey: queryKeys.shopfloor.overview(),
     queryFn: getPlantOverview,
     ...operationalPollingOptions,
   });
-
-  const sections = overview.data ? sortOverviewSections(overview.data.sections, sort) : [];
 
   return (
     <div className="space-y-4">
@@ -81,19 +71,16 @@ export function OverviewPage() {
           <PlantTotals plant={overview.data.plant} />
 
           <section className="space-y-2" aria-labelledby="overview-sections-title">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="overview-sections-title" className="text-sm font-semibold">
-                Участки
-              </h2>
-              <OverviewSortToggle sort={sort} onChange={setSort} />
-            </div>
-            {sections.length === 0 ? (
+            <h2 id="overview-sections-title" className="text-sm font-semibold">
+              Участки
+            </h2>
+            {overview.data.sections.length === 0 ? (
               <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
                 Нет активных участков
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                {sections.map((section) => (
+                {overview.data.sections.map((section) => (
                   <SectionLoadCard key={section.section_id} section={section} />
                 ))}
               </div>

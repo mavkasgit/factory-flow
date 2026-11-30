@@ -27,11 +27,9 @@ describe("SectionPlanProgress", () => {
 
     expect(screen.getByText("Открытые планы")).toBeTruthy();
     expect(screen.getByText("41%")).toBeTruthy();
-    expect(screen.getByText("заданий")).toBeTruthy();
     expect(screen.getByText("5 из 12")).toBeTruthy();
 
     expect(screen.getByText("32%")).toBeTruthy();
-    expect(screen.getByText("в штуках")).toBeTruthy();
     expect(screen.getByText("42 из 130 шт.")).toBeTruthy();
   });
 

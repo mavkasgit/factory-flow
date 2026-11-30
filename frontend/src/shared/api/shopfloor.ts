@@ -244,6 +244,15 @@ export type PlantOverviewTotals = SectionPlanProgress & {
   transfer_pairs_count: number;
 };
 
+export type PlantOverviewTopTask = {
+  task_id: number;
+  product_sku: string;
+  /** План задания в штуках (Decimal строкой). */
+  planned_quantity: string;
+  /** Готовое по правилу доли участка: skipped — план, cancelled — 0. */
+  completed_quantity: string;
+};
+
 export type PlantOverviewSection = SectionPlanProgress & {
   section_id: number;
   section_code: string;
@@ -251,10 +260,11 @@ export type PlantOverviewSection = SectionPlanProgress & {
   sort_order: number;
   icon: string | null;
   icon_color: string | null;
-  newest_plan_date: string | null;
   in_progress_tasks: number;
   waiting_tasks: number;
   incoming_transfers: number;
+  /** Крупнейшие позиции открытых планов участка, по плану в штуках. */
+  top_tasks: PlantOverviewTopTask[];
 };
 
 export type PlantOverviewTransferPair = {

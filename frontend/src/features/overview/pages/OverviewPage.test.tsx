@@ -32,46 +32,6 @@ function overview(
     },
     sections: [
       {
-        section_id: 8,
-        section_code: "PACKING",
-        section_name: "Упаковка",
-        sort_order: 80,
-        icon: "Package",
-        icon_color: "#10B981",
-        open_plans: 2,
-        newest_plan_date: "2026-11-28",
-        items_total: 4,
-        items_done: 3,
-        items_cancelled: 0,
-        done_percent: 75,
-        quantity_total: "20",
-        quantity_done: "13",
-        quantity_done_percent: 65,
-        in_progress_tasks: 5,
-        waiting_tasks: 1,
-        incoming_transfers: 2,
-      },
-      {
-        section_id: 7,
-        section_code: "SAWING",
-        section_name: "Пила",
-        sort_order: 70,
-        icon: null,
-        icon_color: null,
-        open_plans: 1,
-        newest_plan_date: "2026-11-30",
-        items_total: 5,
-        items_done: 1,
-        items_cancelled: 0,
-        done_percent: 20,
-        quantity_total: "10",
-        quantity_done: "2",
-        quantity_done_percent: 20,
-        in_progress_tasks: 2,
-        waiting_tasks: 2,
-        incoming_transfers: 0,
-      },
-      {
         section_id: 2,
         section_code: "ANODIZING",
         section_name: "Анодирование",
@@ -79,7 +39,6 @@ function overview(
         icon: null,
         icon_color: null,
         open_plans: 0,
-        newest_plan_date: null,
         items_total: 0,
         items_done: 0,
         items_cancelled: 0,
@@ -90,6 +49,60 @@ function overview(
         in_progress_tasks: 0,
         waiting_tasks: 0,
         incoming_transfers: 0,
+        top_tasks: [],
+      },
+      {
+        section_id: 7,
+        section_code: "SAWING",
+        section_name: "Пила",
+        sort_order: 70,
+        icon: null,
+        icon_color: null,
+        open_plans: 1,
+        items_total: 5,
+        items_done: 1,
+        items_cancelled: 0,
+        done_percent: 20,
+        quantity_total: "10",
+        quantity_done: "2",
+        quantity_done_percent: 20,
+        in_progress_tasks: 2,
+        waiting_tasks: 2,
+        incoming_transfers: 0,
+        top_tasks: [],
+      },
+      {
+        section_id: 8,
+        section_code: "PACKING",
+        section_name: "Упаковка",
+        sort_order: 80,
+        icon: "Package",
+        icon_color: "#10B981",
+        open_plans: 2,
+        items_total: 4,
+        items_done: 3,
+        items_cancelled: 0,
+        done_percent: 75,
+        quantity_total: "20",
+        quantity_done: "13",
+        quantity_done_percent: 65,
+        in_progress_tasks: 5,
+        waiting_tasks: 1,
+        incoming_transfers: 2,
+        top_tasks: [
+          {
+            task_id: 101,
+            product_sku: "ЮП-3233",
+            planned_quantity: "20",
+            completed_quantity: "13",
+          },
+          {
+            task_id: 102,
+            product_sku: "ALS1288",
+            planned_quantity: "552",
+            completed_quantity: "331",
+          },
+        ],
       },
     ],
     transfer_pairs: [
@@ -145,21 +158,26 @@ describe("OverviewPage", () => {
   it("показывает итог завода и карточки участков", async () => {
     renderPage();
 
-    expect(await screen.findByText("5 из 12 · 41% заданий")).toBeTruthy();
-    expect(screen.getByText("23 из 30 шт. · 76% в штуках")).toBeTruthy();
+    expect(await screen.findByText("41%")).toBeTruthy();
+    expect(screen.getByText("5 из 12")).toBeTruthy();
+    expect(screen.getByText("76%")).toBeTruthy();
+    expect(screen.getByText("23 из 30 шт.")).toBeTruthy();
     expect(screen.getByText("Открытых планов")).toBeTruthy();
     expect(screen.getByText("К передаче")).toBeTruthy();
 
     expect(screen.getByText("Упаковка")).toBeTruthy();
     expect(screen.getByText("75%")).toBeTruthy();
-    expect(screen.getByText("65% в штуках")).toBeTruthy();
+    expect(screen.getByText("65%")).toBeTruthy();
     expect(screen.getByText("13 из 20 шт.")).toBeTruthy();
-    expect(screen.getByText("3 из 4 заданий")).toBeTruthy();
+    expect(screen.getByText("3 из 4")).toBeTruthy();
     expect(screen.getByText("2 открытых плана")).toBeTruthy();
+    // Крупнейшие задания участка: артикул и «сделано/план» в одной строке.
+    expect(screen.getByText("ALS1288")).toBeTruthy();
+    expect(screen.getByText(/331\/552/)).toBeTruthy();
     expect(screen.getAllByText("на доске").length).toBeGreaterThan(0);
 
-    // Участок без открытых планов: «—», а не «0%».
-    expect(screen.getByText("—")).toBeTruthy();
+    // Участок без открытых планов: «—» в обеих долях, а не «0%».
+    expect(screen.getAllByText("—").length).toBe(2);
     expect(screen.getByText("Планов нет")).toBeTruthy();
   });
 
@@ -170,43 +188,13 @@ describe("OverviewPage", () => {
     expect(link.getAttribute("href")).toBe("/section-tasks/8");
   });
 
-  it("сортирует по выполнению и по дате в обе стороны", async () => {
+  it("карточки идут в порядке ответа (sort_order справочника)", async () => {
     renderPage();
     await screen.findByText("Упаковка");
     expect(cardNames()).toEqual([
       "Открыть участок Анодирование",
       "Открыть участок Пила",
       "Открыть участок Упаковка",
-    ]);
-
-    fireEvent.click(screen.getByRole("button", { name: "Выполнение" }));
-    expect(cardNames()).toEqual([
-      "Открыть участок Пила",
-      "Открыть участок Упаковка",
-      "Открыть участок Анодирование",
-    ]);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Сортировка по дате: новые → старые" })
-    );
-    expect(cardNames()).toEqual([
-      "Открыть участок Пила",
-      "Открыть участок Упаковка",
-      "Открыть участок Анодирование",
-    ]);
-
-    // Повторный клик по той же кнопке переворачивает направление; подпись
-    // сообщает текущее состояние и меняется после перерисовки.
-    fireEvent.click(
-      screen.getByRole("button", { name: "Сортировка по дате: новые → старые" })
-    );
-    expect(
-      screen.getByRole("button", { name: "Сортировка по дате: старые → новые" })
-    ).toBeTruthy();
-    expect(cardNames()).toEqual([
-      "Открыть участок Упаковка",
-      "Открыть участок Пила",
-      "Открыть участок Анодирование",
     ]);
   });
 

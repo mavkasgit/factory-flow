@@ -5,34 +5,68 @@ type PlantTotalsProps = {
   plant: PlantOverviewTotals;
 };
 
-export function PlantTotals({ plant }: PlantTotalsProps) {
-  const items: { label: string; value: string; sub?: string }[] = [
-    { label: "Открытых планов", value: String(plant.open_plans) },
-    {
-      label: "Выполнено",
-      value: `${plant.items_done} из ${plant.items_total} · ${plant.done_percent}% заданий`,
-      sub: `${fmtQtyPrecise(plant.quantity_done)} из ${fmtQtyPrecise(plant.quantity_total)} шт. · ${plant.quantity_done_percent}% в штуках`,
-    },
-    { label: "В работе", value: String(plant.in_progress_tasks) },
-    { label: "Ждут", value: String(plant.waiting_tasks) },
-    { label: "К передаче", value: String(plant.transfers_ready) },
-  ];
+function ProgressBar({ width, tone }: { width: number; tone: "blue" | "emerald" }) {
+  return (
+    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+      <div
+        className={`h-full rounded-full ${tone === "blue" ? "bg-blue-500" : "bg-emerald-600"}`}
+        style={{ width: `${width}%` }}
+      />
+    </div>
+  );
+}
 
+function SimpleTile({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-lg border bg-white p-3 shadow-xs">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {label}
+      </div>
+      <div className="mt-1 text-lg font-semibold tabular-nums">{String(value)}</div>
+    </div>
+  );
+}
+
+/**
+ * Итог «по заводу»: две доли открытых планов на одной шкале — задания синим,
+ * штуки зелёным — и три счётчика загрузки доски. Проценты могут расходиться:
+ * задание закрыто при частичном факте, а незакрытое имеет сделанные штуки
+ * (ADR-0081 §4.1).
+ */
+export function PlantTotals({ plant }: PlantTotalsProps) {
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-      {items.map((item) => (
-        <div key={item.label} className="rounded-lg border bg-white p-3 shadow-xs">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-            {item.label}
-          </div>
-          <div className="mt-1 text-lg font-semibold tabular-nums">{item.value}</div>
-          {item.sub && (
-            <div className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-              {item.sub}
-            </div>
-          )}
+      <SimpleTile label="Открытых планов" value={plant.open_plans} />
+
+      <div className="rounded-lg border bg-white p-3 shadow-xs">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          Выполнено
         </div>
-      ))}
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+          <div className="min-w-[104px] flex-1">
+            <div className="text-lg font-semibold tabular-nums">
+              {plant.done_percent}%
+            </div>
+            <ProgressBar width={plant.done_percent} tone="blue" />
+            <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+              {plant.items_done} из {plant.items_total}
+            </div>
+          </div>
+          <div className="min-w-[104px] flex-1">
+            <div className="text-lg font-semibold tabular-nums text-emerald-700">
+              {plant.quantity_done_percent}%
+            </div>
+            <ProgressBar width={plant.quantity_done_percent} tone="emerald" />
+            <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+              {fmtQtyPrecise(plant.quantity_done)} из {fmtQtyPrecise(plant.quantity_total)} шт.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <SimpleTile label="В работе" value={plant.in_progress_tasks} />
+      <SimpleTile label="Ждут" value={plant.waiting_tasks} />
+      <SimpleTile label="К передаче" value={plant.transfers_ready} />
     </div>
   );
 }

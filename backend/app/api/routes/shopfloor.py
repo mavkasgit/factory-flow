@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime, time
+from datetime import UTC, datetime, time
 from decimal import Decimal
 from typing import Literal
 
@@ -984,6 +984,15 @@ class PlantOverviewTotalsOut(SectionPlanProgressOut):
     transfer_pairs_count: int
 
 
+class PlantOverviewTopTaskOut(BaseModel):
+    """Крупнейшая позиция открытого плана участка: артикул и штуки."""
+
+    task_id: int
+    product_sku: str
+    planned_quantity: str
+    completed_quantity: str
+
+
 class PlantOverviewSectionOut(SectionPlanProgressOut):
     """Карточка производственного участка."""
 
@@ -993,10 +1002,10 @@ class PlantOverviewSectionOut(SectionPlanProgressOut):
     sort_order: int
     icon: str | None
     icon_color: str | None
-    newest_plan_date: date | None
     in_progress_tasks: int
     waiting_tasks: int
     incoming_transfers: int
+    top_tasks: list[PlantOverviewTopTaskOut] = []
 
 
 class PlantOverviewTransferPairOut(BaseModel):

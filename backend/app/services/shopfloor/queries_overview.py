@@ -75,7 +75,9 @@ async def get_plant_overview(db: AsyncSession) -> dict:
     # Плановые счётчики и обе доли — из общего агрегата, чтобы доска участка
     # показывала ровно те же числа, что и карточка «Обзора».
     plan_totals = await get_plan_progress_by_section(
-        db, section_ids=[section.id for section in production_sections]
+        db,
+        section_ids=[section.id for section in production_sections],
+        with_top_tasks=True,
     )
 
     # Счётчики доски — по всем открытым заданиям участка, как в

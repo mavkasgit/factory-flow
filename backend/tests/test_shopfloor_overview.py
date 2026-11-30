@@ -162,7 +162,6 @@ async def test_open_plans_are_counted_for_past_and_future_dates(session) -> None
     card = _section_by_id(overview, section.id)
 
     assert card["open_plans"] == 2
-    assert card["newest_plan_date"] == today + timedelta(days=3)
     assert card["items_total"] == 3
     assert card["items_done"] == 1
     assert card["items_cancelled"] == 0
@@ -368,7 +367,6 @@ async def test_percent_rounds_down_and_empty_section_is_zero(session) -> None:
     assert empty_card["quantity_total"] == "0"
     assert empty_card["quantity_done"] == "0"
     assert empty_card["quantity_done_percent"] == 0
-    assert empty_card["newest_plan_date"] is None
 
 
 async def test_plan_without_items_is_not_open(session) -> None:
@@ -388,7 +386,6 @@ async def test_plan_without_items_is_not_open(session) -> None:
 
     assert card["open_plans"] == 0
     assert card["items_total"] == 0
-    assert card["newest_plan_date"] is None
 
 
 async def test_tasks_outside_plans_count_as_workload_but_not_percent(session) -> None:
@@ -499,6 +496,61 @@ async def test_transfer_pairs_group_by_direction_and_sort_desc(
     assert _section_by_id(overview, from_section.id)["incoming_transfers"] == 1
 
 
+async def test_top_tasks_are_three_largest_of_open_plans(session) -> None:
+    """Крупнейшие задания участка — три по плану из открытых планов, без доски."""
+    fx = await build_operation_route(
+        session, sku="OV-TOP", stages=[("Участок Топ", "production", ["TOP_OP"])]
+    )
+    section = fx["sections"][0]
+
+    small = await _add_task(session, fx, WorkTaskStatus.in_progress, planned_quantity=Decimal(5))
+    mid = await _add_task(session, fx, WorkTaskStatus.partially_completed, planned_quantity=Decimal(50))
+    big = await _add_task(session, fx, WorkTaskStatus.in_progress, planned_quantity=Decimal(500))
+    huge = await _add_task(session, fx, WorkTaskStatus.completed, planned_quantity=Decimal(5000))
+    # Задание вне дневного плана в список не попадает, даже если оно больше.
+    await _add_task(session, fx, WorkTaskStatus.in_progress, planned_quantity=Decimal(9999))
+    await _add_good_fact(session, fx, mid, "10")
+    await _add_good_fact(session, fx, huge, "5000")
+    await _add_plan(
+        session,
+        section_id=section.id,
+        user_id=fx["user"].id,
+        plan_date=datetime.now(UTC).date(),
+        tasks=[small, mid, big, huge],
+    )
+
+    card = _section_by_id(await get_plant_overview(session), section.id)
+
+    assert [task["planned_quantity"] for task in card["top_tasks"]] == [
+        "5000",
+        "500",
+        "50",
+    ]
+    assert [task["product_sku"] for task in card["top_tasks"]] == ["OV-TOP", "OV-TOP", "OV-TOP"]
+    # Готовое считается тем же правилом, что и доля участка: факт, не больше плана.
+    assert [task["completed_quantity"] for task in card["top_tasks"]] == [
+        "5000",
+        "0",
+        "10",
+    ]
+
+
+async def test_section_without_plans_has_empty_top_tasks(session) -> None:
+    empty = Section(
+        code="OV-TOP-EMPTY",
+        name="Пустой топ",
+        type="production",
+        is_active=True,
+        sort_order=101,
+    )
+    session.add(empty)
+    await session.flush()
+
+    card = _section_by_id(await get_plant_overview(session), empty.id)
+
+    assert card["top_tasks"] == []
+
+
 async def test_endpoint_serializes_overview_payload(client, session) -> None:
     """Ручка отдаёт модель, а не сырой dict: дата плана — ISO-строка, поля на месте."""
     fx = await build_operation_route(
@@ -539,7 +591,6 @@ async def test_endpoint_serializes_overview_payload(client, session) -> None:
     card = next(
         item for item in payload["sections"] if item["section_id"] == section.id
     )
-    assert card["newest_plan_date"] == plan_date.isoformat()
     assert card["items_total"] == 2
     assert card["items_done"] == 1
     assert card["done_percent"] == 50
@@ -549,6 +600,14 @@ async def test_endpoint_serializes_overview_payload(client, session) -> None:
     assert payload["plant"]["quantity_total"] == "20"
     assert payload["plant"]["quantity_done"] == "4"
     assert payload["plant"]["quantity_done_percent"] == 20
+    # Крупнейшие задания едут в карточке участка: артикул и штуки.
+    assert len(card["top_tasks"]) == 2
+    assert set(card["top_tasks"][0]) == {
+        "task_id",
+        "product_sku",
+        "planned_quantity",
+        "completed_quantity",
+    }
 
 
 async def test_board_endpoint_serializes_required_plan_progress(client, session) -> None:

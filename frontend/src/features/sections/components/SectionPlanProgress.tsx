@@ -29,7 +29,6 @@ export function SectionPlanProgress({ progress }: SectionPlanProgressProps) {
             <span className="text-lg font-semibold tabular-nums">
               {progress.done_percent}%
             </span>
-            <span className="text-sm text-muted-foreground">заданий</span>
             <span className="text-xs text-muted-foreground tabular-nums">
               {progress.items_done} из {progress.items_total}
             </span>
@@ -38,7 +37,6 @@ export function SectionPlanProgress({ progress }: SectionPlanProgressProps) {
             <span className="text-lg font-semibold tabular-nums text-emerald-700">
               {progress.quantity_done_percent}%
             </span>
-            <span className="text-sm text-muted-foreground">в штуках</span>
             <span className="text-xs text-muted-foreground tabular-nums">
               {fmtQtyPrecise(progress.quantity_done)} из {fmtQtyPrecise(progress.quantity_total)} шт.
             </span>
