@@ -156,6 +156,8 @@ export type DailyPlanSummary = {
   created_by: number;
   item_count: number;
   progress_percent: number;
+  /** Все задания плана в терминальном статусе; пустой план открыт. */
+  is_closed: boolean;
 };
 
 export type DailyPlanCompositionItem = {

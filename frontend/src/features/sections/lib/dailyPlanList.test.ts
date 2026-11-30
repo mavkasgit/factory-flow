@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DailyPlanSummary } from "@/shared/api/shopfloor";
-import { buildPlanEntries, buildPlanList, planMatchesQuery } from "./dailyPlanList";
+import { buildPlanEntries, buildPlanList, formatPlanLabel, planMatchesQuery } from "./dailyPlanList";
 
 function makePlan(overrides: Partial<DailyPlanSummary> = {}): DailyPlanSummary {
   return {
@@ -11,6 +11,7 @@ function makePlan(overrides: Partial<DailyPlanSummary> = {}): DailyPlanSummary {
     created_by: 3,
     item_count: 4,
     progress_percent: 50,
+    is_closed: false,
     ...overrides,
   };
 }
@@ -115,6 +116,47 @@ describe("buildPlanEntries", () => {
 });
 
 // ---------------------------------------------------------------------------
+// formatPlanLabel
+// ---------------------------------------------------------------------------
+
+describe("formatPlanLabel", () => {
+  it("у единственного плана даты номера нет — только дата", () => {
+    const [entry] = buildPlanEntries([makePlan()]);
+
+    expect(formatPlanLabel(entry)).toBe("26.09.2026");
+  });
+
+  it("у даты с двумя планами номер печатается у обоих, включая первый", () => {
+    const entries = buildPlanEntries(planSeries(2));
+
+    expect(entries.map((entry) => formatPlanLabel(entry))).toEqual([
+      "План №1 · 26.09.2026",
+      "План №2 · 26.09.2026",
+    ]);
+  });
+
+  it("счёт планов даты — по полному списку, а не по видимому срезу", () => {
+    const entries = buildPlanEntries(backendOrder(planSeries(12)));
+    const visible = buildPlanList(entries, "", 0).visible;
+
+    expect(visible.every((entry) => entry.plansOnDate === 12)).toBe(true);
+    expect(formatPlanLabel(visible[0])).toBe("План №12 · 26.09.2026");
+  });
+
+  it("даты не влияют друг на друга: одиночная остаётся без номера рядом с парной", () => {
+    const entries = buildPlanEntries([
+      ...planSeries(2, "2026-09-26"),
+      makePlan({ id: 10, plan_date: "2026-10-03", created_at: "2026-10-03T08:00:00" }),
+    ]);
+    const labels = new Map(entries.map((entry) => [entry.plan.id, formatPlanLabel(entry)]));
+
+    expect(labels.get(1)).toBe("План №1 · 26.09.2026");
+    expect(labels.get(2)).toBe("План №2 · 26.09.2026");
+    expect(labels.get(10)).toBe("03.10.2026");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // planMatchesQuery
 // ---------------------------------------------------------------------------
 
@@ -172,6 +214,17 @@ describe("planMatchesQuery", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildPlanList: потолок", () => {
+  it("hasQuery отличает запрос от пустой строки и одних разделителей", () => {
+    const entries = buildPlanEntries(backendOrder(planSeries(3)));
+
+    expect(buildPlanList(entries, "", 0).hasQuery).toBe(false);
+    expect(buildPlanList(entries, " . / - ", 0).hasQuery).toBe(false);
+    expect(buildPlanList(entries, "26", 0).hasQuery).toBe(true);
+    // Запрос без чисел — всё равно запрос: панель покажет «Ничего не найдено»,
+    // а не спрячет закрытые планы в свёрнутый блок.
+    expect(buildPlanList(entries, "абв", 0).hasQuery).toBe(true);
+  });
+
   it("без поиска показывает 8 карточек, с поиском — 20", () => {
     const entries = buildPlanEntries(backendOrder(planSeries(25)));
 

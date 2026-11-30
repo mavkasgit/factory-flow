@@ -240,6 +240,7 @@ beforeEach(() => {
     created_by: 1,
     item_count: 1,
     progress_percent: 0,
+    is_closed: false,
   });
 });
 

@@ -33,6 +33,9 @@ class DailyPlanOut(BaseModel):
     created_by: int
     item_count: int
     progress_percent: int
+    # Закрытый план: все задания терминальны. Определение — `_is_closed`
+    # в `daily_plan_service`; пустой план открыт.
+    is_closed: bool
 
 
 class DailyPlanItemsOut(BaseModel):

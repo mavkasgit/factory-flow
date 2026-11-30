@@ -240,6 +240,7 @@ describe("SectionsTasksPage: вкладка «План»", () => {
         created_by: 1,
         item_count: 1,
         progress_percent: 100,
+        is_closed: true,
       },
     ]);
     vi.mocked(getDailyPlanComposition).mockResolvedValue({

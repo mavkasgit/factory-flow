@@ -295,6 +295,19 @@ export async function apiGetSections() {
   return unwrapItems(await res.json());
 }
 
+/** Сводка дневных планов участка: id для `data-testid` карточки и признак закрытия. */
+export async function apiGetDailyPlans(
+  sectionId: number,
+): Promise<{ id: number; plan_date: string; is_closed: boolean }[]> {
+  const res = await fetch(`${BACKEND_URL}/api/daily-plans/sections/${sectionId}`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(`Get daily plans failed: ${res.statusText} (${res.status})`);
+  }
+  return await res.json();
+}
+
 export async function apiGetActiveTemplate() {
   const res = await fetch(`${BACKEND_URL}/api/import-templates`);
   if (!res.ok) {

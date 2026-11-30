@@ -4,6 +4,7 @@ import {
   apiAddRemainder,
   apiApplyChangeSet,
   apiCreateBareProduct,
+  apiGetDailyPlans,
   apiGetSectionByCode,
   apiGetSections,
   apiResetAll,
@@ -221,11 +222,24 @@ test.describe("@ui Дневной план: занятое задание не �
       { timeout: 5_000 },
     );
     await page.getByRole("button", { name: "Подтвердить", exact: true }).click();
-    // Созданный план виден и карточкой в списке, и ярлыком в полосе «Выбрано» —
-    // берём первый: проверка о факте появления плана, а не о числе совпадений.
-    await expect(page.getByText("План №1", { exact: false }).first()).toBeVisible({
-      timeout: 15_000,
-    });
+    // Карточку ищем по `data-testid` с id из API, а не по тексту: на дате
+    // пока один план, и номер у него намеренно не печатается — подпись
+    // карточки состоит из одной даты.
+    await expect
+      .poll(async () => (await apiGetDailyPlans(sectionId)).length, {
+        message: "созданный план появился в списке участка",
+      })
+      .toBe(1);
+    const [createdPlan] = await apiGetDailyPlans(sectionId);
+    if (!createdPlan) throw new Error("созданный план не найден в списке участка");
+    await expect(
+      page.getByTestId(`plan-card-${createdPlan.id}`),
+      "созданный план появился карточкой",
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByTestId(`plan-card-${createdPlan.id}`).getByTestId("plan-title"),
+      "у единственного плана даты номер не печатается",
+    ).toHaveText(PLAN_DATE);
 
     // Признак «занято» доска теперь отдаёт.
     const after = boardTasks((await fetchBoardViaUI(page, sectionId)).tasks);
@@ -284,9 +298,25 @@ test.describe("@ui Дневной план: занятое задание не �
       }
     });
     await page.getByRole("button", { name: "Подтвердить", exact: true }).click();
-    await expect(page.getByText("План №2", { exact: false }).first()).toBeVisible({
-      timeout: 15_000,
-    });
+    // На дате теперь два плана — номер у обоих печатается: он и различает
+    // карточки одной даты.
+    await expect
+      .poll(async () => (await apiGetDailyPlans(sectionId)).length, {
+        message: "второй план появился в списке участка",
+      })
+      .toBe(2);
+    const secondPlan = (await apiGetDailyPlans(sectionId)).find(
+      (plan) => plan.id !== createdPlan.id,
+    );
+    if (!secondPlan) throw new Error("второй план даты не найден в списке участка");
+    await expect(
+      page.getByTestId(`plan-card-${createdPlan.id}`).getByTestId("plan-title"),
+      "первый план даты подписан номером",
+    ).toHaveText(`План №1 · ${PLAN_DATE}`);
+    await expect(
+      page.getByTestId(`plan-card-${secondPlan.id}`).getByTestId("plan-title"),
+      "второй план даты подписан номером",
+    ).toHaveText(`План №2 · ${PLAN_DATE}`);
     expect(conflicts, "подтверждение из показанных строк не должно дать 409").toEqual([]);
 
     // Занятое задание осталось в первом плане: серверная защита на месте и
