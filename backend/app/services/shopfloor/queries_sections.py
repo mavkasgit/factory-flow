@@ -27,9 +27,10 @@ from app.stock.models import QualityState, Reason, StockBalance, StockTransactio
 from .board_row import BoardRowContext, build_board_task_row
 from .common import _to_decimal
 
-# Передача «в пути» — отправлена, но ещё не принята получателем. Один набор на
-# «входящие» в сводке участков и на пары передач в обзоре: иначе два экрана
-# начнут считать загрузку по-разному.
+# Передача «в пути» — отправлена, но ещё не принята получателем. В текущей
+# модели таких строк не остаётся (``transfer_send`` авто-принимает), поэтому
+# «Обзор» считает готовые к отправке строки из ``/transfers/ready``, а этот
+# набор остаётся только для ``get_sections_summary``.
 IN_FLIGHT_TRANSFER_STATUSES = frozenset(
     {
         TransferStatus.sent,

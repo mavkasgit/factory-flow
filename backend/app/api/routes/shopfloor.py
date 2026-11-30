@@ -962,7 +962,7 @@ async def prepare_task(
 
 
 class PlantOverviewTotalsOut(BaseModel):
-    """Итог по заводу: открытые планы, их задания и передачи в пути."""
+    """Итог по заводу: открытые планы, их задания и передачи к отправке."""
 
     open_plans: int
     items_total: int
@@ -971,7 +971,7 @@ class PlantOverviewTotalsOut(BaseModel):
     done_percent: int
     in_progress_tasks: int
     waiting_tasks: int
-    transfers_in_flight: int
+    transfers_ready: int
     transfer_pairs_count: int
 
 
@@ -996,7 +996,7 @@ class PlantOverviewSectionOut(BaseModel):
 
 
 class PlantOverviewTransferPairOut(BaseModel):
-    """Пара «откуда → куда» с числом передач в пути."""
+    """Пара «откуда → куда» с числом передач, готовых к отправке."""
 
     from_section_id: int
     from_section_code: str
@@ -1005,6 +1005,7 @@ class PlantOverviewTransferPairOut(BaseModel):
     to_section_code: str
     to_section_name: str
     transfers_count: int
+    transfers_quantity: str
 
 
 class PlantOverviewOut(BaseModel):

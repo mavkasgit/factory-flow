@@ -14,7 +14,6 @@ from decimal import Decimal
 import pytest
 from app.models.daily_plan import DailyPlan, DailyPlanItem
 from app.models.section import Section
-from app.models.transfer import Transfer, TransferStatus
 from app.models.work_task import WorkTask, WorkTaskStatus
 from app.services.shopfloor.queries_overview import get_plant_overview
 
@@ -64,28 +63,31 @@ async def _add_plan(
     return plan
 
 
-async def _add_transfer(
-    session,
-    *,
-    transfer_no: str,
-    from_section_id: int,
-    to_section_id: int,
-    to_task_id: int,
-    product_id: int,
-    status: TransferStatus,
-) -> Transfer:
-    transfer = Transfer(
-        transfer_no=transfer_no,
-        from_section_id=from_section_id,
-        to_section_id=to_section_id,
-        to_task_id=to_task_id,
-        product_id=product_id,
-        sent_quantity=Decimal(5),
-        status=status,
+def _ready_item(
+    *, task_id: int, section: Section, next_section: Section, quantity: str = "10"
+) -> dict:
+    """Строка ответа ``/transfers/ready``: откуда, куда и сколько едет."""
+    return {
+        "task_id": task_id,
+        "section_id": section.id,
+        "section_code": section.code,
+        "section_name": section.name,
+        "next_section_id": next_section.id,
+        "next_section_code": next_section.code,
+        "next_section_name": next_section.name,
+        "transferable_quantity": quantity,
+    }
+
+
+def _patch_ready(monkeypatch, items: list[dict]) -> None:
+    """Подменить готовые к передаче строки: их бюджет считает модуль передач."""
+
+    async def fake(db, *, limit=50):
+        return {"items": list(items), "total": len(items), "limit": limit, "offset": 0}
+
+    monkeypatch.setattr(
+        "app.services.shopfloor.queries_overview.list_ready_to_transfer", fake
     )
-    session.add(transfer)
-    await session.flush()
-    return transfer
 
 
 def _section_by_id(overview: dict, section_id: int) -> dict:
@@ -262,7 +264,7 @@ async def test_task_of_deleted_position_is_not_workload(session) -> None:
 
 
 async def test_only_production_sections_in_cards_but_warehouse_in_pairs(
-    session,
+    session, monkeypatch
 ) -> None:
     fx = await build_operation_route(
         session, sku="OV-F", stages=[("Участок Е", "production", ["F_OP"])]
@@ -274,24 +276,9 @@ async def test_only_production_sections_in_cards_but_warehouse_in_pairs(
     session.add(warehouse)
     await session.flush()
     task = fx["tasks"][0]
-
-    await _add_transfer(
-        session,
-        transfer_no="OV-T-1",
-        from_section_id=warehouse.id,
-        to_section_id=section.id,
-        to_task_id=task.id,
-        product_id=fx["product"].id,
-        status=TransferStatus.sent,
-    )
-    await _add_transfer(
-        session,
-        transfer_no="OV-T-2",
-        from_section_id=warehouse.id,
-        to_section_id=section.id,
-        to_task_id=task.id,
-        product_id=fx["product"].id,
-        status=TransferStatus.accepted,
+    _patch_ready(
+        monkeypatch,
+        [_ready_item(task_id=task.id, section=warehouse, next_section=section)],
     )
 
     overview = await get_plant_overview(session)
@@ -303,10 +290,14 @@ async def test_only_production_sections_in_cards_but_warehouse_in_pairs(
     assert pair["from_section_name"] == "Склад ОВ"
     assert pair["to_section_name"] == "Участок Е"
     assert pair["transfers_count"] == 1
-    assert overview["plant"]["transfers_in_flight"] == 1
+    assert pair["transfers_quantity"] == "10"
+    assert overview["plant"]["transfers_ready"] == 1
+    assert _section_by_id(overview, section.id)["incoming_transfers"] == 1
 
 
-async def test_transfer_pairs_group_by_direction_and_sort_desc(session) -> None:
+async def test_transfer_pairs_group_by_direction_and_sort_desc(
+    session, monkeypatch
+) -> None:
     first = await build_operation_route(
         session, sku="OV-G", stages=[("Участок Ж", "production", ["G_OP"])]
     )
@@ -315,46 +306,31 @@ async def test_transfer_pairs_group_by_direction_and_sort_desc(session) -> None:
     )
     from_section = first["sections"][0]
     to_section = second["sections"][0]
-    task = second["tasks"][0]
-
-    for index, status in enumerate(
-        [TransferStatus.sent, TransferStatus.sent, TransferStatus.partially_accepted],
-        start=1,
-    ):
-        await _add_transfer(
-            session,
-            transfer_no=f"OV-G-T-{index}",
-            from_section_id=from_section.id,
-            to_section_id=to_section.id,
-            to_task_id=task.id,
-            product_id=second["product"].id,
-            status=status,
+    items = [
+        _ready_item(
+            task_id=second["tasks"][0].id,
+            section=from_section,
+            next_section=to_section,
         )
-    await _add_transfer(
-        session,
-        transfer_no="OV-G-T-REV",
-        from_section_id=to_section.id,
-        to_section_id=from_section.id,
-        to_task_id=first["tasks"][0].id,
-        product_id=first["product"].id,
-        status=TransferStatus.sent,
-    )
-    await _add_transfer(
-        session,
-        transfer_no="OV-G-T-CANCELLED",
-        from_section_id=from_section.id,
-        to_section_id=to_section.id,
-        to_task_id=task.id,
-        product_id=second["product"].id,
-        status=TransferStatus.cancelled,
-    )
+        for _ in range(3)
+    ] + [
+        _ready_item(
+            task_id=first["tasks"][0].id,
+            section=to_section,
+            next_section=from_section,
+        )
+    ]
+    _patch_ready(monkeypatch, items)
 
     overview = await get_plant_overview(session)
 
     assert [pair["transfers_count"] for pair in overview["transfer_pairs"]] == [3, 1]
-    assert overview["plant"]["transfers_in_flight"] == 4
+    assert [pair["transfers_quantity"] for pair in overview["transfer_pairs"]] == ["30", "10"]
+    assert overview["plant"]["transfers_ready"] == 4
     assert overview["plant"]["transfer_pairs_count"] == 2
     assert overview["plant"]["open_plans"] == 0
+    assert _section_by_id(overview, to_section.id)["incoming_transfers"] == 3
+    assert _section_by_id(overview, from_section.id)["incoming_transfers"] == 1
 
 
 async def test_endpoint_serializes_overview_payload(client, session) -> None:
@@ -387,7 +363,7 @@ async def test_endpoint_serializes_overview_payload(client, session) -> None:
         "done_percent",
         "in_progress_tasks",
         "waiting_tasks",
-        "transfers_in_flight",
+        "transfers_ready",
         "transfer_pairs_count",
     }
     card = next(

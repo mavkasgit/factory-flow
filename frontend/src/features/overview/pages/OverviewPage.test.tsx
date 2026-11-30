@@ -24,7 +24,7 @@ function overview(
       done_percent: 41,
       in_progress_tasks: 7,
       waiting_tasks: 3,
-      transfers_in_flight: 4,
+      transfers_ready: 4,
       transfer_pairs_count: 2,
     },
     sections: [
@@ -89,6 +89,7 @@ function overview(
         to_section_code: "PACKING",
         to_section_name: "Упаковка",
         transfers_count: 3,
+        transfers_quantity: "1200",
       },
       {
         from_section_id: 7,
@@ -98,6 +99,7 @@ function overview(
         to_section_code: "ANODIZING",
         to_section_name: "Анодирование",
         transfers_count: 1,
+        transfers_quantity: "5",
       },
     ],
     ...overrides,
@@ -133,7 +135,7 @@ describe("OverviewPage", () => {
 
     expect(await screen.findByText("5 из 12 (41%)")).toBeTruthy();
     expect(screen.getByText("Открытых планов")).toBeTruthy();
-    expect(screen.getByText("Передач в пути")).toBeTruthy();
+    expect(screen.getByText("К передаче")).toBeTruthy();
 
     expect(screen.getByText("Упаковка")).toBeTruthy();
     expect(screen.getByText("75%")).toBeTruthy();
@@ -202,6 +204,7 @@ describe("OverviewPage", () => {
       to_section_code: `TO-${index}`,
       to_section_name: `Куда ${index}`,
       transfers_count: 12 - index,
+      transfers_quantity: String((12 - index) * 100),
     }));
     vi.mocked(getPlantOverview).mockResolvedValue(
       overview({ plant: { ...overview().plant, transfer_pairs_count: 12 }, transfer_pairs: pairs })
@@ -209,7 +212,11 @@ describe("OverviewPage", () => {
 
     renderPage();
 
-    expect(await screen.findByText("Откуда 0 → Куда 0")).toBeTruthy();
+    const firstPair = await screen.findByText("Откуда 0 → Куда 0");
+    expect(firstPair).toBeTruthy();
+    // Числа стоят перед направлением, а не уезжают к правому краю.
+    expect(firstPair.closest("div")?.textContent).toMatch(/^12 передач/);
+    expect(firstPair.closest("div")?.textContent).toMatch(/1\s?200 шт\./);
     expect(screen.getByText("Откуда 9 → Куда 9")).toBeTruthy();
     expect(screen.queryByText("Откуда 10 → Куда 10")).toBeNull();
     expect(screen.getByText("и ещё 2 пары")).toBeTruthy();
@@ -217,12 +224,12 @@ describe("OverviewPage", () => {
 
   it("пустой список передач — явное состояние", async () => {
     vi.mocked(getPlantOverview).mockResolvedValue(
-      overview({ transfer_pairs: [], plant: { ...overview().plant, transfers_in_flight: 0 } })
+      overview({ transfer_pairs: [], plant: { ...overview().plant, transfers_ready: 0 } })
     );
 
     renderPage();
 
-    expect(await screen.findByText("Передач в пути нет")).toBeTruthy();
+    expect(await screen.findByText("Нет заданий, готовых к передаче")).toBeTruthy();
   });
 
   it("ошибка запроса — повтор по кнопке", async () => {

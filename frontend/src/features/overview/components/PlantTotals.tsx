@@ -13,7 +13,7 @@ export function PlantTotals({ plant }: PlantTotalsProps) {
     },
     { label: "В работе", value: String(plant.in_progress_tasks) },
     { label: "Ждут", value: String(plant.waiting_tasks) },
-    { label: "Передач в пути", value: String(plant.transfers_in_flight) },
+    { label: "К передаче", value: String(plant.transfers_ready) },
   ];
 
   return (

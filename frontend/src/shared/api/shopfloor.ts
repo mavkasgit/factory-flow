@@ -221,7 +221,7 @@ export type PlantOverviewTotals = {
   done_percent: number;
   in_progress_tasks: number;
   waiting_tasks: number;
-  transfers_in_flight: number;
+  transfers_ready: number;
   transfer_pairs_count: number;
 };
 
@@ -251,6 +251,7 @@ export type PlantOverviewTransferPair = {
   to_section_code: string;
   to_section_name: string;
   transfers_count: number;
+  transfers_quantity: string;
 };
 
 export type PlantOverviewResponse = {

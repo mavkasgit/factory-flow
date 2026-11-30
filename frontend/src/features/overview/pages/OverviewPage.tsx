@@ -9,7 +9,7 @@ import { Button } from "@/shared/ui";
 import { OverviewSortToggle } from "../components/OverviewSortToggle";
 import { PlantTotals } from "../components/PlantTotals";
 import { SectionLoadCard } from "../components/SectionLoadCard";
-import { TransfersInFlight } from "../components/TransfersInFlight";
+import { TransfersReady } from "../components/TransfersReady";
 import {
   DEFAULT_OVERVIEW_SORT,
   sortOverviewSections,
@@ -36,7 +36,7 @@ function OverviewSkeleton() {
 /**
  * «Обзор» — первый экран после входа. Показывает снимок незакрытого объёма
  * завода: итог по открытым дневным планам, карточки производственных участков
- * и передачи в пути. Страница живёт в начальном пакете (ADR-0039), поэтому
+ * и передачи к отправке. Страница живёт в начальном пакете (ADR-0039), поэтому
  * тяжёлых зависимостей здесь нет: иконки — явная карта, полосы — CSS.
  */
 export function OverviewPage() {
@@ -55,7 +55,7 @@ export function OverviewPage() {
         <div>
           <h1 className="page-title">Обзор</h1>
           <p className="page-subtitle">
-            Открытые дневные планы, загрузка участков и передачи в пути.
+            Открытые дневные планы, загрузка участков и передачи к отправке.
           </p>
         </div>
       </header>
@@ -100,7 +100,7 @@ export function OverviewPage() {
             )}
           </section>
 
-          <TransfersInFlight pairs={overview.data.transfer_pairs} />
+          <TransfersReady pairs={overview.data.transfer_pairs} />
         </>
       )}
     </div>

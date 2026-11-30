@@ -1,4 +1,4 @@
-"""Сводка «Обзора»: загрузка участков и передачи в пути.
+"""Сводка «Обзора»: загрузка участков и передачи, готовые к отправке.
 
 Экран «Обзор» отвечает на один вопрос — что сейчас не закрыто на заводе.
 Поэтому считаются только **открытые** дневные планы (в плане есть задание не в
@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,15 +21,15 @@ from app.models.daily_plan import DailyPlan, DailyPlanItem
 from app.models.internal_plan import SectionPlanLine
 from app.models.production_plan import PlanPosition
 from app.models.section import Section
-from app.models.transfer import Transfer
 from app.models.work_task import (
     CLOSED_WORK_TASK_STATUSES,
     RESOLVED_WORK_TASK_STATUSES,
     WorkTask,
     WorkTaskStatus,
 )
+from app.transfers.queries import list_ready_to_transfer
 
-from .queries_sections import IN_FLIGHT_TRANSFER_STATUSES, POSITION_NOT_DELETED
+from .queries_sections import POSITION_NOT_DELETED
 
 PRODUCTION_SECTION_TYPE = "production"
 
@@ -69,7 +71,6 @@ async def get_plant_overview(db: AsyncSession) -> dict:
             .order_by(Section.sort_order, Section.id)
         )
     ).all()
-    sections_by_id = {row.id: row for row in section_rows}
     production_sections = [
         row for row in section_rows if row.type == PRODUCTION_SECTION_TYPE
     ]
@@ -155,39 +156,43 @@ async def get_plant_overview(db: AsyncSession) -> dict:
     ).all()
     tasks_by_section = {row.section_id: row for row in task_rows}
 
-    transfer_rows = (
-        await db.execute(
-            select(
-                Transfer.from_section_id.label("from_section_id"),
-                Transfer.to_section_id.label("to_section_id"),
-                func.count().label("transfers_count"),
-            )
-            .where(Transfer.status.in_(IN_FLIGHT_TRANSFER_STATUSES))
-            .group_by(Transfer.from_section_id, Transfer.to_section_id)
+    # «Передачи в пути» в модели нет: ``transfer_send`` сразу авто-принимает
+    # передачу, поэтому статусы ``sent``/``partially_accepted`` не сохраняются.
+    # Берём тот же источник, что и страница «Передачи»: задания с бюджетом на
+    # отправку (``transferable > 0``), сгруппированные по паре «откуда → куда».
+    ready = await list_ready_to_transfer(db, limit=100_000)
+    pairs_by_direction: dict[tuple[int, int], dict] = {}
+    for item in ready["items"]:
+        to_section_id = item.get("next_section_id")
+        if to_section_id is None:
+            continue
+        from_section_id = int(item["section_id"])
+        to_section_id = int(to_section_id)
+        pair = pairs_by_direction.get((from_section_id, to_section_id))
+        if pair is None:
+            pair = pairs_by_direction[(from_section_id, to_section_id)] = {
+                "from_section_id": from_section_id,
+                "from_section_code": item["section_code"],
+                "from_section_name": item["section_name"],
+                "to_section_id": to_section_id,
+                "to_section_code": item.get("next_section_code") or "",
+                "to_section_name": item.get("next_section_name") or "",
+                "transfers_count": 0,
+                "transfers_quantity": Decimal(0),
+            }
+        pair["transfers_count"] += 1
+        pair["transfers_quantity"] += Decimal(
+            str(item.get("transferable_quantity") or 0)
         )
-    ).all()
 
-    # Склады — равноправные концы передачи, поэтому их имена нужны даже если
-    # карточки рисуются только по производственным участкам.
-    endpoint_ids = {
-        section_id
-        for row in transfer_rows
-        for section_id in (row.from_section_id, row.to_section_id)
-        if section_id not in sections_by_id
-    }
-    if endpoint_ids:
-        for row in (
-            await db.execute(
-                select(*_SECTION_COLUMNS).where(Section.id.in_(endpoint_ids))
-            )
-        ).all():
-            sections_by_id[row.id] = row
+    for pair in pairs_by_direction.values():
+        pair["transfers_quantity"] = str(pair["transfers_quantity"])
 
     incoming_by_section: dict[int, int] = {}
-    for row in transfer_rows:
-        incoming_by_section[row.to_section_id] = incoming_by_section.get(
-            row.to_section_id, 0
-        ) + int(row.transfers_count)
+    for (_, to_section_id), pair in pairs_by_direction.items():
+        incoming_by_section[to_section_id] = incoming_by_section.get(
+            to_section_id, 0
+        ) + pair["transfers_count"]
 
     sections: list[dict] = []
     for section in production_sections:
@@ -215,20 +220,7 @@ async def get_plant_overview(db: AsyncSession) -> dict:
             }
         )
 
-    # Оба конца пары есть в `sections_by_id`: FK на `sections` гарантирует
-    # существование строки, а недостающие неактивные участки догружены выше.
-    transfer_pairs = [
-        {
-            "from_section_id": row.from_section_id,
-            "from_section_code": sections_by_id[row.from_section_id].code,
-            "from_section_name": sections_by_id[row.from_section_id].name,
-            "to_section_id": row.to_section_id,
-            "to_section_code": sections_by_id[row.to_section_id].code,
-            "to_section_name": sections_by_id[row.to_section_id].name,
-            "transfers_count": int(row.transfers_count),
-        }
-        for row in transfer_rows
-    ]
+    transfer_pairs = list(pairs_by_direction.values())
     transfer_pairs.sort(
         key=lambda pair: (
             -pair["transfers_count"],
@@ -250,7 +242,7 @@ async def get_plant_overview(db: AsyncSession) -> dict:
                 section["in_progress_tasks"] for section in sections
             ),
             "waiting_tasks": sum(section["waiting_tasks"] for section in sections),
-            "transfers_in_flight": sum(
+            "transfers_ready": sum(
                 pair["transfers_count"] for pair in transfer_pairs
             ),
             "transfer_pairs_count": len(transfer_pairs),
