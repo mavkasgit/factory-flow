@@ -203,6 +203,8 @@ export const queryKeys = {
     stats: (sectionId: number) => ["shopfloor-stats", sectionId] as const,
     incomingTransfers: (sectionId: number) => ["shopfloor-incoming-transfers", sectionId] as const,
     summary: () => ["shopfloor-sections-summary"] as const,
+    /** Сводка экрана «Обзор»: открытые планы, загрузка участков, передачи. */
+    overview: () => ["shopfloor-overview"] as const,
     boardAll: () => ["shopfloor-board"] as const,
     statsAll: () => ["shopfloor-stats"] as const,
     incomingTransfersAll: () => ["shopfloor-incoming-transfers"] as const,

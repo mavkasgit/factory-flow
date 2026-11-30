@@ -1,10 +1,10 @@
 {
-  "updated": "2026-11-19",
+  "updated": "2026-11-30",
   "metric": "начальный пакет: script + modulepreload + stylesheet из dist/index.html",
   "tolerance_percent": 1,
   "initial": {
     "assets": 10,
-    "raw_bytes": 1914825,
-    "gzip_bytes": 527778
+    "raw_bytes": 1938004,
+    "gzip_bytes": 533589
   }
 }

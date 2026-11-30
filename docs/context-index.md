@@ -31,6 +31,8 @@
 | [`adr/0078-tri-izobrazheniya-chertezh-v-prioritete.md`](adr/0078-tri-izobrazheniya-chertezh-v-prioritete.md) | **Фото и чертёж артикула** | Три изображения на артикул, чертёж в приоритете показа, разметка и сверка размеров (#463) |
 | [`adr/0079-kanon-artikula-als-bez-defisa.md`](adr/0079-kanon-artikula-als-bez-defisa.md) | **Канон ALS без дефиса** | Слитная форма хранения, терпимое чтение дефисных написаний, миграция 083 отменена (#474) |
 | [`adr/0080-shiriny-kolonok-predprosmotra-iz-dannykh.md`](adr/0080-shiriny-kolonok-predprosmotra-iz-dannykh.md) | **Ширины колонок из данных** | Адаптивное правило `H_full ≤ H_trunc × 1.05`, пилюли как ограничение, предсказанная высота строки, флаг (#475) |
+| [`adr/0081-obzor-schitaet-tolko-otkrytye-plany.md`](adr/0081-obzor-schitaet-tolko-otkrytye-plany.md) | **Обзор: только открытые планы** | Снимок незакрытого объёма, закрытые планы исчезают, дата плана — не срок (#506–#508) |
+| [`specs/plant-overview-dashboard.md`](specs/plant-overview-dashboard.md) | **Обзор: спека** | Итог по заводу, карточки участков, передачи в пути, сортировка, контракт ручки (#506–#508) |
 | [`research/column-widths.md`](research/column-widths.md) | **Исследование ширин колонок** | Стенд, профили, H1–H4, `search`, пилюли, рантайм, что отклонено (#475) |
 | [`equivalents-pool-spec.md`](equivalents-pool-spec.md) | **Эквивалентные артикулы** | Общий пул сырья: наличие, выдача, операторский слой (ADR-0073) |
 | [`../GLOSSARY.md`](../GLOSSARY.md) | **Глоссарий домена** | Термины: батч импорта, строка импорта, импорт остатков, действие |

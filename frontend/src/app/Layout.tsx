@@ -225,14 +225,3 @@ export function Layout() {
   )
 }
 
-export function DashboardPage() {
-  return (
-    <header className="page-header">
-      <div>
-        <h1 className="page-title">Производственный контур</h1>
-        <p className="page-subtitle">Импорт плана, утверждение позиций и выпуск партий в производство.</p>
-      </div>
-    </header>
-  )
-}
-

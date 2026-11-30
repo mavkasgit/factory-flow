@@ -213,6 +213,52 @@ export type SectionsSummaryResponse = {
   sections: SectionSummary[];
 };
 
+export type PlantOverviewTotals = {
+  open_plans: number;
+  items_total: number;
+  items_done: number;
+  items_cancelled: number;
+  done_percent: number;
+  in_progress_tasks: number;
+  waiting_tasks: number;
+  transfers_in_flight: number;
+  transfer_pairs_count: number;
+};
+
+export type PlantOverviewSection = {
+  section_id: number;
+  section_code: string;
+  section_name: string;
+  sort_order: number;
+  icon: string | null;
+  icon_color: string | null;
+  open_plans: number;
+  newest_plan_date: string | null;
+  items_total: number;
+  items_done: number;
+  items_cancelled: number;
+  done_percent: number;
+  in_progress_tasks: number;
+  waiting_tasks: number;
+  incoming_transfers: number;
+};
+
+export type PlantOverviewTransferPair = {
+  from_section_id: number;
+  from_section_code: string;
+  from_section_name: string;
+  to_section_id: number;
+  to_section_code: string;
+  to_section_name: string;
+  transfers_count: number;
+};
+
+export type PlantOverviewResponse = {
+  plant: PlantOverviewTotals;
+  sections: PlantOverviewSection[];
+  transfer_pairs: PlantOverviewTransferPair[];
+};
+
 export type IncomingTransfer = {
   transfer_id: number;
   transfer_no: string;
@@ -414,6 +460,11 @@ export async function getSectionDailyStats(
 
 export async function getSectionsSummary(): Promise<SectionsSummaryResponse> {
   const { data } = await apiClient.get<SectionsSummaryResponse>("/shopfloor/sections/summary");
+  return data;
+}
+
+export async function getPlantOverview(): Promise<PlantOverviewResponse> {
+  const { data } = await apiClient.get<PlantOverviewResponse>("/shopfloor/overview");
   return data;
 }
 

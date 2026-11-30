@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, time
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from typing import Literal
 
@@ -48,6 +48,7 @@ from app.services.shopfloor_service import (
     defect_decide,
     final_release,
     get_defect_details,
+    get_plant_overview,
     get_rework_details,
     get_route_stage_aggregates_for_plan_position,
     get_section_board,
@@ -958,6 +959,70 @@ async def prepare_task(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class PlantOverviewTotalsOut(BaseModel):
+    """Итог по заводу: открытые планы, их задания и передачи в пути."""
+
+    open_plans: int
+    items_total: int
+    items_done: int
+    items_cancelled: int
+    done_percent: int
+    in_progress_tasks: int
+    waiting_tasks: int
+    transfers_in_flight: int
+    transfer_pairs_count: int
+
+
+class PlantOverviewSectionOut(BaseModel):
+    """Карточка производственного участка."""
+
+    section_id: int
+    section_code: str
+    section_name: str
+    sort_order: int
+    icon: str | None
+    icon_color: str | None
+    open_plans: int
+    newest_plan_date: date | None
+    items_total: int
+    items_done: int
+    items_cancelled: int
+    done_percent: int
+    in_progress_tasks: int
+    waiting_tasks: int
+    incoming_transfers: int
+
+
+class PlantOverviewTransferPairOut(BaseModel):
+    """Пара «откуда → куда» с числом передач в пути."""
+
+    from_section_id: int
+    from_section_code: str
+    from_section_name: str
+    to_section_id: int
+    to_section_code: str
+    to_section_name: str
+    transfers_count: int
+
+
+class PlantOverviewOut(BaseModel):
+    plant: PlantOverviewTotalsOut
+    sections: list[PlantOverviewSectionOut]
+    transfer_pairs: list[PlantOverviewTransferPairOut]
+
+
+@router.get(
+    "/overview",
+    response_model=PlantOverviewOut,
+    dependencies=[Depends(require_role(list(READER_ROLES)))],
+)
+async def plant_overview(
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Снимок открытого объёма завода для экрана «Обзор»."""
+    return await get_plant_overview(db)
 
 
 @router.get("/sections/summary", dependencies=[Depends(require_role(list(READER_ROLES)))])

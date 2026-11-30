@@ -27,8 +27,9 @@ React 18.3 + TypeScript + Vite + Tailwind CSS + shadcn/ui + TanStack Query/Virtu
   [`src/app/Layout.tsx`](src/app/Layout.tsx) и на маршрутах вне каркаса
   (`/login`, `/auth/callback`). Своя граница на странице — нельзя: забытая
   граница показывает белый экран.
-- Пока едет чанк, видно `RoutePending`. Обзор (`DashboardPage`) остаётся в
-  начальном пакете: это первый экран.
+- Пока едет чанк, видно `RoutePending`. Обзор остаётся в начальном пакете:
+  это первый экран (`OverviewPage` из `features/overview/pages`, статический
+  импорт в `Router.tsx`).
 - Флаг `future={{ v7_startTransition: true }}` у `RouterProvider`
   ([`src/app/main.tsx`](src/app/main.tsx)) нельзя снимать: без него переход в
   незагруженный раздел синхронный, React прячет прежний раздел с фокусом и
