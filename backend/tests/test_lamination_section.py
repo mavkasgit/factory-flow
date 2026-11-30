@@ -1,7 +1,7 @@
 """#491 (скоуп 27.11.2026): справочник участка «Ламинация».
 
 Проверяем канон: ``build_plant_config()`` содержит секцию ``LAMINATION`` и
-25 операций-декоров ``LAM_<декор>``. С #499 участок входит только в
+25 операций-цветов ``LAM_<цвет>``. С #499 участок входит только в
 ``route_sections`` профиля ``lamination_plan`` — упаковочный и
 подготовительный профили его не получают.
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 from app.seeds.canon import build_plant_config
 from app.seeds.canon.models import OperationDef, SectionDef
 
-#: Декоры ламинированных порогов: код операции, имя (ОСВ 27.11.2026).
+#: Цвета ламинированных порогов: код операции, имя (ОСВ 27.11.2026).
 LAMINATION_OPS: list[tuple[str, str]] = [
     ("LAM_012", "Ламинация: Дуб вайт"),
     ("LAM_013", "Ламинация: Белый"),
@@ -71,7 +71,7 @@ def test_section_is_declared_in_canon() -> None:
 
 
 def test_twenty_eight_color_operations_in_decor_order() -> None:
-    """Одна группа, 28 операций-декоров в порядке возрастания декора."""
+    """Одна группа, 28 операций-цветов в порядке возрастания цвета."""
     config = build_plant_config()
     ops = _lamination_ops(config.production.ops)
 

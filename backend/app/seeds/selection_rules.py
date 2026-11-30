@@ -923,7 +923,7 @@ SELECTION_RULES = [
                 # в «Дуб», а код и название разных цветов — ошибка строки.
                 "match_mode": "strict",
                 "mapping": [
-                    # Коды декоров — самые узкие ключевые слова.
+                    # Коды цветов — самые узкие ключевые слова.
                     {"keyword": "012", "operation_code": "LAM_012"},
                     {"keyword": "013", "operation_code": "LAM_013"},
                     {"keyword": "017", "operation_code": "LAM_017"},

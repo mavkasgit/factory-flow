@@ -54,7 +54,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.domain.dimensions import format_dimensions
-from app.models.daily_plan import DailyPlan
+from app.models.daily_plan import DailyPlan, DailyPlanItem
 from app.models.import_template import ImportTemplate
 from app.models.imports import ImportBatchMode
 from app.models.internal_plan import SectionPlanLine
@@ -72,11 +72,14 @@ from app.models.release_batch import ReleaseBatchType
 from app.models.route import RouteRuleProfile, RouteStage
 from app.models.section import Section
 from app.models.user import User
-from app.models.work_task import WorkTask, WorkTaskStatus
+from app.models.work_task import (
+    RESOLVED_WORK_TASK_STATUSES,
+    WorkTask,
+    WorkTaskStatus,
+)
 from app.seeds.canon.registry import build_plant_config
 from app.seeds.seeders.cleanup_seeder import clear_generated_production_data
 from app.services.action_journal_service import action_journal_service
-from app.services.daily_plan_service import TERMINAL_TASK_STATUSES, create_plan
 from app.services.material_operations import completed_operations_through_stage
 from app.services.plan_generation import create_release_batch, release_batch
 from app.services.plan_import_service import create_excel_import_change_set
@@ -1812,7 +1815,7 @@ PREP_STAGE_PLAN_ROWS: tuple[dict[str, object], ...] = (
 # позиции по этапам (ламинация → сверловка → пила → упаковка) и по режимам
 # (закрыто 15% / в работе 35% / ждёт выдачи 50%). Поэтому на самой ламинации
 # всегда есть и завершённые, и частично выполненные, и ждущие выдачи задания.
-# Цвета — из полного скана ОСВ: 25 старых декоров + 012 «дуб вайт»,
+# Цвета — из полного скана ОСВ: 25 старых цветов + 012 «дуб вайт»,
 # 314 «графит», 621 «вяз каньон» (#505).
 LAMINATION_PLAN_ROWS: tuple[dict[str, object], ...] = (
     {
@@ -2480,7 +2483,7 @@ async def _import_lamination_finished_stock(
     """Витрина готовой продукции: 12 карточек × 0,9/2,7 м, по 120 шт.
 
     Партии не участвуют в заданиях и остаются на ``FINISHED_STOCK``. Признак
-    пройденных операций — полный маршрут выбранного декора, чтобы складской
+    пройденных операций — полный маршрут выбранного цвета, чтобы складской
     экран показывал готовую продукцию, а не «не зафиксировано».
     """
     decoration = {str(row["sku"]): str(row["lam_operation"]) for row in rows}
@@ -2640,29 +2643,94 @@ def _daily_plan_specs(tasks: list[WorkTask], today: date) -> list[tuple[date, li
     ``work_task_id``, то есть задание принадлежит ровно одному дневному плану.
     Поэтому каждый план требует своей порции разных заданий, а не повторов.
 
-    Даты идут от прошлого к сегодняшнему, и задания раздаются в том же порядке:
-    так старые планы получают уже отработавшие позиции (их проценты высокие), а
-    свежие — выданные и ждущие. Несколько планов на одну дату дают в UI номера
-    №1 и №2, как в реальном цехе.
+    Два правила делают снимок «Обзора» осмысленным:
+
+    * в карточке не меньше двух заданий, когда заданий хватает: план из одной
+      позиции даёт 0 % или 100 %, а 100 % сразу закрывает план и убирает его
+      из снимка;
+    * выполненные задания раздаются «пирамидой»: первый круг — по одному в
+      каждый план, следующие круги — только старым, поэтому у старых планов
+      процент выше, у свежих ниже. Открытые задания добирают карточки
+      поровну, чтобы ни один план не остался только из закрытых.
+
+    Так задание в плане ведёт себя как в жизни: оно попадает туда открытым и
+    закрывается позже, а снимок показывает и закрытые позиции открытых планов.
+    Несколько планов на одну дату дают в UI номера №1 и №2, как в цехе.
     """
-    ids = [task.id for task in tasks]
-    if not ids:
+    if not tasks:
         return []
     total_plans = sum(_PLANS_PER_DAY)
-    base, remainder = divmod(len(ids), total_plans)
-    specs: list[tuple[date, list[int]]] = []
-    cursor = 0
+    plan_count = min(total_plans, len(tasks))
+    if len(tasks) >= 2:
+        plan_count = min(plan_count, len(tasks) // 2)
     plan_slots = [offset for offset, per_day in enumerate(_PLANS_PER_DAY) for _ in range(per_day)]
-    for index, offset in enumerate(plan_slots):
-        # Остаток от деления раздаётся первым планам по общему счётчику: так
-        # порции выравниваются. Задание меньше, чем планов, даёт порции нулевой
-        # длины — такие слоты пропускаем, иначе на доске появятся пустые карточки.
-        size = base + (1 if index < remainder else 0)
-        chunk = ids[cursor : cursor + size]
-        if chunk:
-            specs.append((today - timedelta(days=len(_PLANS_PER_DAY) - 1 - offset), chunk))
-        cursor += size
-    return specs
+    dates = [
+        today - timedelta(days=len(_PLANS_PER_DAY) - 1 - offset)
+        # Свежие даты приоритетнее: если заданий мало, история не должна
+        # начинаться за девять дней до сегодня и обрываться в середине.
+        for offset in plan_slots[-plan_count:]
+    ]
+    base, remainder = divmod(len(tasks), plan_count)
+    sizes = [base + (1 if index < remainder else 0) for index in range(plan_count)]
+    chunks: list[list[int]] = [[] for _ in range(plan_count)]
+    capacity = list(sizes)
+
+    def place(index: int, task: WorkTask) -> None:
+        chunks[index].append(task.id)
+        capacity[index] -= 1
+
+    done = [task for task in tasks if task.status in RESOLVED_WORK_TASK_STATUSES]
+    open_tasks = [
+        task
+        for task in tasks
+        if task.status not in RESOLVED_WORK_TASK_STATUSES
+        and task.status != WorkTaskStatus.cancelled
+    ]
+
+    # Пирамида: круг 0 — все планы, круг 1 — все кроме самого свежего, и так
+    # далее. Старые планы участвуют в большем числе кругов и получают больше
+    # закрытых заданий.
+    cursor = 0
+    for layer in range(plan_count):
+        for index in range(plan_count - layer):
+            if cursor >= len(done):
+                break
+            if capacity[index] <= 0:
+                continue
+            place(index, done[cursor])
+            cursor += 1
+        if cursor >= len(done):
+            break
+    # Закрытых заданий больше, чем даёт пирамида (очень большая история):
+    # остаток кладём в свободные места от старых к свежим.
+    for task in done[cursor:]:
+        for index in range(plan_count):
+            if capacity[index] > 0:
+                place(index, task)
+                break
+
+    # Открытые задания: сначала по одному в каждый незаполненный план (со
+    # свежих), затем остаток по кругу. План, целиком заполненный закрытыми,
+    # остаётся закрытым и в снимок не попадает — это штатное поведение.
+    cursor = 0
+    for index in range(plan_count - 1, -1, -1):
+        if cursor < len(open_tasks) and capacity[index] > 0:
+            place(index, open_tasks[cursor])
+            cursor += 1
+    index = 0
+    while cursor < len(open_tasks):
+        if not any(capacity):
+            break  # страховка от вечного цикла: все карточки уже заполнены
+        if capacity[index] <= 0:
+            index += 1
+            if index == plan_count:
+                index = 0
+            continue
+        place(index, open_tasks[cursor])
+        cursor += 1
+        index = (index + 1) % plan_count
+
+    return [(date, chunk) for date, chunk in zip(dates, chunks, strict=True) if chunk]
 
 
 def _progress_mode(index: int, total: int) -> str:
@@ -3471,9 +3539,15 @@ async def seed_packing_plan_demo(
     if not any(tasks_by_section.values()):
         raise RuntimeError("Релиз не создал заданий на демо-участках")
 
-    # Дневной план не принимает терминальные задания (completed/cancelled) —
-    # в реальности в план берут то, что ещё предстоит сделать. Статусы после
+    # Дневные планы собираем из всех заданий, кроме отменённых: закрытые
+    # позиции в открытом плане — это нормальный снимок (задание взяли в план,
+    # потом закрыли), без них «Обзор» всегда показывал бы 0 %. Статусы после
     # прогона перечитываем из БД: объекты в сессии устарели.
+    #
+    # Пишем план и позиции напрямую, а не через ``create_plan``: сервис
+    # запрещает добавлять уже закрытое задание, но здесь мы не создаём план
+    # заново, а восстанавливаем историю, в которой задание закрылось позже.
+    # Набор данных от этого не становится недостижимым через UI.
     plan_ids: list[int] = []
     planned_tasks_count: dict[int, int] = {}
     for section_code, group_names in _SECTION_GROUPS.items():
@@ -3481,7 +3555,7 @@ async def seed_packing_plan_demo(
         group_position_ids = [
             position.id for name in group_names for position in groups_by_name.get(name, [])
         ]
-        open_tasks = list(
+        section_tasks = list(
             (
                 await db.scalars(
                     select(WorkTask)
@@ -3489,25 +3563,28 @@ async def seed_packing_plan_demo(
                     .where(
                         SectionPlanLine.plan_position_id.in_(group_position_ids),
                         WorkTask.section_id == section_id,
-                        WorkTask.status.not_in(TERMINAL_TASK_STATUSES),
+                        WorkTask.status != WorkTaskStatus.cancelled,
                     )
                     .order_by(WorkTask.id)
                 )
             ).all()
         )
-        planned_tasks_count[section_id] = len(open_tasks)
+        planned_tasks_count[section_id] = len(section_tasks)
         # Дата дневного плана — локальный бизнес-день демо (колонка `Date`,
         # инстанта нет). Тест зеркалит эту же шкалу и обязан меняться вместе с
         # ней (`tests/test_packing_plan_demo_seeder.py`).
-        for plan_date, task_ids in _daily_plan_specs(open_tasks, date.today()):  # noqa: DTZ011 — бизнес-день демо
-            created = await create_plan(
-                db,
+        for plan_date, task_ids in _daily_plan_specs(section_tasks, date.today()):  # noqa: DTZ011 — бизнес-день демо
+            plan = DailyPlan(
                 section_id=section_id,
                 plan_date=plan_date,
-                work_task_ids=task_ids,
                 created_by=actor.id,
             )
-            plan_ids.append(int(created["id"] if isinstance(created, dict) else created.id))
+            db.add(plan)
+            await db.flush()
+            for task_id in task_ids:
+                db.add(DailyPlanItem(daily_plan_id=plan.id, work_task_id=task_id))
+            await db.flush()
+            plan_ids.append(plan.id)
     await db.commit()
 
     stats.update(
