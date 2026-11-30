@@ -138,7 +138,8 @@ describe("OverviewPage", () => {
     expect(screen.getByText("Упаковка")).toBeTruthy();
     expect(screen.getByText("75%")).toBeTruthy();
     expect(screen.getByText("3 из 4 заданий")).toBeTruthy();
-    expect(screen.getByText("2 открытых планов")).toBeTruthy();
+    expect(screen.getByText("2 открытых плана")).toBeTruthy();
+    expect(screen.getAllByText("на доске").length).toBeGreaterThan(0);
 
     // Участок без открытых планов: «—», а не «0%».
     expect(screen.getByText("—")).toBeTruthy();
@@ -211,7 +212,7 @@ describe("OverviewPage", () => {
     expect(await screen.findByText("Откуда 0 → Куда 0")).toBeTruthy();
     expect(screen.getByText("Откуда 9 → Куда 9")).toBeTruthy();
     expect(screen.queryByText("Откуда 10 → Куда 10")).toBeNull();
-    expect(screen.getByText("и ещё 2 пар")).toBeTruthy();
+    expect(screen.getByText("и ещё 2 пары")).toBeTruthy();
   });
 
   it("пустой список передач — явное состояние", async () => {
@@ -237,4 +238,5 @@ describe("OverviewPage", () => {
     expect(await screen.findByText("Упаковка")).toBeTruthy();
   });
 });
+
 

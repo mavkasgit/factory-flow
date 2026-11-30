@@ -14,9 +14,9 @@ export function OverviewSortToggle({ sort, onChange }: OverviewSortToggleProps) 
     <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Сортировка участков">
       <Button
         size="sm"
-        variant={sort.mode === "sections" ? "default" : "outline"}
-        aria-pressed={sort.mode === "sections"}
-        onClick={() => onChange({ ...sort, mode: "sections" })}
+        variant={sort.mode === "reference" ? "default" : "outline"}
+        aria-pressed={sort.mode === "reference"}
+        onClick={() => onChange({ ...sort, mode: "reference" })}
       >
         Участки
       </Button>

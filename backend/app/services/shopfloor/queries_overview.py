@@ -19,13 +19,15 @@ from app.models.daily_plan import DailyPlan, DailyPlanItem
 from app.models.internal_plan import SectionPlanLine
 from app.models.production_plan import PlanPosition
 from app.models.section import Section
-from app.models.transfer import Transfer, TransferStatus
+from app.models.transfer import Transfer
 from app.models.work_task import (
     CLOSED_WORK_TASK_STATUSES,
     RESOLVED_WORK_TASK_STATUSES,
     WorkTask,
     WorkTaskStatus,
 )
+
+from .queries_sections import IN_FLIGHT_TRANSFER_STATUSES, POSITION_NOT_DELETED
 
 PRODUCTION_SECTION_TYPE = "production"
 
@@ -37,15 +39,6 @@ IN_PROGRESS_TASK_STATUSES = frozenset(
         WorkTaskStatus.ready,
         WorkTaskStatus.in_progress,
         WorkTaskStatus.partially_completed,
-    }
-)
-
-# Передача «в пути» — отправлена, но ещё не принята получателем. Тот же набор,
-# что у «входящих» в сводке участков (`get_sections_summary`).
-IN_FLIGHT_TRANSFER_STATUSES = frozenset(
-    {
-        TransferStatus.sent,
-        TransferStatus.partially_accepted,
     }
 )
 
@@ -155,7 +148,7 @@ async def get_plant_overview(db: AsyncSession) -> dict:
             )
             .where(
                 WorkTask.status.notin_(CLOSED_WORK_TASK_STATUSES),
-                (PlanPosition.deleted_at.is_(None)) | (PlanPosition.id.is_(None)),
+                POSITION_NOT_DELETED,
             )
             .group_by(WorkTask.section_id)
         )
@@ -222,22 +215,16 @@ async def get_plant_overview(db: AsyncSession) -> dict:
             }
         )
 
+    # Оба конца пары есть в `sections_by_id`: FK на `sections` гарантирует
+    # существование строки, а недостающие неактивные участки догружены выше.
     transfer_pairs = [
         {
             "from_section_id": row.from_section_id,
-            "from_section_code": sections_by_id[row.from_section_id].code
-            if row.from_section_id in sections_by_id
-            else "",
-            "from_section_name": sections_by_id[row.from_section_id].name
-            if row.from_section_id in sections_by_id
-            else "",
+            "from_section_code": sections_by_id[row.from_section_id].code,
+            "from_section_name": sections_by_id[row.from_section_id].name,
             "to_section_id": row.to_section_id,
-            "to_section_code": sections_by_id[row.to_section_id].code
-            if row.to_section_id in sections_by_id
-            else "",
-            "to_section_name": sections_by_id[row.to_section_id].name
-            if row.to_section_id in sections_by_id
-            else "",
+            "to_section_code": sections_by_id[row.to_section_id].code,
+            "to_section_name": sections_by_id[row.to_section_id].name,
             "transfers_count": int(row.transfers_count),
         }
         for row in transfer_rows

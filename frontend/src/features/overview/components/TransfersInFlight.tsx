@@ -1,5 +1,7 @@
 import type { PlantOverviewTransferPair } from "@/shared/api/shopfloor";
 
+import { pluralRu } from "../lib/pluralRu";
+
 const VISIBLE_PAIRS = 10;
 
 type TransfersInFlightProps = {
@@ -34,7 +36,9 @@ export function TransfersInFlight({ pairs }: TransfersInFlightProps) {
             </div>
           ))}
           {hiddenCount > 0 && (
-            <div className="py-1.5 text-xs text-muted-foreground">и ещё {hiddenCount} пар</div>
+            <div className="py-1.5 text-xs text-muted-foreground">
+              и ещё {hiddenCount} {pluralRu(hiddenCount, "пара", "пары", "пар")}
+            </div>
           )}
         </div>
       )}

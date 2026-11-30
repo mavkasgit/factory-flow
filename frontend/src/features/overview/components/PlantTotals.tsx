@@ -4,13 +4,11 @@ type PlantTotalsProps = {
   plant: PlantOverviewTotals;
 };
 
-const TOTALS_HINT = "Открытые дневные планы, задания доски и передачи в пути";
-
 export function PlantTotals({ plant }: PlantTotalsProps) {
   const items = [
     { label: "Открытых планов", value: String(plant.open_plans) },
     {
-      label: "Закрыто заданий",
+      label: "Выполнено",
       value: `${plant.items_done} из ${plant.items_total} (${plant.done_percent}%)`,
     },
     { label: "В работе", value: String(plant.in_progress_tasks) },
@@ -19,7 +17,7 @@ export function PlantTotals({ plant }: PlantTotalsProps) {
   ];
 
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5" title={TOTALS_HINT}>
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
       {items.map((item) => (
         <div key={item.label} className="rounded-lg border bg-white p-3 shadow-xs">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">

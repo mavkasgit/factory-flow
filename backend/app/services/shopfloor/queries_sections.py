@@ -27,6 +27,20 @@ from app.stock.models import QualityState, Reason, StockBalance, StockTransactio
 from .board_row import BoardRowContext, build_board_task_row
 from .common import _to_decimal
 
+# Передача «в пути» — отправлена, но ещё не принята получателем. Один набор на
+# «входящие» в сводке участков и на пары передач в обзоре: иначе два экрана
+# начнут считать загрузку по-разному.
+IN_FLIGHT_TRANSFER_STATUSES = frozenset(
+    {
+        TransferStatus.sent,
+        TransferStatus.partially_accepted,
+    }
+)
+
+# Задание удалённой позиции плана не является загрузкой участка: строка
+# остаётся в базе для истории, но в счётчики доски и обзора не входит.
+POSITION_NOT_DELETED = (PlanPosition.deleted_at.is_(None)) | (PlanPosition.id.is_(None))
+
 # Прямое членство задания в дневном плане — единственный источник признака
 # «занято» для режима создания плана (#301). Объявлено одним выражением, а не
 # повторяется по запросам: признак не зависит от того, показывается ли задание
@@ -403,7 +417,7 @@ async def get_sections_summary(db: AsyncSession) -> dict:
             .outerjoin(PlanPosition, SectionPlanLine.plan_position_id == PlanPosition.id)
             .where(
                 WorkTask.status.notin_(CLOSED_WORK_TASK_STATUSES),
-                (PlanPosition.deleted_at.is_(None)) | (PlanPosition.id.is_(None)),
+                POSITION_NOT_DELETED,
             )
             .group_by(WorkTask.section_id)
         )
@@ -419,7 +433,7 @@ async def get_sections_summary(db: AsyncSession) -> dict:
             .outerjoin(PlanPosition, SectionPlanLine.plan_position_id == PlanPosition.id)
             .where(
                 WorkTask.status.in_(RESOLVED_WORK_TASK_STATUSES),
-                (PlanPosition.deleted_at.is_(None)) | (PlanPosition.id.is_(None)),
+                POSITION_NOT_DELETED,
             )
             .group_by(WorkTask.section_id)
         )
@@ -434,7 +448,7 @@ async def get_sections_summary(db: AsyncSession) -> dict:
                 Transfer.to_section_id.label("section_id"),
                 func.count(Transfer.id).label("incoming_transfers_count"),
             )
-            .where(Transfer.status.in_([TransferStatus.sent, TransferStatus.partially_accepted]))
+            .where(Transfer.status.in_(IN_FLIGHT_TRANSFER_STATUSES))
             .group_by(Transfer.to_section_id)
         )
     ).all()

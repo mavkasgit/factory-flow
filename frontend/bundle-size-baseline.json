@@ -4,7 +4,7 @@
   "tolerance_percent": 1,
   "initial": {
     "assets": 10,
-    "raw_bytes": 1937882,
-    "gzip_bytes": 533499
+    "raw_bytes": 1938004,
+    "gzip_bytes": 533589
   }
 }

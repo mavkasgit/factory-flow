@@ -1,7 +1,7 @@
 import type { PlantOverviewSection } from "@/shared/api/shopfloor";
 
 /** Режимы сортировки карточек «Обзора». */
-export type OverviewSortMode = "sections" | "date" | "progress";
+export type OverviewSortMode = "reference" | "date" | "progress";
 
 export type OverviewSortState = {
   mode: OverviewSortMode;
@@ -10,7 +10,7 @@ export type OverviewSortState = {
 };
 
 export const DEFAULT_OVERVIEW_SORT: OverviewSortState = {
-  mode: "sections",
+  mode: "reference",
   dateDirection: "desc",
 };
 

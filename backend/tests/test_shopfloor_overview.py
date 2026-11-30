@@ -203,6 +203,26 @@ async def test_percent_rounds_down_and_empty_section_is_zero(session) -> None:
     assert empty_card["newest_plan_date"] is None
 
 
+async def test_plan_without_items_is_not_open(session) -> None:
+    fx = await build_operation_route(
+        session, sku="OV-EMPTY-PLAN", stages=[("Участок П", "production", ["P_OP"])]
+    )
+    section = fx["sections"][0]
+    await _add_plan(
+        session,
+        section_id=section.id,
+        user_id=fx["user"].id,
+        plan_date=datetime.now(UTC).date(),
+        tasks=[],
+    )
+
+    card = _section_by_id(await get_plant_overview(session), section.id)
+
+    assert card["open_plans"] == 0
+    assert card["items_total"] == 0
+    assert card["newest_plan_date"] is None
+
+
 async def test_tasks_outside_plans_count_as_workload_but_not_percent(session) -> None:
     fx = await build_operation_route(
         session, sku="OV-D", stages=[("Участок Г", "production", ["D_OP"])]
@@ -337,6 +357,48 @@ async def test_transfer_pairs_group_by_direction_and_sort_desc(session) -> None:
     assert overview["plant"]["open_plans"] == 0
 
 
+async def test_endpoint_serializes_overview_payload(client, session) -> None:
+    """Ручка отдаёт модель, а не сырой dict: дата плана — ISO-строка, поля на месте."""
+    fx = await build_operation_route(
+        session, sku="OV-API", stages=[("Участок API", "production", ["API_OP"])]
+    )
+    section = fx["sections"][0]
+    done = await _add_task(session, fx, WorkTaskStatus.completed)
+    open_task = await _add_task(session, fx, WorkTaskStatus.in_progress)
+    plan_date = datetime.now(UTC).date()
+    await _add_plan(
+        session,
+        section_id=section.id,
+        user_id=fx["user"].id,
+        plan_date=plan_date,
+        tasks=[done, open_task],
+    )
+
+    response = await client.get("/api/shopfloor/overview")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert set(payload) == {"plant", "sections", "transfer_pairs"}
+    assert set(payload["plant"]) == {
+        "open_plans",
+        "items_total",
+        "items_done",
+        "items_cancelled",
+        "done_percent",
+        "in_progress_tasks",
+        "waiting_tasks",
+        "transfers_in_flight",
+        "transfer_pairs_count",
+    }
+    card = next(
+        item for item in payload["sections"] if item["section_id"] == section.id
+    )
+    assert card["newest_plan_date"] == plan_date.isoformat()
+    assert card["items_total"] == 2
+    assert card["items_done"] == 1
+    assert card["done_percent"] == 50
+
+
 async def test_plant_totals_equal_sum_of_section_cards(session) -> None:
     first = await build_operation_route(
         session, sku="OV-I", stages=[("Участок И", "production", ["I_OP"])]
@@ -348,6 +410,10 @@ async def test_plant_totals_equal_sum_of_section_cards(session) -> None:
     first_open = await _add_task(session, first, WorkTaskStatus.in_progress)
     first_open_second = await _add_task(session, first, WorkTaskStatus.in_progress)
     second_task = await _add_task(session, second, WorkTaskStatus.cancelled)
+    # Задание второго участка из фикстуры тоже закрыто, иначе оно попадёт в
+    # «в работе» и ожидание 3 станет 4.
+    second["tasks"][0].status = WorkTaskStatus.cancelled
+    await session.flush()
     await _add_plan(
         session,
         section_id=first["sections"][0].id,
@@ -363,22 +429,39 @@ async def test_plant_totals_equal_sum_of_section_cards(session) -> None:
         tasks=[second_task],
     )
 
+    # Задание склада не должно протечь в итог завода: итог считается по
+    # производственным участкам, а не по всем открытым заданиям базы.
+    warehouse = Section(
+        code="OV-TOT-WH",
+        name="Склад итогов",
+        type="wip_stock",
+        is_active=True,
+        sort_order=0,
+    )
+    session.add(warehouse)
+    await session.flush()
+    session.add(
+        WorkTask(
+            section_plan_line_id=second["plan_lines"][0].id,
+            section_id=warehouse.id,
+            product_id=second["product"].id,
+            route_stage_id=second["plan_lines"][0].route_stage_id,
+            planned_quantity=Decimal(10),
+            status=WorkTaskStatus.in_progress,
+        )
+    )
+    await session.flush()
+
     overview = await get_plant_overview(session)
     plant = overview["plant"]
 
-    assert plant["open_plans"] == sum(
-        card["open_plans"] for card in overview["sections"]
-    )
-    assert plant["items_total"] == sum(
-        card["items_total"] for card in overview["sections"]
-    )
-    assert plant["items_done"] == sum(
-        card["items_done"] for card in overview["sections"]
-    )
-    assert plant["in_progress_tasks"] == sum(
-        card["in_progress_tasks"] for card in overview["sections"]
-    )
-    assert plant["waiting_tasks"] == sum(
-        card["waiting_tasks"] for card in overview["sections"]
-    )
+    # Ожидания заданы числом, а не суммой по ответу: иначе тест проверял бы
+    # сам себя и не поймал бы склад в итоге.
+    assert plant["open_plans"] == 1
+    assert plant["items_total"] == 3
+    assert plant["items_done"] == 1
+    assert plant["items_cancelled"] == 0
     assert plant["done_percent"] == 33
+    assert plant["in_progress_tasks"] == 3
+    assert plant["waiting_tasks"] == 0
+    assert all(card["section_code"] != "OV-TOT-WH" for card in overview["sections"])

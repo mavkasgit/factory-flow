@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 
 import type { PlantOverviewSection } from "@/shared/api/shopfloor";
 
+import { pluralRu } from "../lib/pluralRu";
 import { sectionIcon } from "../lib/sectionIcons";
 
 type SectionLoadCardProps = {
@@ -34,7 +35,6 @@ export function SectionLoadCard({ section }: SectionLoadCardProps) {
         </div>
         <div className="min-w-0">
           <div className="truncate text-sm font-semibold">{section.section_name}</div>
-          <div className="text-[11px] text-muted-foreground">{section.section_code}</div>
         </div>
       </div>
 
@@ -54,9 +54,15 @@ export function SectionLoadCard({ section }: SectionLoadCardProps) {
         />
       </div>
 
-      <div className="text-xs font-medium">{section.open_plans} открытых планов</div>
+      <div className="text-xs font-medium">
+        {section.open_plans} {pluralRu(section.open_plans, "открытый план", "открытых плана", "открытых планов")}
+      </div>
 
+      {/* «На доске» — потому что это счётчики всех открытых заданий участка,
+          а не только попавших в дневные планы. */}
       <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+        <span className="font-medium">на доске</span>
+        <span aria-hidden="true">·</span>
         <span>в работе {section.in_progress_tasks}</span>
         <span aria-hidden="true">·</span>
         <span>ждут {section.waiting_tasks}</span>
