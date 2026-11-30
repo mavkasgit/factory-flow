@@ -8,6 +8,10 @@
 Закрытый план из снимка исчезает вместе со своими заданиями: процент участка —
 это доля закрытых заданий **в текущем открытом объёме**, а не KPI за период.
 Отмены (`cancelled`) закрывают план, но выполненными не считаются.
+
+У карточки две доли одного набора: `done_percent` — задания
+(`completed + skipped`), `quantity_done_percent` — штуки. Правило количества
+живёт в `.plan_progress` и продублировано в спеке и GLOSSARY.
 """
 
 from __future__ import annotations
@@ -17,18 +21,18 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.daily_plan import DailyPlan, DailyPlanItem
 from app.models.internal_plan import SectionPlanLine
 from app.models.production_plan import PlanPosition
 from app.models.section import Section
 from app.models.work_task import (
     CLOSED_WORK_TASK_STATUSES,
-    RESOLVED_WORK_TASK_STATUSES,
     WorkTask,
     WorkTaskStatus,
 )
 from app.transfers.queries import list_ready_to_transfer
 
+from .common import format_quantity_json
+from .plan_progress import floor_percent, get_plan_progress_by_section
 from .queries_sections import POSITION_NOT_DELETED
 
 PRODUCTION_SECTION_TYPE = "production"
@@ -55,13 +59,6 @@ _SECTION_COLUMNS = (
 )
 
 
-def _done_percent(done: int, total: int) -> int:
-    """Целый процент закрытых заданий; пустой объём — 0, а не деление на ноль."""
-    if total <= 0:
-        return 0
-    return done * 100 // total
-
-
 async def get_plant_overview(db: AsyncSession) -> dict:
     """Снимок загрузки: итог по заводу, производственные участки, передачи."""
     section_rows = (
@@ -75,58 +72,11 @@ async def get_plant_overview(db: AsyncSession) -> dict:
         row for row in section_rows if row.type == PRODUCTION_SECTION_TYPE
     ]
 
-    # Открытость плана решается по всем его позициям, поэтому сначала агрегат
-    # по плану, затем — сумма только по открытым. Закрытый план не попадает ни
-    # в счётчики, ни в процент.
-    plan_stats = (
-        select(
-            DailyPlan.id.label("plan_id"),
-            DailyPlan.section_id.label("section_id"),
-            DailyPlan.plan_date.label("plan_date"),
-            func.bool_or(WorkTask.status.notin_(CLOSED_WORK_TASK_STATUSES)).label(
-                "is_open"
-            ),
-            func.count().label("items_total"),
-            func.count()
-            .filter(WorkTask.status.in_(RESOLVED_WORK_TASK_STATUSES))
-            .label("items_done"),
-            func.count()
-            .filter(WorkTask.status == WorkTaskStatus.cancelled)
-            .label("items_cancelled"),
-        )
-        .join(DailyPlanItem, DailyPlanItem.daily_plan_id == DailyPlan.id)
-        .join(WorkTask, WorkTask.id == DailyPlanItem.work_task_id)
-        .group_by(DailyPlan.id, DailyPlan.section_id, DailyPlan.plan_date)
-        .subquery()
+    # Плановые счётчики и обе доли — из общего агрегата, чтобы доска участка
+    # показывала ровно те же числа, что и карточка «Обзора».
+    plan_totals = await get_plan_progress_by_section(
+        db, section_ids=[section.id for section in production_sections]
     )
-    plan_totals = {
-        row.section_id: row
-        for row in (
-            await db.execute(
-                select(
-                    plan_stats.c.section_id,
-                    func.count().filter(plan_stats.c.is_open).label("open_plans"),
-                    func.max(plan_stats.c.plan_date)
-                    .filter(plan_stats.c.is_open)
-                    .label("newest_plan_date"),
-                    func.coalesce(
-                        func.sum(plan_stats.c.items_total).filter(plan_stats.c.is_open),
-                        0,
-                    ).label("items_total"),
-                    func.coalesce(
-                        func.sum(plan_stats.c.items_done).filter(plan_stats.c.is_open),
-                        0,
-                    ).label("items_done"),
-                    func.coalesce(
-                        func.sum(plan_stats.c.items_cancelled).filter(
-                            plan_stats.c.is_open
-                        ),
-                        0,
-                    ).label("items_cancelled"),
-                ).group_by(plan_stats.c.section_id)
-            )
-        ).all()
-    }
 
     # Счётчики доски — по всем открытым заданиям участка, как в
     # `get_sections_summary`: строки удалённых позиций не считаются.
@@ -196,10 +146,8 @@ async def get_plant_overview(db: AsyncSession) -> dict:
 
     sections: list[dict] = []
     for section in production_sections:
-        plans = plan_totals.get(section.id)
+        plans = plan_totals[section.id]
         tasks = tasks_by_section.get(section.id)
-        items_total = int(plans.items_total) if plans else 0
-        items_done = int(plans.items_done) if plans else 0
         sections.append(
             {
                 "section_id": section.id,
@@ -208,12 +156,7 @@ async def get_plant_overview(db: AsyncSession) -> dict:
                 "sort_order": section.sort_order,
                 "icon": section.icon,
                 "icon_color": section.icon_color,
-                "open_plans": int(plans.open_plans) if plans else 0,
-                "newest_plan_date": plans.newest_plan_date if plans else None,
-                "items_total": items_total,
-                "items_done": items_done,
-                "items_cancelled": int(plans.items_cancelled) if plans else 0,
-                "done_percent": _done_percent(items_done, items_total),
+                **plans.as_api(),
                 "in_progress_tasks": int(tasks.in_progress_tasks) if tasks else 0,
                 "waiting_tasks": int(tasks.waiting_tasks) if tasks else 0,
                 "incoming_transfers": incoming_by_section.get(section.id, 0),
@@ -231,13 +174,24 @@ async def get_plant_overview(db: AsyncSession) -> dict:
 
     plan_items_total = sum(section["items_total"] for section in sections)
     plan_items_done = sum(section["items_done"] for section in sections)
+    plan_quantity_total = sum(
+        (progress.quantity_total for progress in plan_totals.values()), Decimal(0)
+    )
+    plan_quantity_done = sum(
+        (progress.quantity_done for progress in plan_totals.values()), Decimal(0)
+    )
     return {
         "plant": {
             "open_plans": sum(section["open_plans"] for section in sections),
             "items_total": plan_items_total,
             "items_done": plan_items_done,
             "items_cancelled": sum(section["items_cancelled"] for section in sections),
-            "done_percent": _done_percent(plan_items_done, plan_items_total),
+            "done_percent": floor_percent(plan_items_done, plan_items_total),
+            "quantity_total": format_quantity_json(plan_quantity_total),
+            "quantity_done": format_quantity_json(plan_quantity_done),
+            "quantity_done_percent": floor_percent(
+                plan_quantity_done, plan_quantity_total
+            ),
             "in_progress_tasks": sum(
                 section["in_progress_tasks"] for section in sections
             ),

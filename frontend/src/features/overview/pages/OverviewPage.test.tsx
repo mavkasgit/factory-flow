@@ -22,6 +22,9 @@ function overview(
       items_done: 5,
       items_cancelled: 1,
       done_percent: 41,
+      quantity_total: "30",
+      quantity_done: "23",
+      quantity_done_percent: 76,
       in_progress_tasks: 7,
       waiting_tasks: 3,
       transfers_ready: 4,
@@ -41,6 +44,9 @@ function overview(
         items_done: 3,
         items_cancelled: 0,
         done_percent: 75,
+        quantity_total: "20",
+        quantity_done: "13",
+        quantity_done_percent: 65,
         in_progress_tasks: 5,
         waiting_tasks: 1,
         incoming_transfers: 2,
@@ -58,6 +64,9 @@ function overview(
         items_done: 1,
         items_cancelled: 0,
         done_percent: 20,
+        quantity_total: "10",
+        quantity_done: "2",
+        quantity_done_percent: 20,
         in_progress_tasks: 2,
         waiting_tasks: 2,
         incoming_transfers: 0,
@@ -75,6 +84,9 @@ function overview(
         items_done: 0,
         items_cancelled: 0,
         done_percent: 0,
+        quantity_total: "0",
+        quantity_done: "0",
+        quantity_done_percent: 0,
         in_progress_tasks: 0,
         waiting_tasks: 0,
         incoming_transfers: 0,
@@ -133,12 +145,15 @@ describe("OverviewPage", () => {
   it("показывает итог завода и карточки участков", async () => {
     renderPage();
 
-    expect(await screen.findByText("5 из 12 (41%)")).toBeTruthy();
+    expect(await screen.findByText("5 из 12 · 41% заданий")).toBeTruthy();
+    expect(screen.getByText("23 из 30 шт. · 76% в штуках")).toBeTruthy();
     expect(screen.getByText("Открытых планов")).toBeTruthy();
     expect(screen.getByText("К передаче")).toBeTruthy();
 
     expect(screen.getByText("Упаковка")).toBeTruthy();
     expect(screen.getByText("75%")).toBeTruthy();
+    expect(screen.getByText("65% в штуках")).toBeTruthy();
+    expect(screen.getByText("13 из 20 шт.")).toBeTruthy();
     expect(screen.getByText("3 из 4 заданий")).toBeTruthy();
     expect(screen.getByText("2 открытых плана")).toBeTruthy();
     expect(screen.getAllByText("на доске").length).toBeGreaterThan(0);

@@ -39,6 +39,7 @@ import { BulkResultsDialog, summarizeBulkResults, type BulkActionResultItem, typ
 import { isProductionSection } from "@/shared/lib/sectionTypes";
 import { SectionSwitcherTiles } from "../components/SectionSwitcherTiles";
 import { SectionTasksBoard, type TaskActionDialogType, type TaskBoardViewMode } from "../components/SectionTasksBoard";
+import { SectionPlanProgress } from "../components/SectionPlanProgress";
 import { TaskActionDrawer } from "../components/TaskActionDrawer";
 import { BulkCompleteFooter } from "../components/BulkCompleteFooter";
 import { SkipStageDialog } from "../components/SkipStageDialog";
@@ -1261,6 +1262,9 @@ export function SectionsTasksPage() {
           <div className="space-y-4">
             {isTasksPanelVisible(sectionContentMode) && (
               <>
+                {!selectedSectionIsStock && (
+                  <SectionPlanProgress progress={board?.plan_progress} />
+                )}
                 <div className={cn("grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_280px]", bulkMode && bulkSelection.selectedCount > 0 && !creatingDailyPlan && "pb-44")}>
                   {/* `key` — чтобы поиск, фильтры и сортировка прежнего участка
                       умирали вместе с ним, а не жили под шапкой нового (ADR-0060 п.1). */}

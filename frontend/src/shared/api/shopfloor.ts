@@ -147,6 +147,28 @@ export type SectionBoardResponse = {
   total: number;
   limit: number;
   offset: number;
+  /** Две доли по открытым дневным планам участка: задания и штуки. */
+  plan_progress: SectionPlanProgress;
+};
+
+/**
+ * Две доли открытых дневных планов участка (ADR-0081).
+ *
+ * Общая часть карточки «Обзора» и доски: процент заданий и процент штук.
+ * `quantity_*` — Decimal строками; UI печатает их без округления.
+ */
+export type SectionPlanProgress = {
+  open_plans: number;
+  items_total: number;
+  items_done: number;
+  items_cancelled: number;
+  /** Доля закрытых заданий: `completed + skipped` из всех позиций. */
+  done_percent: number;
+  /** План в штуках по тем же позициям (Decimal строкой). */
+  quantity_total: string;
+  /** Факт в штуках; `skipped` — полный план, `cancelled` — 0. */
+  quantity_done: string;
+  quantity_done_percent: number;
 };
 export type DailyPlanSummary = {
   id: number;
@@ -215,31 +237,21 @@ export type SectionsSummaryResponse = {
   sections: SectionSummary[];
 };
 
-export type PlantOverviewTotals = {
-  open_plans: number;
-  items_total: number;
-  items_done: number;
-  items_cancelled: number;
-  done_percent: number;
+export type PlantOverviewTotals = SectionPlanProgress & {
   in_progress_tasks: number;
   waiting_tasks: number;
   transfers_ready: number;
   transfer_pairs_count: number;
 };
 
-export type PlantOverviewSection = {
+export type PlantOverviewSection = SectionPlanProgress & {
   section_id: number;
   section_code: string;
   section_name: string;
   sort_order: number;
   icon: string | null;
   icon_color: string | null;
-  open_plans: number;
   newest_plan_date: string | null;
-  items_total: number;
-  items_done: number;
-  items_cancelled: number;
-  done_percent: number;
   in_progress_tasks: number;
   waiting_tasks: number;
   incoming_transfers: number;

@@ -35,6 +35,7 @@ from app.models.work_task import WorkTask
 from app.seeds.canon.dependencies import get_plant_config
 from app.seeds.canon.models import PlantConfig
 from app.services.audit_log_service import log_action
+from app.services.shopfloor.board_row import SectionBoardTaskOut
 from app.services.shopfloor.common import _require_mutable_task
 from app.services.shopfloor.operations_skipped import skip_stage
 from app.services.shopfloor.operations_tasks import return_remainder_to_stock
@@ -961,21 +962,29 @@ async def prepare_task(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-class PlantOverviewTotalsOut(BaseModel):
-    """Итог по заводу: открытые планы, их задания и передачи к отправке."""
+class SectionPlanProgressOut(BaseModel):
+    """Две доли открытых планов участка: задания и штуки."""
 
     open_plans: int
     items_total: int
     items_done: int
     items_cancelled: int
     done_percent: int
+    quantity_total: str
+    quantity_done: str
+    quantity_done_percent: int
+
+
+class PlantOverviewTotalsOut(SectionPlanProgressOut):
+    """Итог по заводу: открытые планы, их задания и передачи к отправке."""
+
     in_progress_tasks: int
     waiting_tasks: int
     transfers_ready: int
     transfer_pairs_count: int
 
 
-class PlantOverviewSectionOut(BaseModel):
+class PlantOverviewSectionOut(SectionPlanProgressOut):
     """Карточка производственного участка."""
 
     section_id: int
@@ -984,12 +993,7 @@ class PlantOverviewSectionOut(BaseModel):
     sort_order: int
     icon: str | None
     icon_color: str | None
-    open_plans: int
     newest_plan_date: date | None
-    items_total: int
-    items_done: int
-    items_cancelled: int
-    done_percent: int
     in_progress_tasks: int
     waiting_tasks: int
     incoming_transfers: int
@@ -1012,6 +1016,30 @@ class PlantOverviewOut(BaseModel):
     plant: PlantOverviewTotalsOut
     sections: list[PlantOverviewSectionOut]
     transfer_pairs: list[PlantOverviewTransferPairOut]
+
+
+class SectionBoardOperationOut(BaseModel):
+    """Операция участка для дропдауна доски."""
+
+    id: int
+    operation_code: str
+    operation_name: str
+    is_significant: bool
+    icon: str | None
+    icon_color: str | None
+    group_code: str | None
+
+
+class SectionBoardOut(BaseModel):
+    """Ответ доски участка; ``plan_progress`` присутствует всегда."""
+
+    section_id: int
+    tasks: list[SectionBoardTaskOut]
+    available_operations: list[SectionBoardOperationOut]
+    total: int
+    limit: int
+    offset: int
+    plan_progress: SectionPlanProgressOut
 
 
 @router.get(
@@ -1043,7 +1071,11 @@ async def incoming_transfers(
     return await get_section_incoming_transfers(db, section_id=section_id)
 
 
-@router.get("/sections/{section_id}/board", dependencies=[Depends(require_role(list(READER_ROLES)))])
+@router.get(
+    "/sections/{section_id}/board",
+    response_model=SectionBoardOut,
+    dependencies=[Depends(require_role(list(READER_ROLES)))],
+)
 async def section_board(
     section_id: int,
     date_from: datetime | None = Query(None),
@@ -1086,6 +1118,7 @@ async def section_board(
         sort=sort,
         limit=limit,
         offset=offset,
+        with_plan_progress=True,
     )
 
 
