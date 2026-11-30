@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-11-30T05:59:48+00:00",
-  "db_fingerprint": "2b90d175004039b0",
+  "generated_at": "2026-11-30T07:54:10+00:00",
+  "db_fingerprint": "7f041227ec2e22f9",
   "review_fingerprint": "309fa2e391ef09aa",
   "db": {
     "container": "ktm2000-postgres-prod",
@@ -18440,7 +18440,12 @@
       ],
       "notes": "",
       "source": "excel_catalog_import",
-      "processing_flags": [],
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
       "composition": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
@@ -18622,7 +18627,12 @@
       ],
       "notes": "",
       "source": "excel_catalog_import",
-      "processing_flags": [],
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
       "composition": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
@@ -19093,7 +19103,12 @@
       ],
       "notes": "",
       "source": "excel_catalog_import",
-      "processing_flags": [],
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
       "composition": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
@@ -20710,7 +20725,12 @@
       ],
       "notes": "",
       "source": "excel_catalog_import",
-      "processing_flags": [],
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
       "composition": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
@@ -20875,7 +20895,12 @@
       ],
       "notes": "",
       "source": "excel_catalog_import",
-      "processing_flags": [],
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
       "composition": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
@@ -21473,7 +21498,12 @@
       ],
       "notes": "",
       "source": "excel_catalog_import",
-      "processing_flags": [],
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
       "composition": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
@@ -23222,7 +23252,12 @@
       ],
       "notes": "",
       "source": "excel_catalog_import",
-      "processing_flags": [],
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
       "composition": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
@@ -23379,7 +23414,12 @@
       ],
       "notes": "",
       "source": "excel_catalog_import",
-      "processing_flags": [],
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
       "composition": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
@@ -23539,7 +23579,12 @@
       ],
       "notes": "Один профиль с 031 (80×3,9, P=188,5). 80 — без самоклейки, 031 — самоклейка.",
       "source": "excel_catalog_import",
-      "processing_flags": [],
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
       "composition": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
@@ -33719,7 +33764,12 @@
       ],
       "notes": "Техкод ЮП-2387 (чертёж 18×8, P=53,6). ЮП-3123 — отдельный профиль 18×5,5/P=47,8.",
       "source": "excel_catalog_import",
-      "processing_flags": [],
+      "processing_flags": [
+        {
+          "code": "is_laminated",
+          "name": "Ламинирование"
+        }
+      ],
       "composition": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
