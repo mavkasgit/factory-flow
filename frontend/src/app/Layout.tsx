@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react"
 import { NavLink, Outlet, useLocation } from "react-router-dom"
-import { Boxes, ClipboardList, Gauge, Factory, Cog, Wrench, Layers, Menu, X, ArrowRightLeft, History, LogOut, Terminal } from "lucide-react"
+import { Boxes, ClipboardList, Gauge, ListTodo, Cog, Wrench, Layers, Menu, X, ArrowRightLeft, History, LogOut, Terminal } from "lucide-react"
 import { useAuth } from "@/entities/auth"
 import { toast } from "@/shared/ui"
 import { UserAvatar, getUserSeed } from "@user/ui"
@@ -13,7 +13,7 @@ const navItems = [
   { to: "/", label: "Обзор", icon: Gauge },
   { to: "/references", label: "Справочники", icon: Boxes },
   { to: "/planning", label: "План", icon: ClipboardList },
-  { to: "/execution", label: "Контроль выполнения", icon: Factory },
+  { to: "/execution", label: "Контроль выполнения", icon: ListTodo },
   { to: "/section-tasks", label: "Участки", icon: Wrench },
   { to: "/transfers", label: "Передачи", icon: ArrowRightLeft },
   { to: "/spg", label: "ГХП", icon: Layers },
