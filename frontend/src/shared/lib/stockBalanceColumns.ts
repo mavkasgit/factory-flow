@@ -20,14 +20,15 @@ import {
   completedOperationsServerLabel,
   formatBalanceGroupLabel,
   formatQualityStateLabel,
-  type StockBalanceEntry,
+  isStockBalanceArticle,
+  type StockBalanceListEntry,
 } from "@/shared/api/stock";
 import { fmtQty } from "@/shared/lib/quantityFormat";
 
 export type StockBalanceColumn = ColumnSpec<
   BalanceSortField,
   BalanceSortField,
-  StockBalanceEntry
+  StockBalanceListEntry
 > & {
   id: string;
   label: string;
@@ -92,8 +93,10 @@ export const stockBalanceColumns: StockBalanceColumn[] = [
     id: "operations",
     label: "Операции",
     filterField: "operations",
-    sortField: "operations",
     headerClassName: "min-w-[140px]",
+    // Шапка артикула не печатает операции: внутри артикула они разные.
+    // Сортировки по этой колонке в article-режиме нет — сервер её отвергнет,
+    // а сортировка по невидимому значению обманывает оператора.
     // Ячейка печатает прочерк для обоих пустых состояний, а в списке фильтра
     // стоят серверные подписи («не зафиксировано» / «без операций»): это выбор,
     // и двумя одинаковыми прочерками выбрать нельзя. В запрос уходит ровно то,
@@ -101,7 +104,12 @@ export const stockBalanceColumns: StockBalanceColumn[] = [
     // предикаты, прочерк он не знает. Сбрасывать их значило бы выбрать пустую
     // строку и молча отправить фильтр без значения.
     cellValue: (balance) =>
-      completedOperationsServerLabel(balance.completed_operations, balance.completed_stages),
+      isStockBalanceArticle(balance)
+        ? "—"
+        : completedOperationsServerLabel(
+            balance.completed_operations,
+            balance.completed_stages,
+          ),
     sortValues: (a, b) => a.localeCompare(b, "ru"),
   },
   {
@@ -117,10 +125,14 @@ export const stockBalanceColumns: StockBalanceColumn[] = [
     id: "location",
     label: "Участок",
     filterField: "location",
-    sortField: "location",
     hideWhenNoLocation: true,
     mapValue: dropNumericPlaceholder,
-    cellValue: (balance) => balance.location_name || `#${balance.location_id}`,
+    // У шапки артикула участка нет: внутри артикула он разный. Сортировки по
+    // этой колонке в article-режиме тоже нет.
+    cellValue: (balance) =>
+      isStockBalanceArticle(balance)
+        ? "—"
+        : balance.location_name || `#${balance.location_id}`,
     sortValues: (a, b) => a.localeCompare(b, "ru"),
   },
 ];

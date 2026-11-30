@@ -54,10 +54,49 @@ export type StockBalanceEntry = {
   /** SKU группы по возрастанию `product_id` (как отдал сервер). */
   alias_group_skus?: string[];
   items?: StockBalanceItem[];
+  /**
+   * Верхний уровень группировки `?group_by=article`: у строки-артикула здесь
+   * лежат её складские строки (участок, размер, операции), а `balance_qty` —
+   * сумма по всем осям. У складской строки поле `null`.
+   */
+  rows?: StockBalanceEntry[] | null;
+};
+
+/**
+ * Верхний уровень `?group_by=article`: артикул остатков (группа эквивалентов
+ * плюс качество) с суммой по всем складам, размерам и операциям.
+ *
+ * Полей складской строки (участок, размер, операции) у него нет — внутри
+ * артикула они разные; раскрытие лежит в `rows`.
+ */
+export type StockBalanceArticleEntry = {
+  id: number;
+  product_id: number;
+  quality_state: StockBalanceEntry["quality_state"];
+  balance_qty: string;
+  alias_group_key: number;
+  alias_group_skus: string[];
+  rows: StockBalanceEntry[];
+};
+
+export type StockBalanceListEntry = StockBalanceEntry | StockBalanceArticleEntry;
+
+/** Артикул остатков — тот, у кого есть раскрытие `rows`. */
+export function isStockBalanceArticle(
+  entry: StockBalanceListEntry,
+): entry is StockBalanceArticleEntry {
+  return Array.isArray(entry.rows);
+}
+
+/** Минимум, нужный подписи группы: есть и у складской строки, и у артикула. */
+type StockBalanceAlias = {
+  product_id: number;
+  product_sku?: string | null;
+  alias_group_skus?: string[];
 };
 
 /** SKU группы: подпись сервера, а для ответа SKU-уровня — сам артикул. */
-export function balanceGroupSkus(balance: StockBalanceEntry): string[] {
+export function balanceGroupSkus(balance: StockBalanceAlias): string[] {
   if (balance.alias_group_skus?.length) return balance.alias_group_skus;
   return balance.product_sku ? [balance.product_sku] : [];
 }
@@ -69,7 +108,7 @@ export function balanceGroupSkus(balance: StockBalanceEntry): string[] {
  * артикула нет, и клиент не выбирает «главный». Один SKU подписи-пометки не
  * получает — это обычная строка артикула.
  */
-export function formatBalanceGroupLabel(balance: StockBalanceEntry): string {
+export function formatBalanceGroupLabel(balance: StockBalanceAlias): string {
   const skus = balanceGroupSkus(balance);
   if (skus.length === 0) return `#${balance.product_id}`;
   if (skus.length === 1) return skus[0];
@@ -283,6 +322,8 @@ export type StockBalancesParams = {
   quality?: string;
   location?: string;
   operations?: string;
+  /** Уровень группировки: строка по осям или артикул с суммой (панель). */
+  group_by?: "row" | "article";
   /** Строка сортировки `field:order,field:order` (см. `buildSortParam`). */
   sort?: string;
   limit?: number;
@@ -290,7 +331,7 @@ export type StockBalancesParams = {
 };
 
 export type StockBalancesListResponse = {
-  balances: StockBalanceEntry[];
+  balances: StockBalanceListEntry[];
   total: number;
   limit: number;
   offset: number;
@@ -323,33 +364,6 @@ export type StockTransactionsListResponse = {
   offset: number;
 };
 
-/**
- * Занятость одного склада в штуках (#350).
- *
- * `in_work + free === total`: «всего» — физический годный остаток склада,
- * «ёмкости» в модели нет (формула — `app/services/warehouse_occupancy.py`).
- * Строка — склад, а не продукт: занятость не агрегируется по артикулу.
- */
-export type WarehouseOccupancyRow = {
-  warehouse_id: number;
-  warehouse: string;
-  warehouse_code: string;
-  in_work: number;
-  free: number;
-  total: number;
-};
-
-export type WarehouseOccupancyResponse = {
-  warehouses: WarehouseOccupancyRow[];
-  totals: Pick<WarehouseOccupancyRow, "in_work" | "free" | "total">;
-};
-
-/** Занятость по каждому складу и общий итог (#350). */
-export async function getWarehouseOccupancy(): Promise<WarehouseOccupancyResponse> {
-  const { data } = await apiClient.get<WarehouseOccupancyResponse>("/stock/occupancy");
-  return data;
-}
-
 export async function getStockBalances(
   params?: StockBalancesParams,
 ): Promise<StockBalancesListResponse> {
@@ -368,6 +382,7 @@ export async function getStockBalances(
   if (params?.quality) search.set("quality", params.quality);
   if (params?.location) search.set("location", params.location);
   if (params?.operations) search.set("operations", params.operations);
+  if (params?.group_by) search.set("group_by", params.group_by);
   if (params?.sort) search.set("sort", params.sort);
   if (params?.limit !== undefined) search.set("limit", String(params.limit));
   if (params?.offset !== undefined) search.set("offset", String(params.offset));
