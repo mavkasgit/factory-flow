@@ -26,6 +26,7 @@ from app.stock.models import QualityState, Reason, StockBalance, StockTransactio
 
 from .board_row import BoardRowContext, build_board_task_row
 from .common import _to_decimal
+from .plan_progress import get_plan_progress_by_section
 
 # Передача «в пути» — отправлена, но ещё не принята получателем. В текущей
 # модели таких строк не остаётся (``transfer_send`` авто-принимает), поэтому
@@ -207,10 +208,24 @@ async def get_section_board(
     sort: str | None = None,
     limit: int = DEFAULT_BOARD_LIMIT,
     offset: int = 0,
+    with_plan_progress: bool = False,
 ) -> dict:
-    """Return the section board: tasks + previous stage progress."""
+    """Return the section board: tasks + previous stage progress.
+
+    ``with_plan_progress`` добавляет ``plan_progress`` — те же две доли по
+    открытым дневным планам участка, что и на карточке «Обзора». Ручка доски
+    просит их всегда: это один компактный агрегат в том же опросе, без второго
+    тяжёлого запроса с фронта. Внутренние вызывающие (состав плана) флаг не
+    передают и лишних запросов не делают.
+    """
     limit = min(max(limit, 1), MAX_BOARD_LIMIT)
     offset = max(offset, 0)
+
+    plan_progress = None
+    if with_plan_progress:
+        plan_progress = (
+            await get_plan_progress_by_section(db, section_ids=[section_id])
+        ).get(section_id)
 
     query = _build_section_board_query(
         section_id=section_id,
@@ -232,13 +247,16 @@ async def get_section_board(
     rows = (await db.execute(query)).all()
 
     if not rows:
-        return {
+        response = {
             "section_id": section_id,
             "tasks": [],
             "total": total,
             "limit": limit,
             "offset": offset,
         }
+        if plan_progress is not None:
+            response["plan_progress"] = plan_progress
+        return response
 
     # Справочники страницы собираются батчево одним контекстом (#293, fix
     # N+1). Контекст строит тот же код, которым пользуется ручка задания,
@@ -289,7 +307,7 @@ async def get_section_board(
             )
         )
 
-    return {
+    response = {
         "section_id": section_id,
         "tasks": tasks_data,
         "available_operations": available_operations,
@@ -297,6 +315,9 @@ async def get_section_board(
         "limit": limit,
         "offset": offset,
     }
+    if plan_progress is not None:
+        response["plan_progress"] = plan_progress
+    return response
 
 
 #: Колонки доски, для которых сервер отдаёт справочник значений (#211).

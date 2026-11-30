@@ -969,6 +969,9 @@ class PlantOverviewTotalsOut(BaseModel):
     items_done: int
     items_cancelled: int
     done_percent: int
+    quantity_total: str
+    quantity_done: str
+    quantity_done_percent: int
     in_progress_tasks: int
     waiting_tasks: int
     transfers_ready: int
@@ -990,6 +993,9 @@ class PlantOverviewSectionOut(BaseModel):
     items_done: int
     items_cancelled: int
     done_percent: int
+    quantity_total: str
+    quantity_done: str
+    quantity_done_percent: int
     in_progress_tasks: int
     waiting_tasks: int
     incoming_transfers: int
@@ -1086,6 +1092,7 @@ async def section_board(
         sort=sort,
         limit=limit,
         offset=offset,
+        with_plan_progress=True,
     )
 
 

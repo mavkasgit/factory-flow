@@ -16,6 +16,8 @@ from app.models.daily_plan import DailyPlan, DailyPlanItem
 from app.models.section import Section
 from app.models.work_task import WorkTask, WorkTaskStatus
 from app.services.shopfloor.queries_overview import get_plant_overview
+from app.services.shopfloor.queries_sections import get_section_board
+from app.stock.models import Reason, StockTransaction
 
 from tests.helpers.completed_operations import build_operation_route
 
@@ -44,6 +46,29 @@ async def _add_task(
     session.add(task)
     await session.flush()
     return task
+
+
+async def _add_good_fact(
+    session, fixture: dict, task: WorkTask, quantity: str
+) -> None:
+    """Записать годный факт задания в ledger.
+
+    Проекция ``completed_quantity`` считает net по ``reason=complete`` и
+    ``task_id``; локации для неё не важны, но ledger требует хотя бы одну.
+    """
+    section = fixture["sections"][0]
+    session.add(
+        StockTransaction(
+            product_id=fixture["product"].id,
+            from_location_id=section.id,
+            to_location_id=section.id,
+            quantity=Decimal(quantity),
+            reason=Reason.COMPLETE,
+            task_id=task.id,
+            created_by=fixture["user"].id,
+        )
+    )
+    await session.flush()
 
 
 async def _add_plan(
@@ -169,6 +194,113 @@ async def test_cancelled_closes_but_is_not_done_and_skipped_is_done(session) -> 
     assert card["done_percent"] == 33
 
 
+async def test_quantity_percent_uses_actual_good_not_planned(session) -> None:
+    """Задание закрыто ≠ план выполнен: 66% заданий против 76% штук."""
+    fx = await build_operation_route(
+        session, sku="OV-Q", stages=[("Участок Кол", "production", ["Q_OP"])]
+    )
+    section = fx["sections"][0]
+
+    completed = await _add_task(session, fx, WorkTaskStatus.completed)
+    partial = await _add_task(session, fx, WorkTaskStatus.partially_completed)
+    skipped = await _add_task(session, fx, WorkTaskStatus.skipped)
+    await _add_good_fact(session, fx, completed, "5")
+    await _add_good_fact(session, fx, partial, "8")
+    await _add_plan(
+        session,
+        section_id=section.id,
+        user_id=fx["user"].id,
+        plan_date=datetime.now(UTC).date(),
+        tasks=[completed, partial, skipped],
+    )
+
+    overview = await get_plant_overview(session)
+    card = _section_by_id(overview, section.id)
+
+    # Задания: completed + skipped из трёх.
+    assert card["items_total"] == 3
+    assert card["items_done"] == 2
+    assert card["done_percent"] == 66
+    # Штуки: 5 факта + 8 частичного + 10 пропущенного этапа.
+    assert card["quantity_total"] == "30"
+    assert card["quantity_done"] == "23"
+    assert card["quantity_done_percent"] == 76
+    assert card["done_percent"] != card["quantity_done_percent"]
+
+    # Итог завода на той же фикстуре: одна производственная секция.
+    assert overview["plant"]["quantity_total"] == "30"
+    assert overview["plant"]["quantity_done"] == "23"
+    assert overview["plant"]["quantity_done_percent"] == 76
+
+
+async def test_cancelled_stays_in_quantity_denominator_with_zero_done(session) -> None:
+    """Отмена закрывает план, но 0 штук: она остаётся в знаменателе."""
+    fx = await build_operation_route(
+        session, sku="OV-R", stages=[("Участок Отм", "production", ["R_OP"])]
+    )
+    section = fx["sections"][0]
+
+    completed = await _add_task(session, fx, WorkTaskStatus.completed)
+    cancelled = await _add_task(session, fx, WorkTaskStatus.cancelled)
+    skipped = await _add_task(session, fx, WorkTaskStatus.skipped)
+    # Открытая позиция держит план открытым: иначе completed + cancelled +
+    # skipped закрывают его целиком и план исчезает из снимка (ADR-0081).
+    open_task = await _add_task(session, fx, WorkTaskStatus.in_progress)
+    await _add_good_fact(session, fx, completed, "4")
+    await _add_plan(
+        session,
+        section_id=section.id,
+        user_id=fx["user"].id,
+        plan_date=datetime.now(UTC).date(),
+        tasks=[completed, cancelled, skipped, open_task],
+    )
+
+    card = _section_by_id(await get_plant_overview(session), section.id)
+
+    assert card["items_total"] == 4
+    assert card["items_done"] == 2
+    assert card["items_cancelled"] == 1
+    assert card["done_percent"] == 50
+    # 4 фактических + 0 отмены + 10 пропуска + 0 открытого = 14 из 40.
+    assert card["quantity_total"] == "40"
+    assert card["quantity_done"] == "14"
+    assert card["quantity_done_percent"] == 35
+
+
+async def test_board_plan_progress_matches_overview_card(session) -> None:
+    """Сводка доски — тот же агрегат открытых планов, что и карточка «Обзора»."""
+    fx = await build_operation_route(
+        session, sku="OV-S", stages=[("Участок Дск", "production", ["S_OP"])]
+    )
+    section = fx["sections"][0]
+    completed = await _add_task(session, fx, WorkTaskStatus.completed)
+    skipped = await _add_task(session, fx, WorkTaskStatus.skipped)
+    open_task = await _add_task(session, fx, WorkTaskStatus.in_progress)
+    await _add_good_fact(session, fx, completed, "5")
+    await _add_plan(
+        session,
+        section_id=section.id,
+        user_id=fx["user"].id,
+        plan_date=datetime.now(UTC).date(),
+        tasks=[completed, skipped, open_task],
+    )
+
+    overview_card = _section_by_id(await get_plant_overview(session), section.id)
+    board = await get_section_board(
+        session, section_id=section.id, with_plan_progress=True
+    )
+    progress = board["plan_progress"]
+
+    assert progress["done_percent"] == overview_card["done_percent"] == 66
+    assert progress["quantity_total"] == overview_card["quantity_total"] == "30"
+    assert progress["quantity_done"] == overview_card["quantity_done"] == "15"
+    assert progress["quantity_done_percent"] == 50
+
+    # Без флага внутренние вызывающие не платят за агрегат.
+    plain = await get_section_board(session, section_id=section.id)
+    assert "plan_progress" not in plain
+
+
 async def test_percent_rounds_down_and_empty_section_is_zero(session) -> None:
     fx = await build_operation_route(
         session, sku="OV-C", stages=[("Участок В", "production", ["C_OP"])]
@@ -202,6 +334,9 @@ async def test_percent_rounds_down_and_empty_section_is_zero(session) -> None:
     assert empty_card["open_plans"] == 0
     assert empty_card["items_total"] == 0
     assert empty_card["done_percent"] == 0
+    assert empty_card["quantity_total"] == "0"
+    assert empty_card["quantity_done"] == "0"
+    assert empty_card["quantity_done_percent"] == 0
     assert empty_card["newest_plan_date"] is None
 
 
@@ -341,6 +476,7 @@ async def test_endpoint_serializes_overview_payload(client, session) -> None:
     section = fx["sections"][0]
     done = await _add_task(session, fx, WorkTaskStatus.completed)
     open_task = await _add_task(session, fx, WorkTaskStatus.in_progress)
+    await _add_good_fact(session, fx, done, "4")
     plan_date = datetime.now(UTC).date()
     await _add_plan(
         session,
@@ -361,6 +497,9 @@ async def test_endpoint_serializes_overview_payload(client, session) -> None:
         "items_done",
         "items_cancelled",
         "done_percent",
+        "quantity_total",
+        "quantity_done",
+        "quantity_done_percent",
         "in_progress_tasks",
         "waiting_tasks",
         "transfers_ready",
@@ -373,6 +512,12 @@ async def test_endpoint_serializes_overview_payload(client, session) -> None:
     assert card["items_total"] == 2
     assert card["items_done"] == 1
     assert card["done_percent"] == 50
+    assert card["quantity_total"] == "20"
+    assert card["quantity_done"] == "4"
+    assert card["quantity_done_percent"] == 20
+    assert payload["plant"]["quantity_total"] == "20"
+    assert payload["plant"]["quantity_done"] == "4"
+    assert payload["plant"]["quantity_done_percent"] == 20
 
 
 async def test_plant_totals_equal_sum_of_section_cards(session) -> None:

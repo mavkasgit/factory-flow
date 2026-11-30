@@ -147,6 +147,28 @@ export type SectionBoardResponse = {
   total: number;
   limit: number;
   offset: number;
+  /**
+   * Две доли по открытым дневным планам участка: задания и штуки. Поле
+   * необязательное — старый кэш и внутренние ответы без агрегата живут как
+   * прежде. Ручка доски отдаёт его всегда.
+   */
+  plan_progress?: SectionPlanProgress;
+};
+
+/** Прогресс открытых дневных планов участка (ADR-0081). */
+export type SectionPlanProgress = {
+  open_plans: number;
+  newest_plan_date: string | null;
+  items_total: number;
+  items_done: number;
+  items_cancelled: number;
+  /** Доля закрытых заданий: `completed + skipped` из всех позиций. */
+  done_percent: number;
+  /** План в штуках по тем же позициям (Decimal строкой). */
+  quantity_total: string;
+  /** Факт в штуках; `skipped` — полный план, `cancelled` — 0. */
+  quantity_done: string;
+  quantity_done_percent: number;
 };
 export type DailyPlanSummary = {
   id: number;
@@ -218,7 +240,13 @@ export type PlantOverviewTotals = {
   items_total: number;
   items_done: number;
   items_cancelled: number;
+  /** Процент по заданиям: `completed + skipped` / все позиции открытых планов. */
   done_percent: number;
+  /** План и факт в штуках (Decimal строками). */
+  quantity_total: string;
+  quantity_done: string;
+  /** Процент по штукам: факт / план по тем же позициям. */
+  quantity_done_percent: number;
   in_progress_tasks: number;
   waiting_tasks: number;
   transfers_ready: number;
@@ -238,6 +266,9 @@ export type PlantOverviewSection = {
   items_done: number;
   items_cancelled: number;
   done_percent: number;
+  quantity_total: string;
+  quantity_done: string;
+  quantity_done_percent: number;
   in_progress_tasks: number;
   waiting_tasks: number;
   incoming_transfers: number;

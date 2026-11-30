@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 
 import type { PlantOverviewSection } from "@/shared/api/shopfloor";
+import { fmtQty } from "@/shared/lib/quantityFormat";
 
 import { pluralRu } from "../lib/pluralRu";
 import { sectionIcon } from "../lib/sectionIcons";
@@ -11,14 +12,19 @@ type SectionLoadCardProps = {
 
 /**
  * Карточка участка на «Обзоре»: крупно — доля закрытых заданий в открытых
- * планах, ниже — объём, открытые планы и загрузка доски. Вся карточка —
- * ссылка на доску участка.
+ * планах, рядом — доля в штуках. Два числа отвечают на разные вопросы и могут
+ * расходиться: задание может быть закрыто при частичном факте, а незакрытое —
+ * иметь сделанные штуки. Ниже — объём, открытые планы и загрузка доски.
+ * Вся карточка — ссылка на доску участка.
  */
 export function SectionLoadCard({ section }: SectionLoadCardProps) {
   const Icon = sectionIcon(section.icon);
   const accent = section.icon_color || "#6B7280";
   const hasPlanItems = section.items_total > 0;
-  const percentLabel = hasPlanItems ? `${section.done_percent}%` : "—";
+  const taskPercentLabel = hasPlanItems ? `${section.done_percent}%` : "—";
+  const quantityPercentLabel = hasPlanItems
+    ? `${section.quantity_done_percent}%`
+    : "—";
 
   return (
     <Link
@@ -39,12 +45,28 @@ export function SectionLoadCard({ section }: SectionLoadCardProps) {
       </div>
 
       <div className="flex items-end justify-between gap-2">
-        <div className="text-2xl font-semibold tabular-nums">{percentLabel}</div>
-        <div className="pb-1 text-right text-xs text-muted-foreground">
-          {hasPlanItems
-            ? `${section.items_done} из ${section.items_total} заданий`
-            : "Планов нет"}
+        <div>
+          <div className="text-2xl font-semibold tabular-nums">{taskPercentLabel}</div>
+          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            заданий
+          </div>
         </div>
+        <div className="text-right">
+          <div className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-700">
+            {quantityPercentLabel} в штуках
+          </div>
+          {hasPlanItems && (
+            <div className="mt-1 text-xs text-muted-foreground tabular-nums">
+              {fmtQty(section.quantity_done)} из {fmtQty(section.quantity_total)} шт.
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="text-xs text-muted-foreground">
+        {hasPlanItems
+          ? `${section.items_done} из ${section.items_total} заданий`
+          : "Планов нет"}
       </div>
 
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
