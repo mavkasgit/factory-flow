@@ -924,6 +924,7 @@ SELECTION_RULES = [
                 "match_mode": "strict",
                 "mapping": [
                     # Коды декоров — самые узкие ключевые слова.
+                    {"keyword": "012", "operation_code": "LAM_012"},
                     {"keyword": "013", "operation_code": "LAM_013"},
                     {"keyword": "017", "operation_code": "LAM_017"},
                     {"keyword": "018", "operation_code": "LAM_018"},
@@ -935,6 +936,7 @@ SELECTION_RULES = [
                     {"keyword": "308", "operation_code": "LAM_308"},
                     {"keyword": "310", "operation_code": "LAM_310"},
                     {"keyword": "313", "operation_code": "LAM_313"},
+                    {"keyword": "314", "operation_code": "LAM_314"},
                     {"keyword": "408", "operation_code": "LAM_408"},
                     {"keyword": "409", "operation_code": "LAM_409"},
                     {"keyword": "410", "operation_code": "LAM_410"},
@@ -948,9 +950,11 @@ SELECTION_RULES = [
                     {"keyword": "618", "operation_code": "LAM_618"},
                     {"keyword": "619", "operation_code": "LAM_619"},
                     {"keyword": "620", "operation_code": "LAM_620"},
+                    {"keyword": "621", "operation_code": "LAM_621"},
                     {"keyword": "717", "operation_code": "LAM_717"},
                     # Составные названия (включая написания ОСВ) раньше
                     # общих слов «дуб» и «белый».
+                    {"keyword": "дуб вайт", "operation_code": "LAM_012"},
                     {"keyword": "дуб натуральный", "operation_code": "LAM_018"},
                     {"keyword": "дуб сибириана", "operation_code": "LAM_106"},
                     {"keyword": "орех светлый", "operation_code": "LAM_107"},
@@ -962,6 +966,7 @@ SELECTION_RULES = [
                     {"keyword": "орех золотой", "operation_code": "LAM_308"},
                     {"keyword": "орех темный", "operation_code": "LAM_310"},
                     {"keyword": "черное дерево", "operation_code": "LAM_313"},
+                    {"keyword": "графит", "operation_code": "LAM_314"},
                     {"keyword": "ясень темный", "operation_code": "LAM_408"},
                     {"keyword": "ясень белый", "operation_code": "LAM_409"},
                     {"keyword": "дуб кантри", "operation_code": "LAM_410"},
@@ -976,6 +981,7 @@ SELECTION_RULES = [
                     {"keyword": "дуб снежный", "operation_code": "LAM_618"},
                     {"keyword": "дуб каньон", "operation_code": "LAM_619"},
                     {"keyword": "дуб тобакко", "operation_code": "LAM_620"},
+                    {"keyword": "вяз каньон", "operation_code": "LAM_621"},
                     {"keyword": "дуб глина", "operation_code": "LAM_717"},
                     # Общие названия — последними.
                     {"keyword": "дуб", "operation_code": "LAM_017"},

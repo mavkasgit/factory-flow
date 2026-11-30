@@ -124,7 +124,7 @@ def _profile_seed() -> dict:
 
 
 def _color_mapping() -> list[dict]:
-    """Маппинг 25 цветов из правила ``lamination_color_operation`` (#500)."""
+    """Маппинг 28 цветов из правила ``lamination_color_operation`` (#500/#505)."""
     for rule in SELECTION_RULES:
         if rule["code"] != "lamination_color_operation":
             continue
@@ -567,7 +567,11 @@ LAMINATION_OP = ("LAMINATION", "LAMINATION")
     ("color", "status", "operation"),
     [
         ("017", "exact", "LAM_017"),
+        ("012", "exact", "LAM_012"),
         ("дуб", "exact", "LAM_017"),
+        ("дуб вайт", "exact", "LAM_012"),
+        ("графит", "exact", "LAM_314"),
+        ("вяз каньон", "exact", "LAM_621"),
         ("дуб натуральный", "exact", "LAM_018"),
         ("ясень белый", "exact", "LAM_409"),
         ("плёнка дуб", "partial", "LAM_017"),
@@ -601,7 +605,7 @@ def test_strict_matcher_normalizes_case_and_spaces() -> None:
 
 @pytest.mark.parametrize(
     ("value", "operation"),
-    [(17, "LAM_017"), (13, "LAM_013"), ("17", "LAM_017")],
+    [(17, "LAM_017"), (13, "LAM_013"), ("17", "LAM_017"), (12, "LAM_012"), (314, "LAM_314"), (621, "LAM_621")],
 )
 def test_numeric_color_code_restores_leading_zeros(
     value: object, operation: str

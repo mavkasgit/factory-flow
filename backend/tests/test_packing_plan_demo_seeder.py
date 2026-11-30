@@ -473,6 +473,7 @@ async def demo_seed(cleaner: dbcleaner.Cleaner) -> dict:
             run_route=True,
             rows=DEMO_SLICE_ROWS,
             prep_stage_rows=DEMO_STAGE_SLICE_ROWS,
+            lamination_rows=(),
         )
 
 
@@ -1874,6 +1875,7 @@ async def test_slice_daily_plans_and_rerun_replaces(demo_seed: dict, demo_db: As
         run_route=True,
         rows=DEMO_SLICE_ROWS,
         prep_stage_rows=DEMO_STAGE_SLICE_ROWS,
+        lamination_rows=(),
     )
     assert second["positions"] == first["positions"]
     assert second["positions_by_status"] == first["positions_by_status"]
@@ -1910,6 +1912,7 @@ async def test_demo_seed_refuses_to_run_in_prod_env(demo_db: AsyncSession, monke
             run_route=True,
             rows=DEMO_SLICE_ROWS,
             prep_stage_rows=DEMO_STAGE_SLICE_ROWS,
+            lamination_rows=(),
         )
 
 
@@ -1932,6 +1935,7 @@ async def test_slice_prod_guard_fires_before_any_write(
             run_route=True,
             rows=DEMO_SLICE_ROWS,
             prep_stage_rows=DEMO_STAGE_SLICE_ROWS,
+            lamination_rows=(),
         )
 
     after = [await _count(demo_db, model) for model in models]

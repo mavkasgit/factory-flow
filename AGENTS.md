@@ -14,7 +14,7 @@ npm run dev                    # Postgres + migrate + backend :8012 + frontend :
 npm run db:makemigrate -- "…"  # Новая миграция Alembic
 npm run db:migrate             # Применить миграции
 npm run db:seed                # Справочники (участки, маршруты, шаблоны импорта)
-npm run db:seed:packing-demo   # Демо-доска «Участков»: два набора планов (упаковочный + «План подготовительного участка») на шести участках, парные артикулы, их непарный вариант и незакрытые позиции + дневные планы
+npm run db:seed:packing-demo   # Демо-доска «Участков»: три плана (упаковочный, подготовительный, ламинации) на семи участках, пред-сид сырья и готовой продукции, парные артикулы, их непарный вариант и незакрытые позиции + дневные планы
 npm run db:snapshot -- dump <label> / restore <name>   # Слепок dev-БД в data/backups/snapshots
 npm run db:sql -- "select …"       # SQL к dev-БД (DSN из .env.dev), одна команда за вызов
 npm run imports:sweep        # Ручная уборка сирот в imports/ (файлы без строки import_files старше порога 24ч; фоновый планировщик выключен на e2e — .env.e2e)

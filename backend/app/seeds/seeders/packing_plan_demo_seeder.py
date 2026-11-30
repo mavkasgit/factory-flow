@@ -45,7 +45,7 @@ approve → release batch → ``work_tasks``, затем поверх — дне
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_FLOOR, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from io import BytesIO
 
 from openpyxl import Workbook
@@ -59,9 +59,11 @@ from app.models.import_template import ImportTemplate
 from app.models.imports import ImportBatchMode
 from app.models.internal_plan import SectionPlanLine
 from app.models.product import (
+    ProcessingFlag,
     Product,
     ProductLength,
     ProductPair,
+    ProductProcessingFlag,
     ProductType,
     _length_key,
 )
@@ -104,6 +106,10 @@ FINISHED_STOCK_SECTION_CODE = "FINISHED_STOCK"
 # подготовки (``PREP_PLAN_ROWS``).
 DEMO_SECTION_CODES = ("DRILLING", "PRESSING", "SHOT_BLAST", "SAWING", "PACKING", "ANODIZING")
 
+# Участок ламинации живёт отдельным планом; он не входит в «шестёрку»
+# упаковочного демо, но сидер обязан загрузить его секцию и посчитать задания.
+DEMO_LAMINATION_SECTION_CODE = "LAMINATION"
+
 # Участки, между которыми по кругу делятся базовые 55 строк фикстуры. Порядок —
 # часть контракта доски: ``_target_section_for`` отсчитывает круг от порядкового
 # номера позиции, поэтому его нельзя менять, не переиграв прогресс всех базовых
@@ -137,6 +143,16 @@ DEMO_PREP_STAGE_PROFILE_CODE = "prep_stage_plan"
 # ``import_template_id`` (в сиде профиля нет ``import_template_code``), поэтому
 # и шаблон, и профиль демо передаёт в импорт явно.
 DEMO_PREP_STAGE_TEMPLATE_CODE = "plan_prep_stage"
+
+# Третий план демо — «План ламинации» (#491/#505). Профиль и шаблон живут в
+# сидах справочников; демо берёт их из БД, как и подготовительный план.
+DEMO_LAMINATION_PROFILE_CODE = "lamination_plan"
+DEMO_LAMINATION_TEMPLATE_CODE = "plan_lamination"
+
+# Склад сырья: сюда демо кладёт предварительный остаток, из которого маршрут
+# ламинации реально забирает материал. Это не декоративная витрина: выдача
+# первого этапа ищет баланс по этому же ключу (SKU + длина + пустые операции).
+RAW_STOCK_SECTION_CODE = "RAW_STOCK"
 
 # Состояния, в которых сид оставляет позиции плана. ``released`` — обычный
 # хвост прогона; два остальных нужны, чтобы доска планирования показывала и
@@ -1791,6 +1807,276 @@ PREP_STAGE_PLAN_ROWS: tuple[dict[str, object], ...] = (
     },
 )
 
+# Третий план — «План ламинации» (#491): 20 строк по 12 карточкам. Порядок
+# строк — контракт демо: он вместе с ``_GROUP_TARGET_SECTIONS`` раскладывает
+# позиции по этапам (ламинация → сверловка → пила → упаковка) и по режимам
+# (закрыто 15% / в работе 35% / ждёт выдачи 50%). Поэтому на самой ламинации
+# всегда есть и завершённые, и частично выполненные, и ждущие выдачи задания.
+# Цвета — из полного скана ОСВ: 25 старых декоров + 012 «дуб вайт»,
+# 314 «графит», 621 «вяз каньон» (#505).
+LAMINATION_PLAN_ROWS: tuple[dict[str, object], ...] = (
+    {
+        "sku": "70",
+        "name": "Порог алюм. 70",
+        "color": "дуб",
+        "lam_operation": "LAM_017",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 0.9,
+        "output_quantity": 300,
+        "operation": "сверловка",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "72",
+        "name": "Порог алюм. 72",
+        "color": "дуб натуральный",
+        "lam_operation": "LAM_018",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 1.35,
+        "output_quantity": 200,
+        "operation": "сверловка",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "120",
+        "name": "Порог алюм. 120",
+        "color": "ясень темный",
+        "lam_operation": "LAM_408",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 1.8,
+        "output_quantity": 150,
+        "operation": "",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "2212",
+        "name": "Порог алюм. 2212",
+        "color": "дуб светлый",
+        "lam_operation": "LAM_415",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 2.7,
+        "output_quantity": 100,
+        "operation": "",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "318",
+        "name": "Порог алюм. 318",
+        "color": "дуб грэй",
+        "lam_operation": "LAM_614",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 0.9,
+        "output_quantity": 300,
+        "operation": "сверловка",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "664",
+        "name": "Порог алюм. 664",
+        "color": "дуб вайт",
+        "lam_operation": "LAM_012",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 1.35,
+        "output_quantity": 200,
+        "operation": "сверловка",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "110",
+        "name": "Порог алюм. 110",
+        "color": "клен северный",
+        "lam_operation": "LAM_301",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 1.8,
+        "output_quantity": 150,
+        "operation": "",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "314",
+        "name": "Порог алюм. 314",
+        "color": "графит",
+        "lam_operation": "LAM_314",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 2.7,
+        "output_quantity": 100,
+        "operation": "",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "3326",
+        "name": "Порог алюм. 3326",
+        "color": "вяз каньон",
+        "lam_operation": "LAM_621",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 0.9,
+        "output_quantity": 300,
+        "operation": "сверловка",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "3414",
+        "name": "Порог алюм. 3414",
+        "color": "дуб античный",
+        "lam_operation": "LAM_418",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 1.35,
+        "output_quantity": 200,
+        "operation": "сверловка",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "60",
+        "name": "Порог алюм. 60",
+        "color": "ясень белый",
+        "lam_operation": "LAM_409",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 1.8,
+        "output_quantity": 150,
+        "operation": "",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "80",
+        "name": "Порог алюм. 80",
+        "color": "орех темный",
+        "lam_operation": "LAM_310",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 2.7,
+        "output_quantity": 100,
+        "operation": "",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "70",
+        "name": "Порог алюм. 70",
+        "color": "дуб тобакко",
+        "lam_operation": "LAM_620",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 0.9,
+        "output_quantity": 300,
+        "operation": "сверловка",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "72",
+        "name": "Порог алюм. 72",
+        "color": "дуб ваниль",
+        "lam_operation": "LAM_616",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 1.35,
+        "output_quantity": 200,
+        "operation": "сверловка",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "120",
+        "name": "Порог алюм. 120",
+        "color": "дуб золотой",
+        "lam_operation": "LAM_417",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 1.8,
+        "output_quantity": 150,
+        "operation": "",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "2212",
+        "name": "Порог алюм. 2212",
+        "color": "дуб античный",
+        "lam_operation": "LAM_418",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 2.7,
+        "output_quantity": 100,
+        "operation": "",
+        "packing": "поф, этикетка",
+        "kind": "ГП",
+    },
+    {
+        "sku": "318",
+        "name": "Порог алюм. 318",
+        "color": "дуб беленый",
+        "lam_operation": "LAM_617",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 2.7,
+        "output_quantity": 100,
+        "operation": "",
+        "packing": "смотка спанбондом",
+        "kind": "П/ф",
+    },
+    {
+        "sku": "664",
+        "name": "Порог алюм. 664",
+        "color": "дуб тобакко",
+        "lam_operation": "LAM_620",
+        "input_length_m": 1.8,
+        "input_quantity": 100,
+        "output_length_m": 1.8,
+        "output_quantity": 100,
+        "operation": "",
+        "packing": "смотка спанбондом",
+        "kind": "П/ф",
+    },
+    {
+        "sku": "70",
+        "name": "Порог алюм. 70",
+        "color": "дуб натуральный",
+        "lam_operation": "LAM_018",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 2.7,
+        "output_quantity": 100,
+        "operation": "",
+        "packing": "смотка спанбондом",
+        "kind": "П/ф",
+    },
+    {
+        "sku": "72",
+        "name": "Порог алюм. 72",
+        "color": "дуб каньон",
+        "lam_operation": "LAM_619",
+        "input_length_m": 2.7,
+        "input_quantity": 100,
+        "output_length_m": 2.7,
+        "output_quantity": 100,
+        "operation": "",
+        "packing": "смотка спанбондом",
+        "kind": "П/ф",
+    },
+)
+
 # Группы прогона: строки одной группы делят круг участков и попадают в дневные
 # планы одних и тех же участков. Разбор строки в группу идёт по её содержимому,
 # а не по артикулу: артикул намеренно повторяется между блоками (пары
@@ -1804,6 +2090,7 @@ _ROW_GROUPS: tuple[tuple[str, tuple[dict[str, object], ...]], ...] = (
     ("unpaired", UNPAIRED_PAIR_ROWS),
     ("pending", PENDING_PLAN_ROWS),
     ("run", PACKING_PLAN_ROWS),
+    ("lamination", LAMINATION_PLAN_ROWS),
 )
 
 #: Круг участков каждой группы прогона. Парные артикулы идут по кругу нижних
@@ -1817,6 +2104,7 @@ _GROUP_TARGET_SECTIONS: dict[str, tuple[str, ...]] = {
     "unpaired": DEMO_RUN_SECTION_CODES,
     "pending": DEMO_RUN_SECTION_CODES,
     "prep_stage": DEMO_PREP_SECTION_CODES,
+    "lamination": ("LAMINATION", "DRILLING", "SAWING", "PACKING"),
 }
 
 #: Какие группы планируются в дневные планы участка. Пила и упаковка берут и
@@ -1832,6 +2120,7 @@ _SECTION_GROUPS: dict[str, tuple[str, ...]] = {
     "DRILLING": ("prep", "prep_stage"),
     "PRESSING": ("prep", "prep_stage"),
     "SHOT_BLAST": ("prep", "prep_stage"),
+    "LAMINATION": ("lamination",),
 }
 
 
@@ -2010,6 +2299,228 @@ async def _ensure_prep_stage_products(
         if await _ensure_length(db, product, round(float(row["length_m"]) * 1000), primary=True):
             stats["lengths"] += 1
     return stats
+
+
+async def _ensure_lamination_products(
+    db: AsyncSession, rows: Iterable[Mapping[str, object]]
+) -> dict[str, int]:
+    """Upsert карточек и длин плана ламинации, не трогая текущий канон длин.
+
+    В отличие от ``_ensure_products``, эта функция **не** переставляет
+    ``is_primary`` и не перезаписывает ``raw_length_mm``: у ``70``/``72`` уже
+    есть сырьевая 2750, у ``120``/``2212`` основная длина 2550/2500. Демо
+    добавляет только недостающие длины и ставит флаг «Ламинируется», иначе
+    один прогон сида переписывал бы производственный справочник.
+    """
+    stats = {"products": 0, "lengths": 0, "flags": 0}
+    flag = await db.scalar(select(ProcessingFlag).where(ProcessingFlag.code == "is_laminated"))
+    if flag is None:
+        raise RuntimeError("Флаг is_laminated не засеян — выполните `npm run db:seed`")
+    seen_products: set[str] = set()
+    for row in rows:
+        sku = str(row["sku"])
+        product = await db.scalar(select(Product).where(Product.sku == sku))
+        if product is None:
+            product = Product(
+                sku=sku,
+                name=str(row["name"]),
+                type=ProductType.component,
+                unit="pcs",
+                is_active=True,
+                is_catalog_item=True,
+                alloy="6063",
+                color=str(row["color"]),
+            )
+            db.add(product)
+            await db.flush()
+            stats["products"] += 1
+        else:
+            product.is_active = True
+            product.is_catalog_item = True
+
+        lengths = (
+            await db.scalars(select(ProductLength).where(ProductLength.product_id == product.id))
+        ).all()
+        existing = {round(float(length.length_mm)) for length in lengths}
+        for value in (row["input_length_m"], row["output_length_m"]):
+            length_mm = round(float(value) * 1000)
+            if length_mm in existing:
+                continue
+            db.add(
+                ProductLength(
+                    product_id=product.id,
+                    length_mm=length_mm,
+                    raw_length_mm=None,
+                    is_primary=False,
+                )
+            )
+            await db.flush()
+            existing.add(length_mm)
+            stats["lengths"] += 1
+
+        primary = await db.scalar(
+            select(ProductLength).where(
+                ProductLength.product_id == product.id,
+                ProductLength.is_primary.is_(True),
+            )
+        )
+        if primary is None:
+            target = await db.scalar(
+                select(ProductLength).where(
+                    ProductLength.product_id == product.id,
+                    ProductLength.length_mm == 2700,
+                )
+            )
+            if target is None:
+                target = await db.scalar(
+                    select(ProductLength)
+                    .where(ProductLength.product_id == product.id)
+                    .order_by(ProductLength.length_mm.desc())
+                    .limit(1)
+                )
+            if target is not None:
+                target.is_primary = True
+                if round(float(target.length_mm)) == 2700:
+                    target.raw_length_mm = 2750
+                await db.flush()
+
+        if sku in seen_products:
+            continue
+        seen_products.add(sku)
+        linked = await db.scalar(
+            select(ProductProcessingFlag).where(
+                ProductProcessingFlag.product_id == product.id,
+                ProductProcessingFlag.flag_id == flag.id,
+            )
+        )
+        if linked is None:
+            db.add(ProductProcessingFlag(product_id=product.id, flag_id=flag.id))
+            await db.flush()
+            stats["flags"] += 1
+    return stats
+
+
+def _lamination_stock_totals(rows: Iterable[Mapping[str, object]]) -> dict[tuple[str, int], Decimal]:
+    """Сырьё под план ламинации: сумма входов по ``SKU + длина`` + 20 %.
+
+    Баланс ключуется парой «артикул + габарит», поэтому две строки одного
+    артикула на одной длине тянут из одной партии. Запас в 20 % оставляет на
+    складе видимый остаток после прогона маршрута, а не обнуляет его.
+    """
+    totals: dict[tuple[str, int], Decimal] = {}
+    for row in rows:
+        key = (str(row["sku"]), round(float(row["input_length_m"]) * 1000))
+        totals[key] = totals.get(key, Decimal(0)) + Decimal(str(row["input_quantity"]))
+    return {
+        key: (quantity * Decimal("1.2")).to_integral_value(rounding=ROUND_CEILING)
+        for key, quantity in totals.items()
+    }
+
+
+async def _preseed_lamination_stock(
+    db: AsyncSession,
+    *,
+    rows: Iterable[Mapping[str, object]],
+    section: Section,
+    actor: User,
+) -> dict[str, object]:
+    """Положить сырьё под план ламинации ДО построения маршрута.
+
+    Идёт тем же путём импорта остатков, что и живая форма: остаток попадает в
+    проводки, баланс и историю импорта. ``completed_operations=""`` — явное
+    «операций ещё нет», ровно та группа, которую ищет выдача первого этапа
+    (``_ensure_source_stock``); поэтому маршрут расходует именно эту партию,
+    а не добирает её через ``MANUAL_IN`` сверху.
+    """
+    totals = _lamination_stock_totals(rows)
+    by_sku = {str(row["sku"]): str(row["name"]) for row in rows}
+    items: list[RemainderItem] = []
+    for index, ((sku, length_mm), quantity) in enumerate(totals.items(), start=1):
+        dimensions = {"length_mm": length_mm}
+        items.append(
+            RemainderItem(
+                source_row_number=index,
+                sku=sku,
+                quantity=float(quantity),
+                comment=f"{DEMO_PLAN_MARKER}: сырьё под план ламинации",
+                product_id=None,
+                product_name=by_sku.get(sku),
+                status="valid",
+                errors=[],
+                raw_values=[],
+                completed_operations_raw="",
+                dimensions=dimensions,
+                dimensions_label=format_dimensions(dimensions),
+            )
+        )
+    result = await apply_remainders_import(
+        db,
+        location_id=section.id,
+        items=items,
+        user=actor,
+        skip_invalid=False,
+        sheet_name=f"{DEMO_PLAN_MARKER}: сырьё под план ламинации",
+    )
+    if not result.success:
+        raise RuntimeError(f"Импорт сырья под ламинацию не прошёл: {result.errors[:5]}")
+    return {
+        "items": len(items),
+        "imported": result.imported_count,
+        "quantities": {f"{sku}/{length}": int(quantity) for (sku, length), quantity in totals.items()},
+    }
+
+
+async def _import_lamination_finished_stock(
+    db: AsyncSession,
+    *,
+    rows: Iterable[Mapping[str, object]],
+    section: Section,
+    actor: User,
+) -> dict[str, int]:
+    """Витрина готовой продукции: 12 карточек × 0,9/2,7 м, по 120 шт.
+
+    Партии не участвуют в заданиях и остаются на ``FINISHED_STOCK``. Признак
+    пройденных операций — полный маршрут выбранного декора, чтобы складской
+    экран показывал готовую продукцию, а не «не зафиксировано».
+    """
+    decoration = {str(row["sku"]): str(row["lam_operation"]) for row in rows}
+    items: list[RemainderItem] = []
+    for index, (sku, lam_operation) in enumerate(sorted(decoration.items()), start=1):
+        for length_mm, saw_operation in ((900, "SAW_0900"), (2700, "SAW")):
+            stages = [
+                {"operation_code": lam_operation, "operation_name": lam_operation},
+                {"operation_code": "DRILL", "operation_name": "Сверловка"},
+                {"operation_code": saw_operation, "operation_name": saw_operation},
+                {"operation_code": "PACK", "operation_name": "Упаковка"},
+            ]
+            dimensions = {"length_mm": length_mm}
+            items.append(
+                RemainderItem(
+                    source_row_number=index,
+                    sku=sku,
+                    quantity=120.0,
+                    comment=f"{DEMO_PLAN_MARKER}: готовая продукция ламинации",
+                    product_id=None,
+                    product_name=None,
+                    status="valid",
+                    errors=[],
+                    raw_values=[],
+                    completed_stages=stages,
+                    dimensions=dimensions,
+                    dimensions_label=format_dimensions(dimensions),
+                )
+            )
+    result = await apply_remainders_import(
+        db,
+        location_id=section.id,
+        items=items,
+        user=actor,
+        skip_invalid=False,
+        sheet_name=f"{DEMO_PLAN_MARKER}: готовая продукция ламинации",
+    )
+    if not result.success:
+        raise RuntimeError(f"Импорт готовой продукции ламинации не прошёл: {result.errors[:5]}")
+    return {"items": len(items), "imported": result.imported_count}
 
 
 async def _ensure_product_pairs(db: AsyncSession) -> tuple[int, int]:
@@ -2251,7 +2762,7 @@ async def _ensure_source_stock(
             to_location_id=stock_section.id,
             quality_state=QualityState.GOOD,
             created_by=actor_id,
-            comment="Демо-сырьё упаковочного плана",
+            comment="Демо-сырьё под план",
             dimensions=dimensions,
             # Вне плана ``record()`` признак не выводит — задаём явно, иначе
             # демо-сырьё легло бы в NULL-группу и выдача его не нашла бы.
@@ -2484,6 +2995,7 @@ async def _import_plan_demo(
     column_mapping: Mapping[str, object] | None,
     profile_id: int,
     actor: User,
+    normalize_hanger_quantity: bool = True,
 ) -> int:
     """Импортировать лист в НОВЫЙ план и применить change set.
 
@@ -2501,6 +3013,7 @@ async def _import_plan_demo(
         production_plan_id=None,
         column_mapping=dict(column_mapping) if column_mapping else None,
         rule_profile_id=profile_id,
+        normalize_hanger_quantity=normalize_hanger_quantity,
         user=actor,
     )
     await apply_change_set(db, int(result["change_set_id"]))
@@ -2542,6 +3055,7 @@ async def _build_plan_demo(
     run_route: bool,
     start: datetime,
     scrap_policy,
+    normalize_hanger_quantity: bool = True,
 ) -> _PlanDemo:
     """Собрать один план демо целиком: импорт → состояния → релиз → маршрут.
 
@@ -2561,6 +3075,7 @@ async def _build_plan_demo(
         column_mapping=column_mapping,
         profile_id=profile_id,
         actor=actor,
+        normalize_hanger_quantity=normalize_hanger_quantity,
     )
     positions = list(
         (
@@ -2687,25 +3202,31 @@ async def seed_packing_plan_demo(
     run_route: bool = True,
     rows: Iterable[Mapping[str, object]] | None = None,
     prep_stage_rows: Iterable[Mapping[str, object]] | None = None,
+    lamination_rows: Iterable[Mapping[str, object]] | None = None,
 ) -> dict:
-    """Наполнить «Участки» двумя планами: упаковочным и подготовительным.
+    """Наполнить «Участки» тремя планами: упаковочным, подготовительным и ламинации.
 
     ``reset=True`` сносит всю оперативку (как ``db:seed --force``) и собирает
     демо-набор заново, поэтому результат детерминирован и повторяем.
 
-    Плана два, и у каждого свой шаблон импорта:
+    Плана три, и у каждого свой шаблон импорта:
 
     * упаковочный — «Упаковочная карта РП» (``DEMO_PLAN_ROWS``), маршрут до
       отгрузки, все шесть участков демо;
     * подготовительный — «План подготовительного участка» (#313,
       ``PREP_STAGE_PLAN_ROWS``), маршрут ``RAW_STOCK`` → участки подготовки →
-      ``PREP_STOCK``.
+      ``PREP_STOCK``;
+    * ламинации — «План ламинации» (#491, ``LAMINATION_PLAN_ROWS``), маршрут
+      ``RAW_STOCK`` → ``LAMINATION`` → ``DRILLING`` → ``SAWING`` → ``PACKING``
+      → склады. Для него сид сначала кладёт сырьё на ``RAW_STOCK`` (импорт
+      остатков), и уже из этого остатка маршрут забирает материал.
 
-    ``rows`` и ``prep_stage_rows`` — строки листов соответствующих планов; по
-    умолчанию вся фикстура. Тесты передают срезы, чтобы прогнать доменный путь
-    целиком (импорт → approve → release → маршрут → задания → дневные планы)
-    на десятке строк вместо всего датасета. Строка вне блоков фикстуры —
-    ошибка: её позиция не попадёт ни в одну группу (``_row_group``).
+    ``rows``, ``prep_stage_rows`` и ``lamination_rows`` — строки листов
+    соответствующих планов; по умолчанию вся фикстура. Тесты передают срезы,
+    чтобы прогнать доменный путь целиком (импорт → approve → release →
+    маршрут → задания → дневные планы) на десятке строк вместо всего датасета.
+    Строка вне блоков фикстуры — ошибка: её позиция не попадёт ни в одну
+    группу (``_row_group``).
 
     Состояние позиции задаёт сама строка (ключ ``lifecycle``): ``draft`` — не
     утверждена, ``approved`` — утверждена без релиза, ``released`` — ушла в
@@ -2726,7 +3247,10 @@ async def seed_packing_plan_demo(
     stage_rows: tuple[Mapping[str, object], ...] = (
         PREP_STAGE_PLAN_ROWS if prep_stage_rows is None else tuple(prep_stage_rows)
     )
-    if not plan_rows and not stage_rows:
+    lam_rows: tuple[Mapping[str, object], ...] = (
+        LAMINATION_PLAN_ROWS if lamination_rows is None else tuple(lamination_rows)
+    )
+    if not plan_rows and not stage_rows and not lam_rows:
         raise RuntimeError("Список строк демо-плана пуст")
     _ROUTE_PROGRESS_PARTS.clear()
     stats: dict[str, object] = {}
@@ -2742,7 +3266,7 @@ async def seed_packing_plan_demo(
         raise RuntimeError("Нет пользователей — выполните `npm run db:seed`")
     sections = {
         code: await db.scalar(select(Section).where(Section.code == code))
-        for code in DEMO_SECTION_CODES
+        for code in (*DEMO_SECTION_CODES, DEMO_LAMINATION_SECTION_CODE, RAW_STOCK_SECTION_CODE)
     }
     missing = [code for code, section in sections.items() if section is None]
     if missing:
@@ -2750,6 +3274,7 @@ async def seed_packing_plan_demo(
 
     stats["products"] = 0
     stats["lengths"] = 0
+    stats["processed_flags"] = 0
     if plan_rows:
         plan_stats = await _ensure_products(db, plan_rows)
         stats["products"] += plan_stats["products"]
@@ -2763,13 +3288,22 @@ async def seed_packing_plan_demo(
         stage_stats = await _ensure_prep_stage_products(db, stage_rows)
         stats["products"] += stage_stats["products"]
         stats["lengths"] += stage_stats["lengths"]
+    if lam_rows:
+        lam_stats = await _ensure_lamination_products(db, lam_rows)
+        stats["products"] += lam_stats["products"]
+        stats["lengths"] += lam_stats["lengths"]
+        stats["processed_flags"] += lam_stats["flags"]
 
     # Профили правил обязательны: без них импорт раскладывает все позиции на
     # шаблонный маршрут, где операции — заглушки без кодов, и доска участка
     # показывает вместо цвета и упаковки позиции пустую операцию.
     profiles = {
         code: await db.scalar(select(RouteRuleProfile).where(RouteRuleProfile.code == code))
-        for code in (DEMO_ROUTE_PROFILE_CODE, DEMO_PREP_STAGE_PROFILE_CODE)
+        for code in (
+            DEMO_ROUTE_PROFILE_CODE,
+            DEMO_PREP_STAGE_PROFILE_CODE,
+            DEMO_LAMINATION_PROFILE_CODE,
+        )
     }
     missing_profiles = [code for code, profile in profiles.items() if profile is None]
     if missing_profiles:
@@ -2786,6 +3320,17 @@ async def seed_packing_plan_demo(
     # «вчерашней» даты на хостах восточнее UTC.
     progress_start = datetime.now(UTC).replace(hour=8, minute=0, second=0, microsecond=0)
     scrap_policy = build_plant_config().production.scrap_policy
+
+    # Пред-сид сырья идёт ДО сборки плана ламинации: маршрут должен забирать
+    # материал из уже лежащего остатка, а не из воздуха. Импорт остатков
+    # коммитит сессию сам — это осознанно неатомарный демо-файл остатков.
+    if lam_rows:
+        stats["lamination_raw_stock"] = await _preseed_lamination_stock(
+            db,
+            rows=lam_rows,
+            section=sections[RAW_STOCK_SECTION_CODE],
+            actor=actor,
+        )
 
     plans: list[_PlanDemo] = []
     if plan_rows:
@@ -2835,6 +3380,34 @@ async def seed_packing_plan_demo(
                 scrap_policy=scrap_policy,
             )
         )
+    if lam_rows:
+        lamination_template = await db.scalar(
+            select(ImportTemplate).where(ImportTemplate.code == DEMO_LAMINATION_TEMPLATE_CODE)
+        )
+        if lamination_template is None or not lamination_template.column_mapping:
+            raise RuntimeError(
+                f"Шаблон импорта «{DEMO_LAMINATION_TEMPLATE_CODE}» не засеян или пуст — "
+                "выполните `npm run db:seed`"
+            )
+        plans.append(
+            await _build_plan_demo(
+                db,
+                plan_rows=lam_rows,
+                group_of_row=_row_group,
+                filename=f"demo-{DEMO_PLAN_MARKER.lower()}-lamination-plan-{day}.xlsx",
+                content=_plan_workbook(lam_rows),
+                column_mapping=lamination_template.column_mapping,
+                profile_id=profiles[DEMO_LAMINATION_PROFILE_CODE].id,
+                actor=actor,
+                sections=sections,
+                run_route=run_route,
+                start=progress_start,
+                scrap_policy=scrap_policy,
+                # Шаблон ламинации прячет тумблер подвесов (#502): количество
+                # из файла не округляется до нормы подвеса.
+                normalize_hanger_quantity=False,
+            )
+        )
 
     stats["route_progress"] = _merge_route_progress(*_ROUTE_PROGRESS_PARTS)
 
@@ -2861,6 +3434,13 @@ async def seed_packing_plan_demo(
         section=finished_stock,
         actor=actor,
     )
+    if lam_rows:
+        stats["lamination_finished_stock"] = await _import_lamination_finished_stock(
+            db,
+            rows=lam_rows,
+            section=finished_stock,
+            actor=actor,
+        )
     await db.flush()
 
     position_ids = [position.id for plan in plans for position in plan.positions]
@@ -2869,7 +3449,9 @@ async def seed_packing_plan_demo(
         for name, group_positions in plan.groups.items():
             groups_by_name.setdefault(name, []).extend(group_positions)
 
-    all_section_ids = [sections[code].id for code in DEMO_SECTION_CODES]
+    all_section_ids = [
+        sections[code].id for code in (*DEMO_SECTION_CODES, DEMO_LAMINATION_SECTION_CODE)
+    ]
     tasks_by_section: dict[int, list[WorkTask]] = {
         section_id: list(
             (
@@ -2941,7 +3523,7 @@ async def seed_packing_plan_demo(
                     "total": len(tasks_by_section[sections[code].id]),
                     "planned": planned_tasks_count[sections[code].id],
                 }
-                for code in DEMO_SECTION_CODES
+                for code in (*DEMO_SECTION_CODES, DEMO_LAMINATION_SECTION_CODE)
             },
             "daily_plans": len(plan_ids),
             "daily_plan_ids": plan_ids,

@@ -87,6 +87,9 @@ SECTION_OPS: dict[str, list[tuple[str | None, str | None, int, str | None, str, 
         # файлами, поэтому здесь `icon=None`/`icon_color=None`. `LAM_TRIM`
         # (торцовка) не заводим: порядок операций и место резки ещё открыты.
         # Маршрутов и правил выбора нет — секции в `route_sections` не место.
+        # #505: декоры `012` (дуб вайт), `314` (графит) и `621` (вяз каньон)
+        # пришли из полного скана ОСВ по всем сериям «Порог алюм.».
+        ("LAMINATION", "Ламинация", 10, "LAM_012", "Ламинация: Дуб вайт", True, None, None, None, {}, "production"),
         ("LAMINATION", "Ламинация", 10, "LAM_013", "Ламинация: Белый", True, None, None, None, {}, "production"),
         ("LAMINATION", "Ламинация", 10, "LAM_017", "Ламинация: Дуб", True, None, None, None, {}, "production"),
         ("LAMINATION", "Ламинация", 10, "LAM_018", "Ламинация: Дуб натуральный", True, None, None, None, {}, "production"),
@@ -98,6 +101,7 @@ SECTION_OPS: dict[str, list[tuple[str | None, str | None, int, str | None, str, 
         ("LAMINATION", "Ламинация", 10, "LAM_308", "Ламинация: Орех золотой", True, None, None, None, {}, "production"),
         ("LAMINATION", "Ламинация", 10, "LAM_310", "Ламинация: Орех темный", True, None, None, None, {}, "production"),
         ("LAMINATION", "Ламинация", 10, "LAM_313", "Ламинация: Черное дерево", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_314", "Ламинация: Графит", True, None, None, None, {}, "production"),
         ("LAMINATION", "Ламинация", 10, "LAM_408", "Ламинация: Ясень темный", True, None, None, None, {}, "production"),
         ("LAMINATION", "Ламинация", 10, "LAM_409", "Ламинация: Ясень белый", True, None, None, None, {}, "production"),
         ("LAMINATION", "Ламинация", 10, "LAM_410", "Ламинация: Дуб кантри", True, None, None, None, {}, "production"),
@@ -111,6 +115,7 @@ SECTION_OPS: dict[str, list[tuple[str | None, str | None, int, str | None, str, 
         ("LAMINATION", "Ламинация", 10, "LAM_618", "Ламинация: Дуб снежный", True, None, None, None, {}, "production"),
         ("LAMINATION", "Ламинация", 10, "LAM_619", "Ламинация: Дуб каньон", True, None, None, None, {}, "production"),
         ("LAMINATION", "Ламинация", 10, "LAM_620", "Ламинация: Дуб тобакко", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_621", "Ламинация: Вяз каньон", True, None, None, None, {}, "production"),
         ("LAMINATION", "Ламинация", 10, "LAM_717", "Ламинация: Дуб глина", True, None, None, None, {}, "production"),
     ],
     "WIP_STOCK": [

@@ -13,6 +13,7 @@ from app.seeds.canon.models import OperationDef, SectionDef
 
 #: Декоры ламинированных порогов: код операции, имя (ОСВ 27.11.2026).
 LAMINATION_OPS: list[tuple[str, str]] = [
+    ("LAM_012", "Ламинация: Дуб вайт"),
     ("LAM_013", "Ламинация: Белый"),
     ("LAM_017", "Ламинация: Дуб"),
     ("LAM_018", "Ламинация: Дуб натуральный"),
@@ -24,6 +25,7 @@ LAMINATION_OPS: list[tuple[str, str]] = [
     ("LAM_308", "Ламинация: Орех золотой"),
     ("LAM_310", "Ламинация: Орех темный"),
     ("LAM_313", "Ламинация: Черное дерево"),
+    ("LAM_314", "Ламинация: Графит"),
     ("LAM_408", "Ламинация: Ясень темный"),
     ("LAM_409", "Ламинация: Ясень белый"),
     ("LAM_410", "Ламинация: Дуб кантри"),
@@ -37,6 +39,7 @@ LAMINATION_OPS: list[tuple[str, str]] = [
     ("LAM_618", "Ламинация: Дуб снежный"),
     ("LAM_619", "Ламинация: Дуб каньон"),
     ("LAM_620", "Ламинация: Дуб тобакко"),
+    ("LAM_621", "Ламинация: Вяз каньон"),
     ("LAM_717", "Ламинация: Дуб глина"),
 ]
 
@@ -67,12 +70,12 @@ def test_section_is_declared_in_canon() -> None:
     assert sort_orders["ANODIZING"] < section.sort_order < sort_orders["WIP_STOCK"]
 
 
-def test_twenty_five_color_operations_in_decor_order() -> None:
-    """Одна группа, 25 операций-декоров в порядке возрастания декора."""
+def test_twenty_eight_color_operations_in_decor_order() -> None:
+    """Одна группа, 28 операций-декоров в порядке возрастания декора."""
     config = build_plant_config()
     ops = _lamination_ops(config.production.ops)
 
-    assert len(ops) == 25
+    assert len(ops) == 28
     assert [(op.operation_code, op.operation_name) for op in ops] == LAMINATION_OPS
 
     for op in ops:

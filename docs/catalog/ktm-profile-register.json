@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-11-29T19:44:58+00:00",
-  "db_fingerprint": "eb62fd0b4f9f548f",
+  "generated_at": "2026-11-30T05:59:48+00:00",
+  "db_fingerprint": "2b90d175004039b0",
   "review_fingerprint": "309fa2e391ef09aa",
   "db": {
     "container": "ktm2000-postgres-prod",
@@ -36179,7 +36179,13 @@
       "photo_full_sha12": "",
       "photo_thumb_sha12": "",
       "attributes_json": {},
-      "dimensions": [],
+      "dimensions": [
+        {
+          "dimension_type_id": 1,
+          "is_required": true,
+          "default_value": 2700
+        }
+      ],
       "notes": "Создан из ОСВ 1С: длина не задана",
       "source": "1c_osv",
       "processing_flags": [],
@@ -36330,7 +36336,13 @@
           }
         }
       },
-      "dimensions": [],
+      "dimensions": [
+        {
+          "dimension_type_id": 1,
+          "is_required": true,
+          "default_value": 2700
+        }
+      ],
       "notes": "Эквивалент 035 / АТ-7121 (КТМ-нумерация; каталог 2025: 70/035)",
       "source": "changeset",
       "processing_flags": [
@@ -36516,7 +36528,13 @@
           }
         }
       },
-      "dimensions": [],
+      "dimensions": [
+        {
+          "dimension_type_id": 1,
+          "is_required": true,
+          "default_value": 2700
+        }
+      ],
       "notes": "Эквивалент 033 / ЮП-2630 (КТМ-нумерация; каталог 2025: 033/72)",
       "source": "changeset",
       "processing_flags": [
