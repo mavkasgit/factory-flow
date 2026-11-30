@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react"
 import { NavLink, Outlet, useLocation } from "react-router-dom"
-import { Boxes, ClipboardList, Gauge, ListTodo, Cog, Wrench, Layers, Menu, X, ArrowRightLeft, History, LogOut, Terminal } from "lucide-react"
+import { Boxes, ChartNoAxesCombined, ClipboardList, ListTodo, Cog, Wrench, Layers, Menu, X, ArrowRightLeft, History, LogOut, Terminal } from "lucide-react"
 import { useAuth } from "@/entities/auth"
 import { toast } from "@/shared/ui"
 import { UserAvatar, getUserSeed } from "@user/ui"
@@ -10,7 +10,7 @@ import { KtmNotificationBell } from "@/features/notifications"
 import { installDialogFocusTracker } from "@/shared/lib/dialogFocus"
 
 const navItems = [
-  { to: "/", label: "Обзор", icon: Gauge },
+  { to: "/", label: "Обзор", icon: ChartNoAxesCombined },
   { to: "/references", label: "Справочники", icon: Boxes },
   { to: "/planning", label: "План", icon: ClipboardList },
   { to: "/execution", label: "Контроль выполнения", icon: ListTodo },

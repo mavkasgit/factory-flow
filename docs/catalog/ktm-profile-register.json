@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-11-30T12:05:12+00:00",
-  "db_fingerprint": "d91d2e15a57ccdce",
+  "generated_at": "2026-11-30T12:13:22+00:00",
+  "db_fingerprint": "8435bfb8d0c4694b",
   "review_fingerprint": "eadd2afb3886af83",
   "db": {
     "container": "ktm2000-postgres-prod",
@@ -3237,7 +3237,7 @@
       "lengths": [
         {
           "length_mm": 1800,
-          "raw_length_mm": null,
+          "raw_length_mm": 1830,
           "is_primary": false
         }
       ],
@@ -3255,7 +3255,7 @@
       "n_per_hanger_manual": 86,
       "n_per_hanger_auto": 86,
       "n_mismatch": false,
-      "n_auto_by_raw": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/АТ-6323_full.jpg",
       "photo_thumb": "products/АТ-6323_thumb.jpg",
       "photo_full_exists": true,
@@ -3382,7 +3382,7 @@
       "lengths": [
         {
           "length_mm": 2700,
-          "raw_length_mm": null,
+          "raw_length_mm": 2760,
           "is_primary": false
         }
       ],
@@ -3400,7 +3400,7 @@
       "n_per_hanger_manual": 75,
       "n_per_hanger_auto": null,
       "n_mismatch": false,
-      "n_auto_by_raw": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/АТ-6324_full.jpg",
       "photo_thumb": "products/АТ-6324_thumb.jpg",
       "photo_full_exists": true,
@@ -3640,7 +3640,7 @@
       "lengths": [
         {
           "length_mm": 2000,
-          "raw_length_mm": null,
+          "raw_length_mm": 2080,
           "is_primary": false
         }
       ],
@@ -3658,7 +3658,7 @@
       "n_per_hanger_manual": 68,
       "n_per_hanger_auto": 68,
       "n_mismatch": false,
-      "n_auto_by_raw": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/АТ-6467_full.jpg",
       "photo_thumb": "products/АТ-6467_thumb.jpg",
       "photo_full_exists": true,
@@ -6854,7 +6854,7 @@
       "lengths": [
         {
           "length_mm": 2500,
-          "raw_length_mm": null,
+          "raw_length_mm": 2550,
           "is_primary": true
         }
       ],
@@ -6864,15 +6864,15 @@
       "hanger_mode": "auto",
       "quantity_per_hanger": {
         "2500": {
-          "auto": 23,
+          "auto": 22,
           "manual": 22
         }
       },
-      "n_per_hanger": 23,
+      "n_per_hanger": 22,
       "n_per_hanger_manual": 22,
-      "n_per_hanger_auto": 23,
+      "n_per_hanger_auto": 22,
       "n_mismatch": false,
-      "n_auto_by_raw": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/ЮП-2076_full.jpg",
       "photo_thumb": "products/ЮП-2076_thumb.jpg",
       "photo_full_exists": true,
@@ -6889,7 +6889,7 @@
         "mount_width_mm": 95.0,
         "quantity_per_hanger": {
           "2500": {
-            "auto": 23,
+            "auto": 22,
             "manual": 22
           }
         }
@@ -7835,7 +7835,7 @@
         },
         {
           "length_mm": 2500,
-          "raw_length_mm": null,
+          "raw_length_mm": 2510,
           "is_primary": true
         },
         {
@@ -7862,7 +7862,7 @@
       "n_per_hanger_manual": 58,
       "n_per_hanger_auto": 53,
       "n_mismatch": true,
-      "n_auto_by_raw": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/ЮП-2256_full.jpg",
       "photo_thumb": "products/ЮП-2256_thumb.jpg",
       "photo_full_exists": true,
@@ -12653,7 +12653,7 @@
         },
         {
           "length_mm": 2700,
-          "raw_length_mm": null,
+          "raw_length_mm": 2750,
           "is_primary": false
         }
       ],
@@ -12667,7 +12667,7 @@
           "manual": 51
         },
         "2700": {
-          "auto": 49,
+          "auto": 48,
           "manual": 49
         }
       },
@@ -12696,7 +12696,7 @@
             "manual": 51
           },
           "2700": {
-            "auto": 49,
+            "auto": 48,
             "manual": 49
           }
         }
@@ -14717,7 +14717,7 @@
       "lengths": [
         {
           "length_mm": 2400,
-          "raw_length_mm": null,
+          "raw_length_mm": 2450,
           "is_primary": false
         }
       ],
@@ -14733,9 +14733,9 @@
       },
       "n_per_hanger": 46,
       "n_per_hanger_manual": 46,
-      "n_per_hanger_auto": 47,
-      "n_mismatch": true,
-      "n_auto_by_raw": false,
+      "n_per_hanger_auto": 46,
+      "n_mismatch": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/ЮП-3271_full.jpg",
       "photo_thumb": "products/ЮП-3271_thumb.jpg",
       "photo_full_exists": true,
@@ -14823,7 +14823,6 @@
         "photo-origin:own",
         "photo-verdict:upgrade_available",
         "perimeter:чертёж",
-        "n-mismatch",
         "confidence:96",
         "status:confirmed",
         "alias:МС16-25"
@@ -26895,7 +26894,7 @@
       "lengths": [
         {
           "length_mm": 2500,
-          "raw_length_mm": null,
+          "raw_length_mm": 2550,
           "is_primary": false
         }
       ],
@@ -26911,9 +26910,9 @@
       },
       "n_per_hanger": 51,
       "n_per_hanger_manual": 51,
-      "n_per_hanger_auto": 52,
-      "n_mismatch": true,
-      "n_auto_by_raw": false,
+      "n_per_hanger_auto": 51,
+      "n_mismatch": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/382_165_full.png",
       "photo_thumb": "products/382_165_thumb.png",
       "photo_full_exists": true,
@@ -27002,7 +27001,6 @@
         "photo-origin:own",
         "photo-verdict:upgrade_available",
         "perimeter:чертёж",
-        "n-mismatch",
         "confidence:96",
         "status:confirmed",
         "alias:ЮП-2976"
@@ -27610,7 +27608,7 @@
       "lengths": [
         {
           "length_mm": 2400,
-          "raw_length_mm": null,
+          "raw_length_mm": 2450,
           "is_primary": false
         }
       ],
@@ -27626,9 +27624,9 @@
       },
       "n_per_hanger": 60,
       "n_per_hanger_manual": 60,
-      "n_per_hanger_auto": 61,
-      "n_mismatch": true,
-      "n_auto_by_raw": false,
+      "n_per_hanger_auto": 60,
+      "n_mismatch": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/МС16-20_169_full.png",
       "photo_thumb": "products/МС16-20_169_thumb.png",
       "photo_full_exists": true,
@@ -27717,7 +27715,6 @@
         "photo-origin:own",
         "photo-verdict:upgrade_available",
         "perimeter:чертёж",
-        "n-mismatch",
         "confidence:96",
         "status:confirmed",
         "alias:ЮП-3270"
@@ -27768,7 +27765,7 @@
       "lengths": [
         {
           "length_mm": 2400,
-          "raw_length_mm": null,
+          "raw_length_mm": 2450,
           "is_primary": false
         }
       ],
@@ -27784,9 +27781,9 @@
       },
       "n_per_hanger": 46,
       "n_per_hanger_manual": 46,
-      "n_per_hanger_auto": 47,
-      "n_mismatch": true,
-      "n_auto_by_raw": false,
+      "n_per_hanger_auto": 46,
+      "n_mismatch": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/МС16-25_170_full.png",
       "photo_thumb": "products/МС16-25_170_thumb.png",
       "photo_full_exists": true,
@@ -27875,7 +27872,6 @@
         "photo-origin:own",
         "photo-verdict:upgrade_available",
         "perimeter:чертёж",
-        "n-mismatch",
         "confidence:96",
         "status:confirmed",
         "alias:ЮП-3271"
@@ -27926,7 +27922,7 @@
       "lengths": [
         {
           "length_mm": 2400,
-          "raw_length_mm": null,
+          "raw_length_mm": 2450,
           "is_primary": false
         }
       ],
@@ -27944,7 +27940,7 @@
       "n_per_hanger_manual": 76,
       "n_per_hanger_auto": 76,
       "n_mismatch": false,
-      "n_auto_by_raw": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/МС18_171_full.png",
       "photo_thumb": "products/МС18_171_thumb.png",
       "photo_full_exists": true,
@@ -28274,7 +28270,7 @@
       "lengths": [
         {
           "length_mm": 2500,
-          "raw_length_mm": null,
+          "raw_length_mm": 2550,
           "is_primary": false
         }
       ],
@@ -28292,7 +28288,7 @@
       "n_per_hanger_manual": 40,
       "n_per_hanger_auto": 40,
       "n_mismatch": false,
-      "n_auto_by_raw": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/ПП47_full.jpg",
       "photo_thumb": "products/ПП47_thumb.jpg",
       "photo_full_exists": true,
@@ -28421,7 +28417,7 @@
       "lengths": [
         {
           "length_mm": 2500,
-          "raw_length_mm": null,
+          "raw_length_mm": 2550,
           "is_primary": false
         }
       ],
@@ -28439,7 +28435,7 @@
       "n_per_hanger_manual": 30,
       "n_per_hanger_auto": 30,
       "n_mismatch": false,
-      "n_auto_by_raw": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/ПП50_full.jpg",
       "photo_thumb": "products/ПП50_thumb.jpg",
       "photo_full_exists": true,
@@ -28567,7 +28563,7 @@
       "lengths": [
         {
           "length_mm": 2500,
-          "raw_length_mm": null,
+          "raw_length_mm": 2550,
           "is_primary": false
         }
       ],
@@ -28585,7 +28581,7 @@
       "n_per_hanger_manual": 22,
       "n_per_hanger_auto": 22,
       "n_mismatch": false,
-      "n_auto_by_raw": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/ПП79_full.jpg",
       "photo_thumb": "products/ПП79_thumb.jpg",
       "photo_full_exists": true,
@@ -28724,7 +28720,7 @@
       "lengths": [
         {
           "length_mm": 2500,
-          "raw_length_mm": null,
+          "raw_length_mm": 2550,
           "is_primary": false
         }
       ],
@@ -28740,9 +28736,9 @@
       },
       "n_per_hanger": 22,
       "n_per_hanger_manual": 22,
-      "n_per_hanger_auto": 23,
-      "n_mismatch": true,
-      "n_auto_by_raw": false,
+      "n_per_hanger_auto": 22,
+      "n_mismatch": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/ПП95_full.jpg",
       "photo_thumb": "products/ПП95_thumb.jpg",
       "photo_full_exists": true,
@@ -28831,7 +28827,6 @@
         "photo-origin:own",
         "photo-verdict:upgrade_available",
         "perimeter:чертёж",
-        "n-mismatch",
         "confidence:96",
         "status:confirmed",
         "review:resolved",
@@ -33305,7 +33300,7 @@
       "lengths": [
         {
           "length_mm": 2500,
-          "raw_length_mm": null,
+          "raw_length_mm": 2550,
           "is_primary": false
         }
       ],
@@ -33323,7 +33318,7 @@
       "n_per_hanger_manual": 40,
       "n_per_hanger_auto": 40,
       "n_mismatch": false,
-      "n_auto_by_raw": false,
+      "n_auto_by_raw": true,
       "photo_full": "products/ПП37_201_full.jpg",
       "photo_thumb": "products/ПП37_201_thumb.jpg",
       "photo_full_exists": true,
