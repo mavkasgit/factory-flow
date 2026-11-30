@@ -1,5 +1,5 @@
 import type { PlantOverviewTotals } from "@/shared/api/shopfloor";
-import { fmtQty } from "@/shared/lib/quantityFormat";
+import { fmtQtyPrecise } from "@/shared/lib/quantityFormat";
 
 type PlantTotalsProps = {
   plant: PlantOverviewTotals;
@@ -11,7 +11,7 @@ export function PlantTotals({ plant }: PlantTotalsProps) {
     {
       label: "Выполнено",
       value: `${plant.items_done} из ${plant.items_total} · ${plant.done_percent}% заданий`,
-      sub: `${fmtQty(plant.quantity_done)} из ${fmtQty(plant.quantity_total)} шт. · ${plant.quantity_done_percent}% в штуках`,
+      sub: `${fmtQtyPrecise(plant.quantity_done)} из ${fmtQtyPrecise(plant.quantity_total)} шт. · ${plant.quantity_done_percent}% в штуках`,
     },
     { label: "В работе", value: String(plant.in_progress_tasks) },
     { label: "Ждут", value: String(plant.waiting_tasks) },

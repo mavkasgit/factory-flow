@@ -12,7 +12,7 @@
   количества по тем же позициям.
 
 Правило количества (продублировано в
-`docs/specs/plant-overview-dashboard.md` и `GLOSSARY.md`):
+`docs/specs/plant-overview-dashboard.md`, `GLOSSARY.md` и ADR-0081):
 
 * знаменатель — `WorkTask.planned_quantity` каждой позиции открытого плана,
   включая `cancelled` и ещё не закрытые задания;
@@ -25,11 +25,17 @@
 
 Факт берётся bulk-проекцией (`StockProjectionManager.get_tasks_cache_bulk`):
 один GROUP BY по ledger на все задания, без N+1.
+
+Агрегат отдаётся внутренним dataclass'ом с `Decimal`: вызывающий (итог
+завода) складывает числа, а не разбирает уже отформатированные строки.
+JSON-форма — только в :meth:`PlanProgress.as_api`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -44,6 +50,8 @@ from app.models.work_task import (
 )
 from app.stock.services import StockProjectionManager
 
+from .common import format_quantity_json
+
 
 def floor_percent(done: int | Decimal, total: int | Decimal) -> int:
     """Целый процент вниз; пустой объём — 0, а не деление на ноль."""
@@ -52,31 +60,64 @@ def floor_percent(done: int | Decimal, total: int | Decimal) -> int:
     return int((Decimal(done) * 100) // Decimal(total))
 
 
-def empty_plan_progress() -> dict:
-    """Нулевая карточка: у участка нет открытых планов."""
-    return {
-        "open_plans": 0,
-        "newest_plan_date": None,
-        "items_total": 0,
-        "items_done": 0,
-        "items_cancelled": 0,
-        "done_percent": 0,
-        "quantity_total": "0",
-        "quantity_done": "0",
-        "quantity_done_percent": 0,
-    }
+@dataclass(frozen=True)
+class PlanProgress:
+    """Две доли открытых планов участка; количество — Decimal, не строка."""
+
+    open_plans: int
+    newest_plan_date: date | None
+    items_total: int
+    items_done: int
+    items_cancelled: int
+    done_percent: int
+    quantity_total: Decimal
+    quantity_done: Decimal
+    quantity_done_percent: int
+
+    def as_api(self) -> dict:
+        """JSON-форма: количества — канонические строки Decimal."""
+        return {
+            "open_plans": self.open_plans,
+            "newest_plan_date": self.newest_plan_date,
+            "items_total": self.items_total,
+            "items_done": self.items_done,
+            "items_cancelled": self.items_cancelled,
+            "done_percent": self.done_percent,
+            "quantity_total": format_quantity_json(self.quantity_total),
+            "quantity_done": format_quantity_json(self.quantity_done),
+            "quantity_done_percent": self.quantity_done_percent,
+        }
 
 
-def quantity_str(value: Decimal) -> str:
-    """Количество без хвостовых нулей шкалы БД: ``30.000`` → ``30``."""
-    return format(value.normalize(), "f")
+def build_plan_progress(
+    *,
+    open_plans: int = 0,
+    newest_plan_date: date | None = None,
+    items_total: int = 0,
+    items_done: int = 0,
+    items_cancelled: int = 0,
+    quantity_total: Decimal = Decimal(0),
+    quantity_done: Decimal = Decimal(0),
+) -> PlanProgress:
+    """Единственный конструктор карточки: проценты не передаются снаружи."""
+    return PlanProgress(
+        open_plans=open_plans,
+        newest_plan_date=newest_plan_date,
+        items_total=items_total,
+        items_done=items_done,
+        items_cancelled=items_cancelled,
+        done_percent=floor_percent(items_done, items_total),
+        quantity_total=quantity_total,
+        quantity_done=quantity_done,
+        quantity_done_percent=floor_percent(quantity_done, quantity_total),
+    )
 
 
 async def get_plan_progress_by_section(
     db: AsyncSession,
     *,
     section_ids: Sequence[int] | None = None,
-) -> dict[int, dict]:
+) -> dict[int, PlanProgress]:
     """Две доли по открытым планам, сгруппированные по участкам.
 
     ``section_ids=None`` — все участки, у которых есть дневные планы. Если
@@ -143,26 +184,6 @@ async def get_plan_progress_by_section(
         )
     ).all()
 
-    progress: dict[int, dict] = {
-        row.section_id: {
-            "open_plans": int(row.open_plans or 0),
-            "newest_plan_date": row.newest_plan_date,
-            "items_total": int(row.items_total or 0),
-            "items_done": int(row.items_done or 0),
-            "items_cancelled": int(row.items_cancelled or 0),
-            "done_percent": floor_percent(
-                int(row.items_done or 0), int(row.items_total or 0)
-            ),
-            "quantity_total": "0",
-            "quantity_done": "0",
-            "quantity_done_percent": 0,
-        }
-        for row in totals_rows
-    }
-    if requested is not None:
-        for section_id in requested:
-            progress.setdefault(section_id, empty_plan_progress())
-
     # Позиции открытых планов — один запрос. По ним считаем штуки; факт
     # дозакрывается bulk-проекцией ledger ниже.
     item_rows = (
@@ -208,12 +229,22 @@ async def get_plan_progress_by_section(
             )
             bucket[1] += min(max(completed, Decimal(0)), planned)
 
-    for section_id, card in progress.items():
+    progress: dict[int, PlanProgress] = {}
+    for row in totals_rows:
         total_quantity, done_quantity = quantities.get(
-            section_id, (Decimal(0), Decimal(0))
+            row.section_id, (Decimal(0), Decimal(0))
         )
-        card["quantity_total"] = quantity_str(total_quantity)
-        card["quantity_done"] = quantity_str(done_quantity)
-        card["quantity_done_percent"] = floor_percent(done_quantity, total_quantity)
+        progress[row.section_id] = build_plan_progress(
+            open_plans=int(row.open_plans or 0),
+            newest_plan_date=row.newest_plan_date,
+            items_total=int(row.items_total or 0),
+            items_done=int(row.items_done or 0),
+            items_cancelled=int(row.items_cancelled or 0),
+            quantity_total=total_quantity,
+            quantity_done=done_quantity,
+        )
+    if requested is not None:
+        for section_id in requested:
+            progress.setdefault(section_id, build_plan_progress())
 
     return progress

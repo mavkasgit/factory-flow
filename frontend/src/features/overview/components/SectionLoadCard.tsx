@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 
 import type { PlantOverviewSection } from "@/shared/api/shopfloor";
-import { fmtQty } from "@/shared/lib/quantityFormat";
+import { fmtQtyPrecise } from "@/shared/lib/quantityFormat";
 
 import { pluralRu } from "../lib/pluralRu";
 import { sectionIcon } from "../lib/sectionIcons";
@@ -57,7 +57,7 @@ export function SectionLoadCard({ section }: SectionLoadCardProps) {
           </div>
           {hasPlanItems && (
             <div className="mt-1 text-xs text-muted-foreground tabular-nums">
-              {fmtQty(section.quantity_done)} из {fmtQty(section.quantity_total)} шт.
+              {fmtQtyPrecise(section.quantity_done)} из {fmtQtyPrecise(section.quantity_total)} шт.
             </div>
           )}
         </div>

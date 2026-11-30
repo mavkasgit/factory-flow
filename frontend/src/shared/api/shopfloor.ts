@@ -147,18 +147,18 @@ export type SectionBoardResponse = {
   total: number;
   limit: number;
   offset: number;
-  /**
-   * Две доли по открытым дневным планам участка: задания и штуки. Поле
-   * необязательное — старый кэш и внутренние ответы без агрегата живут как
-   * прежде. Ручка доски отдаёт его всегда.
-   */
-  plan_progress?: SectionPlanProgress;
+  /** Две доли по открытым дневным планам участка: задания и штуки. */
+  plan_progress: SectionPlanProgress;
 };
 
-/** Прогресс открытых дневных планов участка (ADR-0081). */
+/**
+ * Две доли открытых дневных планов участка (ADR-0081).
+ *
+ * Общая часть карточки «Обзора» и доски: процент заданий и процент штук.
+ * `quantity_*` — Decimal строками; UI печатает их без округления.
+ */
 export type SectionPlanProgress = {
   open_plans: number;
-  newest_plan_date: string | null;
   items_total: number;
   items_done: number;
   items_cancelled: number;
@@ -235,40 +235,21 @@ export type SectionsSummaryResponse = {
   sections: SectionSummary[];
 };
 
-export type PlantOverviewTotals = {
-  open_plans: number;
-  items_total: number;
-  items_done: number;
-  items_cancelled: number;
-  /** Процент по заданиям: `completed + skipped` / все позиции открытых планов. */
-  done_percent: number;
-  /** План и факт в штуках (Decimal строками). */
-  quantity_total: string;
-  quantity_done: string;
-  /** Процент по штукам: факт / план по тем же позициям. */
-  quantity_done_percent: number;
+export type PlantOverviewTotals = SectionPlanProgress & {
   in_progress_tasks: number;
   waiting_tasks: number;
   transfers_ready: number;
   transfer_pairs_count: number;
 };
 
-export type PlantOverviewSection = {
+export type PlantOverviewSection = SectionPlanProgress & {
   section_id: number;
   section_code: string;
   section_name: string;
   sort_order: number;
   icon: string | null;
   icon_color: string | null;
-  open_plans: number;
   newest_plan_date: string | null;
-  items_total: number;
-  items_done: number;
-  items_cancelled: number;
-  done_percent: number;
-  quantity_total: string;
-  quantity_done: string;
-  quantity_done_percent: number;
   in_progress_tasks: number;
   waiting_tasks: number;
   incoming_transfers: number;

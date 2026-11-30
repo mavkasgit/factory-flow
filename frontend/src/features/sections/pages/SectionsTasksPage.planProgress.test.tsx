@@ -73,7 +73,6 @@ const board = (sectionId: number): SectionBoardResponse => ({
   offset: 0,
   plan_progress: {
     open_plans: 2,
-    newest_plan_date: "2026-11-30",
     items_total: 12,
     items_done: 5,
     items_cancelled: 1,
@@ -120,5 +119,16 @@ describe("SectionsTasksPage: сводка по открытым планам", (
     expect(screen.getByText("32%")).toBeTruthy();
     expect(screen.getByText("в штуках")).toBeTruthy();
     expect(screen.getByText("42 из 130 шт.")).toBeTruthy();
+  });
+
+  it("на складском участке сводки нет — у «Обзора» нет такой карточки", async () => {
+    vi.mocked(listSections).mockResolvedValue([
+      { ...section(3, "Склад"), type: "wip_stock" },
+    ]);
+
+    renderPage("/section-tasks/3");
+
+    expect(await screen.findByText("Это складской участок")).toBeTruthy();
+    expect(screen.queryByText("Открытые планы")).toBeNull();
   });
 });

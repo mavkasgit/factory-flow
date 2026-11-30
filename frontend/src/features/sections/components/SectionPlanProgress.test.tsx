@@ -10,7 +10,6 @@ function progress(
 ): SectionPlanProgressData {
   return {
     open_plans: 2,
-    newest_plan_date: "2026-11-30",
     items_total: 12,
     items_done: 5,
     items_cancelled: 1,
@@ -34,6 +33,20 @@ describe("SectionPlanProgress", () => {
     expect(screen.getByText("32%")).toBeTruthy();
     expect(screen.getByText("в штуках")).toBeTruthy();
     expect(screen.getByText("42 из 130 шт.")).toBeTruthy();
+  });
+
+  it("дробный план не округляется до «0 из 1»", () => {
+    render(
+      <SectionPlanProgress
+        progress={progress({
+          quantity_total: "1.5",
+          quantity_done: "1.2",
+          quantity_done_percent: 80,
+        })}
+      />,
+    );
+
+    expect(screen.getByText("1,2 из 1,5 шт.")).toBeTruthy();
   });
 
   it("без открытых планов не печатает нули как выполнение", () => {

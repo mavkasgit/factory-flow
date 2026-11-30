@@ -247,52 +247,42 @@ async def get_section_board(
     rows = (await db.execute(query)).all()
 
     if not rows:
-        response = {
-            "section_id": section_id,
-            "tasks": [],
-            "total": total,
-            "limit": limit,
-            "offset": offset,
-        }
-        if plan_progress is not None:
-            response["plan_progress"] = plan_progress
-        return response
+        tasks_data: list[dict] = []
+        available_operations: list[dict] = []
+    else:
+        # Справочники страницы собираются батчево одним контекстом (#293, fix
+        # N+1). Контекст строит тот же код, которым пользуется ручка задания,
+        # поэтому форму строки обе ручки берут из одной функции (ADR-0031, #319).
+        ctx = await BoardRowContext.load(
+            db,
+            tasks=[row[0] for row in rows],
+            lines=[row[1] for row in rows],
+            section_id=section_id,
+        )
 
-    # Справочники страницы собираются батчево одним контекстом (#293, fix
-    # N+1). Контекст строит тот же код, которым пользуется ручка задания,
-    # поэтому форму строки обе ручки берут из одной функции (ADR-0031, #319).
-    ctx = await BoardRowContext.load(
-        db,
-        tasks=[row[0] for row in rows],
-        lines=[row[1] for row in rows],
-        section_id=section_id,
-    )
+        # Справочник операций текущего участка для дропдауна доски.
+        available_operations = [
+            {
+                "id": op.id,
+                "operation_code": op.operation_code,
+                "operation_name": op.operation_name,
+                "is_significant": op.is_significant,
+                "icon": op.icon,
+                "icon_color": op.icon_color,
+                "group_code": op.group_code,
+            }
+            for op in ctx.section_ops
+            if op.section_id == section_id
+        ]
 
-    # Справочник операций текущего участка для дропдауна доски.
-    available_operations = [
-        {
-            "id": op.id,
-            "operation_code": op.operation_code,
-            "operation_name": op.operation_name,
-            "is_significant": op.is_significant,
-            "icon": op.icon,
-            "icon_color": op.icon_color,
-            "group_code": op.group_code,
-        }
-        for op in ctx.section_ops
-        if op.section_id == section_id
-    ]
+        # Статусы здесь НЕ синхронизируются: доска — чистое чтение. Свежесть
+        # статуса (ADR-0041, «без F5 после чужой передачи») принадлежит
+        # write-path: ``StockCommandService.record`` доводит статус до проекции
+        # в той же транзакции, что и проводка. Раньше опрос доски сам писал
+        # статусы (UPDATE + commit каждые 12 с с каждого терминала) — это и был
+        # write-on-read, который сняла эта правка.
 
-    # Статусы здесь НЕ синхронизируются: доска — чистое чтение. Свежесть
-    # статуса (ADR-0041, «без F5 после чужой передачи») принадлежит
-    # write-path: ``StockCommandService.record`` доводит статус до проекции
-    # в той же транзакции, что и проводка. Раньше опрос доски сам писал
-    # статусы (UPDATE + commit каждые 12 с с каждого терминала) — это и был
-    # write-on-read, который сняла эта правка.
-
-    tasks_data = []
-    for row in rows:
-        tasks_data.append(
+        tasks_data = [
             build_board_task_row(
                 row[0],
                 row[1],
@@ -305,7 +295,8 @@ async def get_section_board(
                 in_daily_plan=row[9],
                 ctx=ctx,
             )
-        )
+            for row in rows
+        ]
 
     response = {
         "section_id": section_id,
@@ -315,8 +306,9 @@ async def get_section_board(
         "limit": limit,
         "offset": offset,
     }
+    # Ручка доски просит агрегат всегда; остальные вызывающие его не платят.
     if plan_progress is not None:
-        response["plan_progress"] = plan_progress
+        response["plan_progress"] = plan_progress.as_api()
     return response
 
 

@@ -28,6 +28,8 @@ async def _add_task(
     session,
     fixture: dict,
     status: WorkTaskStatus,
+    *,
+    planned_quantity: Decimal = Decimal(10),
 ) -> WorkTask:
     """Ещё одно задание участка на той же строке плана.
 
@@ -40,7 +42,7 @@ async def _add_task(
         section_id=line.section_id,
         product_id=fixture["product"].id,
         route_stage_id=line.route_stage_id,
-        planned_quantity=Decimal(10),
+        planned_quantity=planned_quantity,
         status=status,
     )
     session.add(task)
@@ -231,6 +233,35 @@ async def test_quantity_percent_uses_actual_good_not_planned(session) -> None:
     assert overview["plant"]["quantity_total"] == "30"
     assert overview["plant"]["quantity_done"] == "23"
     assert overview["plant"]["quantity_done_percent"] == 76
+
+
+async def test_quantity_percent_caps_fact_at_planned(session) -> None:
+    """Перевыполнение не даёт больше плана и не поднимает процент выше 100."""
+    fx = await build_operation_route(
+        session, sku="OV-CAP", stages=[("Участок Кап", "production", ["CAP_OP"])]
+    )
+    section = fx["sections"][0]
+
+    overdone = await _add_task(session, fx, WorkTaskStatus.completed)
+    # Нулевая открытая позиция держит план открытым, но не добавляет план в
+    # знаменатель: без ограничения факта 15/10 дали бы 150%.
+    holder = await _add_task(
+        session, fx, WorkTaskStatus.in_progress, planned_quantity=Decimal(0)
+    )
+    await _add_good_fact(session, fx, overdone, "15")
+    await _add_plan(
+        session,
+        section_id=section.id,
+        user_id=fx["user"].id,
+        plan_date=datetime.now(UTC).date(),
+        tasks=[overdone, holder],
+    )
+
+    card = _section_by_id(await get_plant_overview(session), section.id)
+
+    assert card["quantity_total"] == "10"
+    assert card["quantity_done"] == "10"
+    assert card["quantity_done_percent"] == 100
 
 
 async def test_cancelled_stays_in_quantity_denominator_with_zero_done(session) -> None:
@@ -518,6 +549,42 @@ async def test_endpoint_serializes_overview_payload(client, session) -> None:
     assert payload["plant"]["quantity_total"] == "20"
     assert payload["plant"]["quantity_done"] == "4"
     assert payload["plant"]["quantity_done_percent"] == 20
+
+
+async def test_board_endpoint_serializes_required_plan_progress(client, session) -> None:
+    """Доска отдаёт модель: ``plan_progress`` обязателен и всегда в ответе."""
+    fx = await build_operation_route(
+        session, sku="OV-BAPI", stages=[("Участок ДАПИ", "production", ["BAPI_OP"])]
+    )
+    section = fx["sections"][0]
+    done = await _add_task(session, fx, WorkTaskStatus.completed)
+    open_task = await _add_task(session, fx, WorkTaskStatus.in_progress)
+    await _add_good_fact(session, fx, done, "5")
+    await _add_plan(
+        session,
+        section_id=section.id,
+        user_id=fx["user"].id,
+        plan_date=datetime.now(UTC).date(),
+        tasks=[done, open_task],
+    )
+
+    response = await client.get(f"/api/shopfloor/sections/{section.id}/board")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert isinstance(payload["available_operations"], list)
+    assert set(payload["plan_progress"]) == {
+        "open_plans",
+        "items_total",
+        "items_done",
+        "items_cancelled",
+        "done_percent",
+        "quantity_total",
+        "quantity_done",
+        "quantity_done_percent",
+    }
+    assert payload["plan_progress"]["quantity_done"] == "5"
+    assert payload["plan_progress"]["quantity_done_percent"] == 25
 
 
 async def test_plant_totals_equal_sum_of_section_cards(session) -> None:

@@ -47,7 +47,11 @@ from app.services.route_storage_classifier import (
     accepts_ordinary_transfer,
     is_stock_section,
 )
-from app.services.shopfloor.common import _get_transfer, _to_decimal
+from app.services.shopfloor.common import (
+    _get_transfer,
+    _to_decimal,
+    format_quantity_json,
+)
 from app.transfers.budget import (
     sendable_qty_sql,
     transferable_qty_sql,
@@ -61,24 +65,14 @@ from app.transfers.transferable import (
 
 
 def _fmt_qty(value: Decimal | None) -> str:
-    """Format a quantity Decimal for JSON: ``Decimal("100.000")`` -> ``"100"``.
+    """Format a quantity Decimal for JSON — общий канон API-строк.
 
-    Strips trailing zeros while preserving precision for fractional
-    values (``Decimal("0.500")`` -> ``"0.5"``).
+    Делегирует в :func:`app.services.shopfloor.common.format_quantity_json`:
+    ``Decimal("100.000")`` -> ``"100"``, ``Decimal("0.500")`` -> ``"0.5"``,
+    ``None`` -> ``"0"``. Форматтер живёт в одном месте, чтобы доска, обзор и
+    передачи не расходились в представлении количества.
     """
-    if value is None:
-        return "0"
-    d = _to_decimal(value)
-    if d == d.to_integral_value():
-        return str(d.to_integral_value())
-    s = format(d, "f")
-    # Strip trailing zeros after the decimal point, but keep the dot
-    # if there's at least one significant fractional digit.
-    if "." in s:
-        s = s.rstrip("0").rstrip(".")
-        if not s or s == "-":
-            s = "0"
-    return s
+    return format_quantity_json(value)
 
 
 async def get_transfer_details(db: AsyncSession, transfer_id: int) -> dict:

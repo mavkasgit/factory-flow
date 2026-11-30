@@ -1262,7 +1262,9 @@ export function SectionsTasksPage() {
           <div className="space-y-4">
             {isTasksPanelVisible(sectionContentMode) && (
               <>
-                <SectionPlanProgress progress={board?.plan_progress} />
+                {!selectedSectionIsStock && (
+                  <SectionPlanProgress progress={board?.plan_progress} />
+                )}
                 <div className={cn("grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_280px]", bulkMode && bulkSelection.selectedCount > 0 && !creatingDailyPlan && "pb-44")}>
                   {/* `key` — чтобы поиск, фильтры и сортировка прежнего участка
                       умирали вместе с ним, а не жили под шапкой нового (ADR-0060 п.1). */}

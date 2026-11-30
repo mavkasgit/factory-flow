@@ -155,6 +155,16 @@ const board = (sectionId: number): SectionBoardResponse => ({
   total: 1,
   limit: 50,
   offset: 0,
+  plan_progress: {
+    open_plans: 0,
+    items_total: 0,
+    items_done: 0,
+    items_cancelled: 0,
+    done_percent: 0,
+    quantity_total: "0",
+    quantity_done: "0",
+    quantity_done_percent: 0,
+  },
 });
 
 function renderPage(initialEntry: string) {

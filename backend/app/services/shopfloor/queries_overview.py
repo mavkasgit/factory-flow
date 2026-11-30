@@ -31,12 +31,8 @@ from app.models.work_task import (
 )
 from app.transfers.queries import list_ready_to_transfer
 
-from .plan_progress import (
-    empty_plan_progress,
-    floor_percent,
-    get_plan_progress_by_section,
-    quantity_str,
-)
+from .common import format_quantity_json
+from .plan_progress import floor_percent, get_plan_progress_by_section
 from .queries_sections import POSITION_NOT_DELETED
 
 PRODUCTION_SECTION_TYPE = "production"
@@ -150,7 +146,7 @@ async def get_plant_overview(db: AsyncSession) -> dict:
 
     sections: list[dict] = []
     for section in production_sections:
-        plans = plan_totals.get(section.id) or empty_plan_progress()
+        plans = plan_totals[section.id]
         tasks = tasks_by_section.get(section.id)
         sections.append(
             {
@@ -160,15 +156,7 @@ async def get_plant_overview(db: AsyncSession) -> dict:
                 "sort_order": section.sort_order,
                 "icon": section.icon,
                 "icon_color": section.icon_color,
-                "open_plans": plans["open_plans"],
-                "newest_plan_date": plans["newest_plan_date"],
-                "items_total": plans["items_total"],
-                "items_done": plans["items_done"],
-                "items_cancelled": plans["items_cancelled"],
-                "done_percent": plans["done_percent"],
-                "quantity_total": plans["quantity_total"],
-                "quantity_done": plans["quantity_done"],
-                "quantity_done_percent": plans["quantity_done_percent"],
+                **plans.as_api(),
                 "in_progress_tasks": int(tasks.in_progress_tasks) if tasks else 0,
                 "waiting_tasks": int(tasks.waiting_tasks) if tasks else 0,
                 "incoming_transfers": incoming_by_section.get(section.id, 0),
@@ -187,10 +175,10 @@ async def get_plant_overview(db: AsyncSession) -> dict:
     plan_items_total = sum(section["items_total"] for section in sections)
     plan_items_done = sum(section["items_done"] for section in sections)
     plan_quantity_total = sum(
-        (Decimal(section["quantity_total"]) for section in sections), Decimal(0)
+        (progress.quantity_total for progress in plan_totals.values()), Decimal(0)
     )
     plan_quantity_done = sum(
-        (Decimal(section["quantity_done"]) for section in sections), Decimal(0)
+        (progress.quantity_done for progress in plan_totals.values()), Decimal(0)
     )
     return {
         "plant": {
@@ -199,8 +187,8 @@ async def get_plant_overview(db: AsyncSession) -> dict:
             "items_done": plan_items_done,
             "items_cancelled": sum(section["items_cancelled"] for section in sections),
             "done_percent": floor_percent(plan_items_done, plan_items_total),
-            "quantity_total": quantity_str(plan_quantity_total),
-            "quantity_done": quantity_str(plan_quantity_done),
+            "quantity_total": format_quantity_json(plan_quantity_total),
+            "quantity_done": format_quantity_json(plan_quantity_done),
             "quantity_done_percent": floor_percent(
                 plan_quantity_done, plan_quantity_total
             ),
