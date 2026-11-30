@@ -431,11 +431,19 @@ def auto_hanger_n(perimeter, width, length) -> int | None:
 
 
 def fmt_n(item: dict) -> str:
-    """N в реестре; при расхождении с авто — `ручной ⚠ авто`."""
+    """N в реестре; при расхождении с авто — `ручной ⚠ авто`.
+
+    Авто по сырьевой длине помечается `*`: это не та длина, что стоит в
+    колонке «Длина» (нормальная), поэтому без пометки расхождение читается
+    как расчёт по нормальной.
+    """
     value = fmt_value(item["n_per_hanger"])
     if not item["n_mismatch"]:
         return value
-    return f"{value} ⚠ {fmt_value(item['n_per_hanger_auto'])}"
+    auto = fmt_value(item["n_per_hanger_auto"])
+    if item.get("n_auto_by_raw"):
+        auto = f"{auto}*"
+    return f"{value} ⚠ {auto}"
 
 
 def relation_key(left: str, right: str) -> str:
@@ -728,6 +736,8 @@ def build():
         auto_length = raw_length if raw_length is not None else primary_length
         auto_n = auto_hanger_n(perimeter, width, auto_length)
         n_mismatch = n_value is not None and auto_n is not None and n_value != auto_n
+        # Авто посчитан по сырьевой длине — помечаем звёздочкой в реестре.
+        n_auto_by_raw = raw_length is not None and primary_length is not None
 
         base_group = group_row.get("_group") or "08-unknown-missing"
         review = review_map.get(sku_key, {})
@@ -1045,6 +1055,7 @@ def build():
             "n_per_hanger_manual": manual_n,
             "n_per_hanger_auto": auto_n,
             "n_mismatch": n_mismatch,
+            "n_auto_by_raw": n_auto_by_raw,
             "photo_full": item.get("photo_full") or "",
             "photo_thumb": item.get("photo_thumb") or "",
             "photo_full_exists": full_exists,
@@ -1297,7 +1308,9 @@ def render_markdown(data: dict) -> str:
         "В колонке «Фото»: `алиас X` — своего оригинала нет, стоит фото/чертёж алиаса X; "
         "`full от X` / `thumb от X` — заимствована только эта часть.",
         "",
-        "В колонке «N»: `27 ⚠ 29` — N в реестре (27) не совпадает с авто-расчётом (29); пометка для решения.",
+        "В колонке «N»: `27 ⚠ 29` — N в реестре (27) не совпадает с авто-расчётом (29); "
+        "пометка для решения. `29*` — авто посчитан по сырьевой длине (`raw_length_mm`), "
+        "а не по нормальной из колонки «Длина».",
         "",
         f"Профили с открытым расхождением (**{len(review_open)}**) вынесены в раздел «Требуют разбора» и здесь не дублируются.",
         "",

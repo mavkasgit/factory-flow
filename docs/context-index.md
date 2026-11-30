@@ -23,6 +23,7 @@
 | [`excel-import-10-unique-scenarios.md`](excel-import-10-unique-scenarios.md) | Импорт Excel | Сценарии и валидация |
 | [`catalog-excel-format.md`](catalog-excel-format.md) | **Справочник сырья (Excel)** | Формат импорта/выгрузки, round-trip, нормы, «Фото» |
 | [`catalog/ktm-profile-register.md`](catalog/ktm-profile-register.md) | **Реестр профилей KTM** | Одна строка на артикул: все данные прод-БД, фото, связи, уверенность, подтверждено/опровергнуто. Обновление: `npm run docs:profiles` |
+| [`catalog/discrepancies-decisions.md`](catalog/discrepancies-decisions.md) | **Расхождения: очередь решений** | 13 открытых КПЗ-расхождений по группам + 10 N-расхождений (5 после #511), одна рекомендация на пункт |
 | [`excel-import-route-passport.md`](excel-import-route-passport.md) | Импорт плана | Парсинг маршрутов из Excel |
 | [`plan-import-spec.md`](plan-import-spec.md) | **Импорт плана** | Спека ускорения/стабилизации импорта, коды строк, apply/rollback |
 | [`stock-import-history-spec.md`](stock-import-history-spec.md) | **Импорт остатков** | Реестр батчей, просмотр, откат, удаление из списка (#232) |
@@ -32,6 +33,7 @@
 | [`adr/0079-kanon-artikula-als-bez-defisa.md`](adr/0079-kanon-artikula-als-bez-defisa.md) | **Канон ALS без дефиса** | Слитная форма хранения, терпимое чтение дефисных написаний, миграция 083 отменена (#474) |
 | [`adr/0080-shiriny-kolonok-predprosmotra-iz-dannykh.md`](adr/0080-shiriny-kolonok-predprosmotra-iz-dannykh.md) | **Ширины колонок из данных** | Адаптивное правило `H_full ≤ H_trunc × 1.05`, пилюли как ограничение, предсказанная высота строки, флаг (#475) |
 | [`adr/0081-obzor-schitaet-tolko-otkrytye-plany.md`](adr/0081-obzor-schitaet-tolko-otkrytye-plany.md) | **Обзор: только открытые планы** | Снимок незакрытого объёма, закрытые планы исчезают, дата плана — не срок (#506–#508) |
+| [`adr/0082-normalnaya-dlina-vniz-do-01m.md`](adr/0082-normalnaya-dlina-vniz-do-01m.md) | **Нормальная длина: вниз до 0,1 м** | Нормальная длина кратна 0,1 м, 1,35 — обрезаемая, сырьевые не округляются, слияние дублей реестра (#511) |
 | [`specs/plant-overview-dashboard.md`](specs/plant-overview-dashboard.md) | **Обзор: спека** | Итог по заводу, карточки участков, передачи в пути, сортировка, контракт ручки (#506–#508) |
 | [`research/column-widths.md`](research/column-widths.md) | **Исследование ширин колонок** | Стенд, профили, H1–H4, `search`, пилюли, рантайм, что отклонено (#475) |
 | [`equivalents-pool-spec.md`](equivalents-pool-spec.md) | **Эквивалентные артикулы** | Общий пул сырья: наличие, выдача, операторский слой (ADR-0073) |
