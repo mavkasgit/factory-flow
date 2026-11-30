@@ -2110,23 +2110,6 @@ _GROUP_TARGET_SECTIONS: dict[str, tuple[str, ...]] = {
     "lamination": ("LAMINATION", "DRILLING", "SAWING", "PACKING"),
 }
 
-#: Какие группы планируются в дневные планы участка. Пила и упаковка берут и
-#: базовые строки, и парные артикулы; анодирование — ещё и пары анодирования
-#: (они существуют ради слияния на печати). Участки подготовки берут блок
-#: подготовки первого плана и второй план целиком. Непарный вариант пары в
-#: списках есть для полноты: его строки неутверждённые, заданий у них нет, и в
-#: дневные планы они не попадают.
-_SECTION_GROUPS: dict[str, tuple[str, ...]] = {
-    "SAWING": ("run", "pair", "unpaired"),
-    "PACKING": ("run", "pair", "unpaired"),
-    "ANODIZING": ("run", "anod", "pair", "unpaired"),
-    "DRILLING": ("prep", "prep_stage"),
-    "PRESSING": ("prep", "prep_stage"),
-    "SHOT_BLAST": ("prep", "prep_stage"),
-    "LAMINATION": ("lamination",),
-}
-
-
 def _row_group(row: Mapping[str, object]) -> str:
     """Группа прогона строки листа по блоку фикстуры, которому она принадлежит."""
     for name, block in _ROW_GROUPS:
@@ -3512,10 +3495,6 @@ async def seed_packing_plan_demo(
     await db.flush()
 
     position_ids = [position.id for plan in plans for position in plan.positions]
-    groups_by_name: dict[str, list[PlanPosition]] = {}
-    for plan in plans:
-        for name, group_positions in plan.groups.items():
-            groups_by_name.setdefault(name, []).extend(group_positions)
 
     all_section_ids = [
         sections[code].id for code in (*DEMO_SECTION_CODES, DEMO_LAMINATION_SECTION_CODE)
@@ -3550,25 +3529,12 @@ async def seed_packing_plan_demo(
     # Набор данных от этого не становится недостижимым через UI.
     plan_ids: list[int] = []
     planned_tasks_count: dict[int, int] = {}
-    for section_code, group_names in _SECTION_GROUPS.items():
-        section_id = sections[section_code].id
-        group_position_ids = [
-            position.id for name in group_names for position in groups_by_name.get(name, [])
+    for section_id in all_section_ids:
+        section_tasks = [
+            task
+            for task in tasks_by_section[section_id]
+            if task.status != WorkTaskStatus.cancelled
         ]
-        section_tasks = list(
-            (
-                await db.scalars(
-                    select(WorkTask)
-                    .join(SectionPlanLine, SectionPlanLine.id == WorkTask.section_plan_line_id)
-                    .where(
-                        SectionPlanLine.plan_position_id.in_(group_position_ids),
-                        WorkTask.section_id == section_id,
-                        WorkTask.status != WorkTaskStatus.cancelled,
-                    )
-                    .order_by(WorkTask.id)
-                )
-            ).all()
-        )
         planned_tasks_count[section_id] = len(section_tasks)
         # Дата дневного плана — локальный бизнес-день демо (колонка `Date`,
         # инстанта нет). Тест зеркалит эту же шкалу и обязан меняться вместе с

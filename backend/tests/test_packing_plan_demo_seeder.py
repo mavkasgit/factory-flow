@@ -168,9 +168,9 @@ OUTPUT_KINDS = ("ГП", "П/ф")
 STAGE_OPERATIONS = ("сверло", "окно", "гребенка", "")
 
 
-def _tasks_with_ids(ids: list[int]) -> list:
-    """Заглушки заданий: разбиение дневных планов читает только ``id``."""
-    return [SimpleNamespace(id=value) for value in ids]
+def _tasks_with_ids(ids: list[int], status: WorkTaskStatus = WorkTaskStatus.in_progress) -> list:
+    """Заглушки заданий: разбиению дневных планов нужны ``id`` и ``status``."""
+    return [SimpleNamespace(id=value, status=status) for value in ids]
 
 
 def _plan_sheet() -> tuple[list[str], list[list[object]]]:
@@ -1210,16 +1210,38 @@ def test_daily_plan_specs_schedules_twelve_plans_over_nine_days() -> None:
 
 @pytest.mark.parametrize(
     ("count", "expected_plans"),
-    [(0, 0), (1, 1), (5, 5), (11, 11), (12, 12), (13, 12), (55, 12), (100, 12)],
+    [(0, 0), (1, 1), (5, 2), (11, 5), (12, 6), (13, 6), (55, 12), (100, 12)],
 )
 def test_daily_plan_specs_places_every_task_exactly_once(count: int, expected_plans: int) -> None:
-    """Задание принадлежит ровно одному дневному плану (UNIQUE по work_task_id) и
-    раздаётся в порядке выдачи: старые карточки — отработавшие, свежие — очередь.
-    Заданий меньше, чем слотов, — карточек ровно столько же, сколько заданий."""
+    """Задание принадлежит ровно одному дневному плану (UNIQUE по work_task_id).
+
+    Карточек не больше, чем половина заданий: план из одной позиции даёт либо
+    0 %, либо 100 %, а 100 % сразу закрывает план. Каждое задание всё равно
+    попадает ровно в одну карточку."""
     ids = list(range(101, 101 + count))
     specs = _daily_plan_specs(_tasks_with_ids(ids), date(2026, 3, 17))
     assert len(specs) == expected_plans
-    assert [task_id for _, task_ids in specs for task_id in task_ids] == ids
+    placed = [task_id for _, task_ids in specs for task_id in task_ids]
+    assert sorted(placed) == ids
+    assert len(placed) == len(set(placed))
+
+
+def test_daily_plan_specs_mixes_done_and_open_for_old_and_fresh_plans() -> None:
+    """Старые планы получают больше закрытых заданий, свежие — меньше, но
+    закрытые не вытесняют открытые из карточек: иначе процент снова стал бы 0."""
+    ids = list(range(1, 61))
+    tasks = _tasks_with_ids(ids[:18], WorkTaskStatus.completed) + _tasks_with_ids(
+        ids[18:], WorkTaskStatus.in_progress
+    )
+    specs = _daily_plan_specs(tasks, date(2026, 3, 17))
+    status_by_id = {task.id: task.status for task in tasks}
+    done_per_plan = [
+        sum(1 for task_id in task_ids if status_by_id[task_id] == WorkTaskStatus.completed)
+        for _, task_ids in specs
+    ]
+
+    assert done_per_plan[0] > done_per_plan[-1], "у старых планов процент должен быть выше"
+    assert all(0 < done < len(task_ids) for done, (_, task_ids) in zip(done_per_plan, specs, strict=True))
 
 
 @pytest.mark.parametrize("count", [1, 5, 11, 12, 13, 55])
@@ -1838,20 +1860,29 @@ async def test_second_plan_builds_prep_stage_routes_up_to_prep_stock(
 @pytest.mark.slow
 @pytest.mark.asyncio
 async def test_slice_daily_plans_and_rerun_replaces(demo_seed: dict, demo_db: AsyncSession) -> None:
-    """Дневные планы собираются из незакрытых заданий среза, а повторный прогон
-    заменяет набор, не наслаивая второй."""
+    """Дневные планы собираются из всех заданий среза, кроме отменённых: в
+    открытом плане есть и закрытые позиции, поэтому «Обзор» показывает процент.
+    Повторный прогон заменяет набор, не наслаивая второй."""
+
+    def expected_plan_count(planned: int) -> int:
+        if planned <= 1:
+            return planned
+        return min(DAILY_PLANS_PER_SECTION, planned // 2)
+
     first = demo_seed
     plans = list((await demo_db.scalars(select(DailyPlan))).all())
     expected_plans = {
-        code: min(DAILY_PLANS_PER_SECTION, entry["planned"])
+        code: expected_plan_count(entry["planned"])
         for code, entry in first["tasks_by_section"].items()
     }
     assert len(plans) == first["daily_plans"] == sum(expected_plans.values())
 
+    all_statuses: set[WorkTaskStatus] = set()
     sections = await _demo_sections(demo_db)
     for code, section in sections.items():
         section_plans = [plan for plan in plans if plan.section_id == section.id]
         assert len(section_plans) == expected_plans[code], f"участок {code}: {len(section_plans)} карточек"
+        section_items = 0
         for plan in section_plans:
             task_ids = (
                 await demo_db.scalars(
@@ -1859,14 +1890,30 @@ async def test_slice_daily_plans_and_rerun_replaces(demo_seed: dict, demo_db: As
                 )
             ).all()
             assert task_ids, f"карточка участка {code} осталась без заданий"
-            statuses = set(
-                (await demo_db.scalars(select(WorkTask.status).where(WorkTask.id.in_(task_ids)))).all()
+            if first["tasks_by_section"][code]["planned"] >= 2:
+                assert len(task_ids) >= 2, f"карточка участка {code} из одной позиции не покажет процент"
+            rows = (
+                await demo_db.execute(
+                    select(WorkTask.section_id, WorkTask.status).where(WorkTask.id.in_(task_ids))
+                )
+            ).all()
+            assert {row.section_id for row in rows} == {section.id}, (
+                f"в план участка {code} попало чужое задание"
             )
-            assert not statuses & TERMINAL_TASK_STATUSES, "в план попало закрытое задание"
+            all_statuses.update(row.status for row in rows)
+            section_items += len(task_ids)
+        assert section_items == first["tasks_by_section"][code]["planned"]
+
+    assert WorkTaskStatus.completed in all_statuses, "в планах нет ни одного выполненного задания"
+    assert any(status not in TERMINAL_TASK_STATUSES for status in all_statuses), (
+        "в планах нет открытых заданий — процент снова был бы 0"
+    )
 
     items = await _count(demo_db, DailyPlanItem)
     distinct = await demo_db.scalar(select(func.count(func.distinct(DailyPlanItem.work_task_id))))
-    assert items == distinct == sum(expected_plans.values())
+    assert items == distinct == sum(
+        entry["planned"] for entry in first["tasks_by_section"].values()
+    )
 
     # Второй прогон тех же срезов: тот же набор, без второго датасета.
     second = await seed_packing_plan_demo(

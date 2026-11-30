@@ -299,8 +299,11 @@ async def test_lamination_daily_plans_and_70_72_lengths(
     statuses = set(
         (await lamination_db.scalars(select(WorkTask.status).where(WorkTask.id.in_(item_ids)))).all()
     )
-    assert statuses and not statuses & TERMINAL_TASK_STATUSES
-    assert lamination_seed["daily_plans"] == len(plans)
+    assert WorkTaskStatus.completed in statuses, (
+        "в дневных планах ламинации нет закрытых заданий — «Обзор» показывал бы 0 %"
+    )
+    assert statuses - TERMINAL_TASK_STATUSES, "в планах нет открытых заданий"
+    assert lamination_seed["daily_plans"] == await _count(lamination_db, DailyPlan)
 
     for sku in ("70", "72"):
         product = await lamination_db.scalar(select(Product).where(Product.sku == sku))
