@@ -34,6 +34,7 @@ type StockBalancesQueryKeyParams = {
   locationId?: number;
   locationIds?: number[];
   search?: string;
+  group_by?: "row" | "article";
   limit?: number;
   offset?: number;
   sort?: string;

@@ -15,14 +15,13 @@ Endpoints:
   * ``GET /stock/transactions``        — лента StockTransaction с
     фильтрами ``product_id`` / ``transfer_id`` / ``task_id`` / ``reason``
     и пагинацией ``limit`` / ``offset``.
-  * ``GET /stock/occupancy``           — занятость по каждому складу:
-    ``in_work`` / ``free`` / ``total`` в штуках и общий итог (#350).
 
 Все эндпоинты требуют только reader-роль: это аудит/сверка, не мутация.
 Запись идёт исключительно через сервисы доменов (transfer_send и т.д.),
 прямого write-API здесь нет — см. принцип «единственный путь записи» в
 ``app/stock/services.py::StockCommandService``.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -319,11 +318,16 @@ async def _load_remainder_preview_parsed(
     for item in parsed.items:
         if item.completed_operations_raw and not item.completed_stages:
             item.completed_stages = await resolve_completed_stages(
-                db, item.completed_operations_raw, ops_dict, item.errors,
+                db,
+                item.completed_operations_raw,
+                ops_dict,
+                item.errors,
             )
         if item.target_section_name:
             sec_id, _ = await resolve_target_section(
-                db, item.target_section_name, item.errors,
+                db,
+                item.target_section_name,
+                item.errors,
             )
             item.target_section_id = sec_id
 
@@ -393,9 +397,9 @@ class StockBalanceGroupOut(StockBalanceOut):
     артикул-представитель (SKU с минимальным ``product_id``, канонического
     артикула нет).
 
-    ``rows`` заполняется только в режиме ``?group_by=article``: это верхний
-    уровень «артикул (группа эквивалентов) + качество», а ``rows`` — его
-    складские строки по осям. В режиме ``row`` (по умолчанию) поле ``None``.
+    ``rows`` оставлено для совместимости прежнего контракта и всегда ``None``:
+    верхний уровень «артикул + качество» отдаётся отдельной моделью
+    :class:`StockBalanceArticleOut`.
     """
 
     alias_group_key: int
@@ -404,8 +408,26 @@ class StockBalanceGroupOut(StockBalanceOut):
     rows: list[StockBalanceGroupOut] | None = None
 
 
+class StockBalanceArticleOut(BaseModel):
+    """Верхний уровень «артикул + качество» (спека §7–§8, ADR-0083).
+
+    Артикул — группа эквивалентов (ADR-0073) плюс качество. Полей складской
+    строки (участок, размер, операции, SKU-представитель) у него нет: внутри
+    артикула они разные. ``balance_qty`` — сумма по всем складским строкам,
+    ``rows`` — они же.
+    """
+
+    id: int
+    product_id: int
+    quality_state: QualityState
+    balance_qty: str
+    alias_group_key: int
+    alias_group_skus: list[str] = Field(default_factory=list)
+    rows: list[StockBalanceGroupOut] = Field(default_factory=list)
+
+
 class StockBalancesListResponse(BaseModel):
-    balances: list[StockBalanceGroupOut]
+    balances: list[StockBalanceGroupOut | StockBalanceArticleOut]
     total: int
     limit: int
     offset: int
@@ -465,6 +487,7 @@ class StockAdjustmentIn(BaseModel):
     ``StockCommandService._resolve_completed_operations``, что и у плановых
     проводок: неизвестный код → 422 с ``неизвестные operation_code``.
     """
+
     product_id: int
     location_id: int
     quantity: float = Field(gt=0)
@@ -499,6 +522,11 @@ BALANCE_SORT_FIELDS = frozenset(
     {"sku", "quantity", "operations", "quality", "location", "product_id"}
 )
 
+# Article-уровень показывает только шапку: SKU, количество и качество. Участок,
+# операции и product_id внутри артикула разные (или не напечатаны), поэтому
+# сортировка по ним была бы сортировкой по невидимому значению.
+ARTICLE_SORT_FIELDS = frozenset({"sku", "quantity", "quality"})
+
 # Пустые значения уходят в конец в ЛЮБОМ направлении: у группы может не быть
 # подписи SKU (артикул без SKU) или подписи операций (NULL/[] — оба пустых
 # состояния, ADR-0055), а участок приходит из outerjoin и может отсутствовать.
@@ -506,7 +534,6 @@ BALANCE_SORT_NULLS_LAST_FIELDS = tuple(BALANCE_SORT_FIELDS)
 
 # Без параметра сортировки порядок прежний: артикул по возрастанию.
 _BALANCE_SORT_DEFAULT = SortClause("sku", "asc")
-
 
 
 # Подписи пустых состояний оси операций (ADR-0055) живут в доменном модуле
@@ -631,7 +658,9 @@ def _apply_balance_filters(
     if quantity is not None:
         stmt = stmt.where(cast(StockBalance.balance_qty, String).ilike(f"%{quantity}%"))
     if quality is not None:
-        stmt = stmt.where(cast(StockBalance.quality_state, String).ilike(f"%{quality}%"))
+        stmt = stmt.where(
+            cast(StockBalance.quality_state, String).ilike(f"%{quality}%")
+        )
     if location is not None:
         location_like = f"%{location}%"
         stmt = stmt.where(
@@ -742,7 +771,8 @@ def _canonical_operations_key(operations: list[str] | None) -> tuple[str, ...] |
 
 
 def _alias_identity(
-    alias_groups: AliasGroups, product_id: int,
+    alias_groups: AliasGroups,
+    product_id: int,
 ) -> tuple[int, tuple[str, ...]]:
     """Ключ эквивалентов и SKU группы для продукта строки."""
     group = alias_groups.group_for(product_id)
@@ -755,7 +785,8 @@ def _alias_identity(
 
 
 def _group_balance_rows(
-    rows, alias_groups: AliasGroups,
+    rows,
+    alias_groups: AliasGroups,
 ) -> list[_BalanceGroup]:
     """Сложить строки в группы по ``(alias_group_key, участок, качество, размер, операции)``."""
     groups: dict[tuple, _BalanceGroup] = {}
@@ -775,6 +806,19 @@ def _group_balance_rows(
         else:
             existing.rows.append(source)
     return list(groups.values())
+
+
+def _quantity_text(value: Decimal) -> str:
+    """Количество в форме панели: точка, без хвостовых нулей шкалы БД."""
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _quantity_matches(needle: str, value: Decimal) -> bool:
+    """Сравнение фильтра «Кол-во»: «1,5» и «1.5» находят одно и то же."""
+    return needle.replace(",", ".").lower() in _quantity_text(value).lower()
 
 
 def _balance_group_matches(
@@ -807,11 +851,10 @@ def _balance_group_matches(
         # построчное совпадение вернуло бы строку с видимым числом, которого
         # нет в запросе (60 + 40 = 100, а ?quantity=100 искал бы «100» в
         # каждой из двух строк и не нашёл бы группу).
-        needle = quantity.lower()
         total = sum(
             (Decimal(row.balance.balance_qty) for row in group.rows), Decimal(0)
         )
-        if needle not in str(total).lower():
+        if not _quantity_matches(quantity, total):
             return False
     if search:
         needle = search.lower()
@@ -831,7 +874,8 @@ def _balance_group_matches(
 
 
 def _build_balance_group_view(
-    group: _BalanceGroup, ops_dict: dict,
+    group: _BalanceGroup,
+    ops_dict: dict,
 ) -> _BalanceGroupView:
     """Производные значения группы: сумма, подписи, этапы, самая свежая строка."""
     representative = min(
@@ -960,59 +1004,34 @@ def _group_balance_articles(
     return list(articles.values())
 
 
-def _article_representative(view: _BalanceArticleView) -> _BalanceGroupView:
-    """Строка-представитель артикула: первая по полному ключу остатка."""
-    return min(view.rows, key=_balance_group_tiebreaker)
-
-
-# Поле ``?sort=`` → значение группы-артикула. Оси, которые внутри артикула
-# разные (участок, размер, операции), сортируются по строке-представителю —
-# иначе «сортировка по участку» была бы неопределённой.
+# Поле ``?sort=`` → значение артикула. Только то, что напечатано в шапке:
+# участок и операции внутри артикула разные, product_id не показан.
 _ARTICLE_GROUP_SORT_KEYS = {
     "sku": lambda view: ", ".join(view.skus) if view.skus else None,
     "quantity": lambda view: view.total_qty,
-    "operations": lambda view: _article_representative(view).operations_label,
     "quality": lambda view: view.quality,
-    "location": lambda view: _article_representative(view).representative.location_name,
-    "product_id": lambda view: (
-        _article_representative(view).representative.balance.product_id
-    ),
 }
 
 
 def _article_group_tiebreaker(view: _BalanceArticleView):
-    """Стабильный порядок артикулов между страницами: представитель + качество."""
+    """Стабильный порядок артикулов между страницами: младший SKU + качество."""
     return (
-        _article_representative(view).representative.balance.product_id,
+        min(row.representative.balance.product_id for row in view.rows),
         view.quality,
     )
 
 
-def _serialize_balance_article(view: _BalanceArticleView) -> StockBalanceGroupOut:
-    """Артикул → строка ответа: сумма по всем осям и раскрытие ``rows``.
-
-    Поля-представители (участок, размер, операции, SKU) в шапке артикула
-    условны — панель их не печатает; контракт базовой строки их требует.
-    """
+def _serialize_balance_article(view: _BalanceArticleView) -> StockBalanceArticleOut:
+    """Артикул → строка ответа: сумма по всем осям и раскрытие ``rows``."""
     rows = sorted(view.rows, key=_balance_group_tiebreaker)
     serialized_rows = [_serialize_balance_group(row) for row in rows]
-    first = serialized_rows[0]
-    return StockBalanceGroupOut(
+    return StockBalanceArticleOut(
         id=min(row.id for row in serialized_rows),
-        product_id=first.product_id,
-        product_sku=first.product_sku,
-        location_id=first.location_id,
-        location_name=first.location_name,
-        quality_state=first.quality_state,
+        product_id=min(row.product_id for row in serialized_rows),
+        quality_state=serialized_rows[0].quality_state,
         balance_qty=str(view.total_qty),
-        dimensions=first.dimensions,
-        dimensions_label=first.dimensions_label,
-        completed_operations=first.completed_operations,
-        completed_stages=first.completed_stages,
-        refreshed_at=first.refreshed_at,
         alias_group_key=view.key,
         alias_group_skus=list(view.skus),
-        items=[item for row in serialized_rows for item in row.items],
         rows=serialized_rows,
     )
 
@@ -1022,7 +1041,8 @@ def _serialize_balance(
     location_name: str | None,
     product_sku: str | None = None,
     completed_stages: list[StockBalanceCompletedStageOut] | None = None,
-) -> StockBalanceOut:    return StockBalanceOut(
+) -> StockBalanceOut:
+    return StockBalanceOut(
         id=row.id,
         product_id=row.product_id,
         product_sku=product_sku,
@@ -1036,8 +1056,6 @@ def _serialize_balance(
         completed_stages=completed_stages or [],
         refreshed_at=row.refreshed_at.isoformat() if row.refreshed_at else None,
     )
-
-
 
 
 async def _serialize_balances_with_operations(
@@ -1069,9 +1087,7 @@ async def _serialize_balances_with_operations(
         # справочной записи — молчаливое отбрасывание сделало бы строку
         # неотличимой от «операций не было».
         ordered = completed_operation_stages(row.completed_operations, ops_dict)
-        stages_out = [
-            StockBalanceCompletedStageOut(**stage) for stage in ordered
-        ]
+        stages_out = [StockBalanceCompletedStageOut(**stage) for stage in ordered]
         result.append(_serialize_balance(row, location_name, product_sku, stages_out))
     return result
 
@@ -1153,13 +1169,11 @@ async def list_balances(
     """
     sort_clauses = parse_sort(sort, default=_BALANCE_SORT_DEFAULT)
     # Незнакомое поле — 400 до похода в базу: отказ не должен зависеть от того,
-    # есть ли сейчас строки остатка.
+    # есть ли сейчас строки остатка. У article-уровня свой набор: сортировать
+    # по участку или операциям, которых в шапке нет, нельзя.
+    sort_fields = ARTICLE_SORT_FIELDS if group_by == "article" else BALANCE_SORT_FIELDS
     unknown_field = next(
-        (
-            clause.field
-            for clause in sort_clauses
-            if clause.field not in BALANCE_SORT_FIELDS
-        ),
+        (clause.field for clause in sort_clauses if clause.field not in sort_fields),
         None,
     )
     if unknown_field is not None:
@@ -1195,19 +1209,30 @@ async def list_balances(
             group,
             product_id=product_id,
             sku=sku,
-            quantity=quantity,
+            # В article-режиме «Кол-во» — сумма артикула, а не сумма группы:
+            # фильтр применяется ниже, после свёртки.
+            quantity=None if group_by == "article" else quantity,
             search=search,
         )
     ]
     if not visible:
         return StockBalancesListResponse(
-            balances=[], total=0, limit=limit, offset=offset,
+            balances=[],
+            total=0,
+            limit=limit,
+            offset=offset,
         )
 
     ops_dict = await resolve_operations_dictionary(db)
     views = [_build_balance_group_view(group, ops_dict) for group in visible]
     if group_by == "article":
         articles = _group_balance_articles(views)
+        if quantity is not None:
+            articles = [
+                article
+                for article in articles
+                if _quantity_matches(quantity, article.total_qty)
+            ]
         ordered_articles = sort_items(
             articles,
             sort_clauses,
@@ -1254,9 +1279,7 @@ def _balance_operations_count_expr():
     ``DESC`` без него PostgreSQL поставил бы такие строки ВПЕРЁД всех —
     на ровном месте предвыбор уехал бы на неучтённый материал.
     """
-    return func.coalesce(
-        func.jsonb_array_length(StockBalance.completed_operations), 0
-    )
+    return func.coalesce(func.jsonb_array_length(StockBalance.completed_operations), 0)
 
 
 @router.get("/balance/by-product/{product_id}", response_model=list[StockBalanceOut])
@@ -1311,84 +1334,8 @@ async def list_balances_by_product(
     return await _serialize_balances_with_operations(db, list(result.all()))
 
 
-# ─── Occupancy (#350) ────────────────────────────────────────────────────────
-
-
-class WarehouseOccupancyRowOut(BaseModel):
-    """Занятость одного склада в штуках.
-
-    ``in_work + free == total``: «всего» — физический годный остаток склада,
-    «ёмкости» в модели нет (см. ``app.services.warehouse_occupancy``).
-    """
-
-    warehouse_id: int
-    warehouse: str
-    warehouse_code: str
-    in_work: float
-    free: float
-    total: float
-
-
-class WarehouseOccupancyTotalsOut(BaseModel):
-    """Общий итог по всем складам — сумма строк."""
-
-    in_work: float
-    free: float
-    total: float
-
-
-class WarehouseOccupancyOut(BaseModel):
-    warehouses: list[WarehouseOccupancyRowOut]
-    totals: WarehouseOccupancyTotalsOut
-
-
-@router.get(
-    "/occupancy",
-    response_model=WarehouseOccupancyOut,
-    dependencies=[Depends(require_role(list(READER_ROLES)))],
-)
-async def get_warehouse_occupancy(
-    db: AsyncSession = Depends(get_db),
-) -> WarehouseOccupancyOut:
-    """Занятость по каждому складу: в работе / свободно / всего, в штуках (#350).
-
-    Ответ — строки по складам, а не по продуктам: занятость больше не
-    агрегируется по артикулу. Формула и источник чисел (физический остаток
-    + спрос открытых позиций #207, разрез в системном порядке участков) —
-    в докстринге ``app.services.warehouse_occupancy``.
-
-    Пустой склад остаётся в списке нулевой строкой: это факт, а не
-    отсутствие данных. Существующие ответы не меняются — эндпоинт новый.
-    """
-    from app.services.warehouse_occupancy import warehouse_occupancy
-
-    occupancy = await warehouse_occupancy(db)
-    return WarehouseOccupancyOut(
-        warehouses=[
-            WarehouseOccupancyRowOut(
-                warehouse_id=row.warehouse_id,
-                warehouse=row.warehouse,
-                warehouse_code=row.warehouse_code,
-                in_work=_round_qty(row.in_work),
-                free=_round_qty(row.free),
-                total=_round_qty(row.total),
-            )
-            for row in occupancy.warehouses
-        ],
-        totals=WarehouseOccupancyTotalsOut(
-            in_work=_round_qty(occupancy.in_work),
-            free=_round_qty(occupancy.free),
-            total=_round_qty(occupancy.total),
-        ),
-    )
-
-
-def _round_qty(value: Decimal) -> float:
-    """Штуки в JSON: три знака, как у ``free_stock_quantity`` индикатора #207."""
-    return round(float(value), 3)
-
-
 # ─── Transactions ─────────────────────────────────────────────────────────────
+
 
 # Единая таблица «поле ?sort= → выражение SQL» для ленты транзакций. Часть
 # полей приходит из алиасов секций, поэтому таблица собирается на каждый
@@ -1606,7 +1553,12 @@ async def list_transactions(
 # ─── Adjustment (write) ───────────────────────────────────────────────────────
 
 
-_ADJUSTMENT_REASONS = {Reason.ADJUSTMENT_IN, Reason.ADJUSTMENT_OUT, Reason.MANUAL_IN, Reason.MANUAL_OUT}
+_ADJUSTMENT_REASONS = {
+    Reason.ADJUSTMENT_IN,
+    Reason.ADJUSTMENT_OUT,
+    Reason.MANUAL_IN,
+    Reason.MANUAL_OUT,
+}
 
 
 @router.post("/adjustment", response_model=StockAdjustmentOut, status_code=201)
@@ -1691,7 +1643,9 @@ async def download_remainders_template(
 ) -> StreamingResponse:
     """Скачать Excel-шаблон для импорта остатков на указанную локацию."""
     try:
-        template_bytes = await generate_remainders_template_for_location(db, location_id)
+        template_bytes = await generate_remainders_template_for_location(
+            db, location_id
+        )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
@@ -1707,7 +1661,10 @@ async def download_remainders_template(
     )
 
 
-@router.get("/import/remainders/operations", dependencies=[Depends(require_role(list(READER_ROLES)))])
+@router.get(
+    "/import/remainders/operations",
+    dependencies=[Depends(require_role(list(READER_ROLES)))],
+)
 async def get_remainder_import_operations(
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
@@ -1815,9 +1772,7 @@ class RemainderPreviewItemOut(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     raw_values: list[str] = Field(default_factory=list)
     completed_operations_raw: str | None = None
-    completed_stages: list[StockBalanceCompletedStageOut] = Field(
-        default_factory=list
-    )
+    completed_stages: list[StockBalanceCompletedStageOut] = Field(default_factory=list)
     target_section_name: str | None = None
     target_section_id: int | None = None
     quality_state_raw: str | None = None
@@ -1941,7 +1896,9 @@ async def preview_remainders_excel(
     if location_id is not None:
         location = await db.get(Section, location_id)
         if location is None:
-            raise HTTPException(status_code=404, detail=f"Участок с id={location_id} не найден")
+            raise HTTPException(
+                status_code=404, detail=f"Участок с id={location_id} не найден"
+            )
 
     if filter_status not in {"all", "invalid", "skipped"}:
         raise HTTPException(
@@ -1960,7 +1917,11 @@ async def preview_remainders_excel(
         value_parser=lambda value: QualityState(str(value).lower()),
     )
 
-    content, source_kind, preview_source_token = await _resolve_remainder_preview_source(
+    (
+        content,
+        source_kind,
+        preview_source_token,
+    ) = await _resolve_remainder_preview_source(
         file=file,
         clipboard_text=clipboard_text,
         source_token=source_token,
@@ -1984,9 +1945,7 @@ async def preview_remainders_excel(
     valid_count = sum(1 for it in items if it.status == "valid")
     invalid_count = sum(1 for it in items if it.status == "invalid")
     skipped_count = sum(1 for it in items if it.status == "skipped")
-    quantity_total = sum(
-        (it.quantity or 0) for it in items if it.status == "valid"
-    )
+    quantity_total = sum((it.quantity or 0) for it in items if it.status == "valid")
 
     section_ids: set[int] = set()
     if parsed_target_overrides:
@@ -2101,8 +2060,7 @@ async def import_remainders_excel(
         try:
             raw_quality = json.loads(quality_state_overrides)
             parsed_quality_overrides = {
-                int(k): QualityState(str(v).lower())
-                for k, v in raw_quality.items()
+                int(k): QualityState(str(v).lower()) for k, v in raw_quality.items()
             }
         except (ValueError, TypeError) as exc:
             raise HTTPException(
@@ -2120,7 +2078,9 @@ async def import_remainders_excel(
     # Validate location
     location = await db.get(Section, location_id)
     if location is None:
-        raise HTTPException(status_code=404, detail=f"Участок с id={location_id} не найден")
+        raise HTTPException(
+            status_code=404, detail=f"Участок с id={location_id} не найден"
+        )
 
     parsed = await _parse_remainder_import_source(
         db,
@@ -2161,11 +2121,16 @@ async def import_remainders_excel(
     for item in items:
         if item.completed_operations_raw and not item.completed_stages:
             item.completed_stages = await resolve_completed_stages(
-                db, item.completed_operations_raw, ops_dict, item.errors,
+                db,
+                item.completed_operations_raw,
+                ops_dict,
+                item.errors,
             )
         if item.target_section_name:
             sec_id, _ = await resolve_target_section(
-                db, item.target_section_name, item.errors,
+                db,
+                item.target_section_name,
+                item.errors,
             )
             item.target_section_id = sec_id
 

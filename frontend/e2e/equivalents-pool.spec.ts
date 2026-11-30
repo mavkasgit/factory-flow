@@ -31,7 +31,7 @@ import {
  *     отмена возвращает B.
  *  B. Две позиции на A и B делят одну кучу и не могут обе выдать больше, чем
  *     есть.
- *  C. Экран остатков показывает A и B одной строкой группы с раскрытием.
+ *  C. Экран остатков показывает A и B одним артикулом с раскрытием.
  *
  * Сетап — API (продукты, алиасы, остатки, план), бизнес-действия — UI:
  * утверждение, «Взять в работу», отмена выдачи в журнале передач.
@@ -412,7 +412,7 @@ test.describe("@ui @ui-narrow эквиваленты: общий пул оста
     console.log("[scenario B] A забрала 60, B добрала 40 из 100 — дефицит 60");
   });
 
-  test("экран остатков: A и B — одна строка группы с раскрытием", async ({ page }) => {
+  test("экран остатков: A и B — один артикул с раскрытием", async ({ page }) => {
     test.slow();
     test.setTimeout(300_000);
 
@@ -438,9 +438,9 @@ test.describe("@ui @ui-narrow эквиваленты: общий пул оста
     const article = groups.balances[0];
     expect(article.alias_group_skus).toEqual([SKU_A, SKU_B]);
     expect(Number(article.balance_qty)).toBe(100);
-    expect(article.items.map((item) => item.sku).sort()).toEqual([SKU_A, SKU_B]);
+    expect("items" in article, "на артикуле нет items — только rows").toBe(false);
     expect(article.rows, "у артикула нет складских строк").toHaveLength(1);
-    const group = article.rows![0];
+    const group = article.rows[0];
     const itemA = group.items.find((item) => item.product_id === a.id);
     const itemB = group.items.find((item) => item.product_id === b.id);
     expect(itemA, "в группе нет SKU-строки A").toBeTruthy();

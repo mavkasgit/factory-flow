@@ -7,10 +7,13 @@ import {
   formatCompletedOperationsLabel,
   formatBalanceGroupLabel,
   getStockBalances,
+  isStockBalanceArticle,
 } from "@/shared/api/stock";
 import type {
+  StockBalanceArticleEntry,
   StockBalanceEntry,
   StockBalanceItem,
+  StockBalanceListEntry,
   StockBalancesListResponse,
 } from "@/shared/api/stock";
 import { isFirstRowsLoad, keepPreviousDataForScope } from "@/shared/lib/tableQueryPlaceholder";
@@ -75,7 +78,7 @@ function balanceGroupKey(balance: StockBalanceEntry): string {
  * рамка вокруг одной строки шум — ADR-0065).
  */
 type BalanceDisplayItem =
-  | { kind: "article"; key: string; article: StockBalanceEntry; isCollapsed: boolean }
+  | { kind: "article"; key: string; article: StockBalanceArticleEntry; isCollapsed: boolean }
   | { kind: "group"; key: string; group: StockBalanceEntry; isCollapsed: boolean }
   | {
       kind: "item";
@@ -87,8 +90,8 @@ type BalanceDisplayItem =
     };
 
 /** Складские строки артикула; пустой список — ответ без группировки. */
-function articleRows(article: StockBalanceEntry): StockBalanceEntry[] {
-  return article.rows ?? [];
+function articleRows(article: StockBalanceArticleEntry): StockBalanceEntry[] {
+  return article.rows;
 }
 
 function buildRowItems(group: StockBalanceEntry, expandedKeys: Set<string>): BalanceDisplayItem[] {
@@ -127,23 +130,22 @@ function buildRowItems(group: StockBalanceEntry, expandedKeys: Set<string>): Bal
 }
 
 function buildBalanceDisplayItems(
-  articles: StockBalanceEntry[],
+  articles: StockBalanceListEntry[],
   expandedKeys: Set<string>,
 ): BalanceDisplayItem[] {
   const items: BalanceDisplayItem[] = [];
-  for (const article of articles) {
-    const rows = articleRows(article);
-    if (rows.length === 0) {
+  for (const entry of articles) {
+    if (!isStockBalanceArticle(entry)) {
       // Ответ без верхнего уровня (старый контракт или SKU-строка): рисуем
       // как раньше, без выдуманной шапки артикула.
-      items.push(...buildRowItems(article, expandedKeys));
+      items.push(...buildRowItems(entry, expandedKeys));
       continue;
     }
-    const articleKey = `article-${article.id}`;
+    const articleKey = `article-${entry.id}`;
     const isCollapsed = !expandedKeys.has(articleKey);
-    items.push({ kind: "article", key: articleKey, article, isCollapsed });
+    items.push({ kind: "article", key: articleKey, article: entry, isCollapsed });
     if (isCollapsed) continue;
-    for (const row of rows) {
+    for (const row of entry.rows) {
       items.push(...buildRowItems(row, expandedKeys));
     }
   }
@@ -228,6 +230,45 @@ function BalanceOperationsCell({ balance }: { balance: StockBalanceEntry }) {
   );
 }
 
+/** Шапка группы/артикула: раскрытие, подпись и число строк. Один блок на оба уровня. */
+function GroupHeaderCell({
+  label,
+  count,
+  isCollapsed,
+  onToggle,
+}: {
+  label: string;
+  count: number;
+  isCollapsed: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <td className={cn(BALANCE_CELL_CLASS, TABLE_ROW_STYLES.groupHeaderCell, TABLE_ROW_STYLES.blockRail)}>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          className="p-0.5 rounded-sm text-muted-foreground transition-colors hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggle();
+          }}
+          title={isCollapsed ? "Раскрыть" : "Скрыть"}
+        >
+          {isCollapsed ? (
+            <ChevronRight className="h-4 w-4 shrink-0" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0" />
+          )}
+        </button>
+        <span>{label}</span>
+        <Badge variant="secondary" className={`${TABLE_ROW_DENSE.badge} font-bold`}>
+          &times;{count}
+        </Badge>
+      </div>
+    </td>
+  );
+}
+
 /**
  * Шапка артикула: сумма штук по всем складам, размерам и группам операций.
  *
@@ -241,13 +282,12 @@ function ArticleGroupRow({
   hideLocationColumn,
   onToggle,
 }: {
-  article: StockBalanceEntry;
+  article: StockBalanceArticleEntry;
   isCollapsed: boolean;
   hideLocationColumn: boolean;
   onToggle: () => void;
 }) {
   const cellClass = cn(BALANCE_CELL_CLASS, TABLE_ROW_STYLES.groupHeaderCell);
-  const rowsCount = articleRows(article).length;
   return (
     <tr
       data-testid={`stock-balance-article-${article.id}`}
@@ -256,29 +296,12 @@ function ArticleGroupRow({
       className={`cursor-pointer font-semibold ${TABLE_ROW_STYLES.defaultGroupHeader}`}
       onClick={onToggle}
     >
-      <td className={cn(cellClass, TABLE_ROW_STYLES.blockRail)}>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className="p-0.5 rounded-sm text-muted-foreground transition-colors hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggle();
-            }}
-            title={isCollapsed ? "Раскрыть" : "Скрыть"}
-          >
-            {isCollapsed ? (
-              <ChevronRight className="h-4 w-4 shrink-0" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0" />
-            )}
-          </button>
-          <span>{formatBalanceGroupLabel(article)}</span>
-          <Badge variant="secondary" className={`${TABLE_ROW_DENSE.badge} font-bold`}>
-            &times;{rowsCount}
-          </Badge>
-        </div>
-      </td>
+      <GroupHeaderCell
+        label={formatBalanceGroupLabel(article)}
+        count={articleRows(article).length}
+        isCollapsed={isCollapsed}
+        onToggle={onToggle}
+      />
       <td
         className={cn(cellClass, "font-mono")}
         title="Сумма по артикулу: все склады, размеры и операции"
@@ -326,29 +349,12 @@ function BalanceGroupRow({
       className={`cursor-pointer font-semibold ${TABLE_ROW_STYLES.defaultGroupHeader}`}
       onClick={onToggle}
     >
-      <td className={cn(cellClass, TABLE_ROW_STYLES.blockRail)}>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className="p-0.5 rounded-sm text-muted-foreground transition-colors hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggle();
-            }}
-            title={isCollapsed ? "Раскрыть" : "Скрыть"}
-          >
-            {isCollapsed ? (
-              <ChevronRight className="h-4 w-4 shrink-0" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0" />
-            )}
-          </button>
-          <span>{formatBalanceGroupLabel(group)}</span>
-          <Badge variant="secondary" className={`${TABLE_ROW_DENSE.badge} font-bold`}>
-            &times;{itemsCount}
-          </Badge>
-        </div>
-      </td>
+      <GroupHeaderCell
+        label={formatBalanceGroupLabel(group)}
+        count={itemsCount}
+        isCollapsed={isCollapsed}
+        onToggle={onToggle}
+      />
       {/* Сумма — серверная: группа уже не разрезана страницей, и складывать
           клиенту нечего. */}
       <td
@@ -571,6 +577,7 @@ export function StockBalancesPanel({
       locationId,
       locationIds: normalizedLocationIds,
       search: debouncedSearch.trim() || undefined,
+      group_by: "article",
       limit,
       offset,
       sort: balanceQueryParams.sort,
@@ -597,13 +604,13 @@ export function StockBalancesPanel({
   // Раскрытые группы — по ключу строки: смена страницы и сортировки не
   // захлопывает то, что оператор раскрыл. Ключи верхнего уровня (`article-`)
   // и складских строк (`row-`) не пересекаются.
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
   const displayItems = useMemo(
-    () => buildBalanceDisplayItems(articles, expandedGroups),
-    [articles, expandedGroups],
+    () => buildBalanceDisplayItems(articles, expandedKeys),
+    [articles, expandedKeys],
   );
-  const toggleGroup = useCallback((key: string) => {
-    setExpandedGroups((previous) => {
+  const toggleExpanded = useCallback((key: string) => {
+    setExpandedKeys((previous) => {
       const next = new Set(previous);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -617,20 +624,28 @@ export function StockBalancesPanel({
   // размера и операций нет, у её строк есть. Ответ без `rows` (старый контракт)
   // фильтруется по самому себе.
   const filterRows = useMemo(
-    () => articles.flatMap((article) => {
-      const rows = articleRows(article);
-      return rows.length ? rows : [article];
-    }),
+    () =>
+      articles.flatMap((entry) =>
+        isStockBalanceArticle(entry) ? entry.rows : [entry],
+      ),
     [articles],
   );
 
   // Список значений попапера — из описания колонок: читатель значения объявлен
   // в самой колонке (`cellValue`/`filterValuesFrom`), поэтому список и фильтр
   // берут одно значение (#322).
-  const uniqueValues: Partial<Record<BalanceSortField, string[]>> = useMemo(
-    () => buildColumnFilterValues(filterRows, stockBalanceColumns),
-    [filterRows],
-  );
+  const uniqueValues: Partial<Record<BalanceSortField, string[]>> = useMemo(() => {
+    const rowValues = buildColumnFilterValues(filterRows, stockBalanceColumns);
+    // «Количество» у артикула — сумма, а не количество складской строки:
+    // список фильтра обязан совпадать с тем, что напечатано в шапке.
+    const articleValues = buildColumnFilterValues(
+      articles.filter(isStockBalanceArticle),
+      stockBalanceColumns,
+    );
+    return articleValues.quantity
+      ? { ...rowValues, quantity: articleValues.quantity }
+      : rowValues;
+  }, [articles, filterRows]);
 
   const columnCount = hideLocationColumn ? 7 : 8;
 
@@ -713,7 +728,7 @@ export function StockBalancesPanel({
                           article={item.article}
                           isCollapsed={item.isCollapsed}
                           hideLocationColumn={hideLocationColumn}
-                          onToggle={() => toggleGroup(item.key)}
+                          onToggle={() => toggleExpanded(item.key)}
                         />
                       ) : item.kind === "group" ? (
                         <BalanceGroupRow
@@ -721,7 +736,7 @@ export function StockBalancesPanel({
                           group={item.group}
                           isCollapsed={item.isCollapsed}
                           hideLocationColumn={hideLocationColumn}
-                          onToggle={() => toggleGroup(`row-${balanceGroupKey(item.group)}`)}
+                          onToggle={() => toggleExpanded(`row-${balanceGroupKey(item.group)}`)}
                         />
                       ) : (
                         <BalanceItemRow

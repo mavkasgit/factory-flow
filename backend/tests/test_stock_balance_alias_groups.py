@@ -542,6 +542,10 @@ async def test_article_mode_sums_across_locations_dimensions_and_operations(
     article = body["balances"][0]
     assert article["balance_qty"] == "4286.000"
     assert article["alias_group_skus"] == ["ART-ALS-1290"]
+    # Артикул — отдельная модель: полей складской строки и items у него нет.
+    assert "items" not in article
+    assert "location_id" not in article
+    assert "dimensions" not in article
     # Складские строки — прежний контракт: сумма, участок, размер, операции.
     assert len(article["rows"]) == 4
     assert {row["location_id"] for row in article["rows"]} == {raw.id, finished.id, shot.id}
@@ -597,7 +601,7 @@ async def test_article_mode_paginates_and_sorts_by_article_total(
     )
     assert body["total"] == 2, body
     assert len(body["balances"]) == 1
-    assert body["balances"][0]["product_sku"] == "ART-PAGE-BIG"
+    assert body["balances"][0]["alias_group_skus"] == ["ART-PAGE-BIG"]
     assert body["balances"][0]["balance_qty"] == "100.000"
 
 
@@ -619,6 +623,79 @@ async def test_article_mode_filter_narrows_article_sum(
     assert len(body["balances"][0]["rows"]) == 1
 
 
+async def test_article_mode_quantity_filter_uses_article_total(
+    client: AsyncClient, session: AsyncSession,
+) -> None:
+    """«Кол-во» в article-режиме сравнивается с суммой артикула, не со строкой.
+
+    Две складские строки 60 + 40: фильтр ``100`` обязан найти артикул, а
+    фильтр ``60`` — нет, такого числа в шапке не напечатано.
+    """
+    user = await _make_user(session)
+    _auth(client, user)
+    first_loc = await _make_location(session, code="ART-QTY-1")
+    second_loc = await _make_location(session, code="ART-QTY-2")
+    product = await _make_product(session, sku="ART-QTY-A")
+    await _seed(session, product=product, location=first_loc, quantity=60, user_id=user.id)
+    await _seed(session, product=product, location=second_loc, quantity=40, user_id=user.id)
+
+    by_total = await _list_balances(
+        client,
+        group_by="article",
+        location_ids=[first_loc.id, second_loc.id],
+        quantity="100",
+    )
+    assert by_total["total"] == 1, by_total
+    assert by_total["balances"][0]["balance_qty"] == "100.000"
+
+    by_row = await _list_balances(
+        client,
+        group_by="article",
+        location_ids=[first_loc.id, second_loc.id],
+        quantity="60",
+    )
+    assert by_row["total"] == 0, by_row
+
+
+async def test_quantity_filter_accepts_comma_and_db_scale(
+    client: AsyncClient, session: AsyncSession,
+) -> None:
+    """«1,5» из панели находит 1.500 из БД: фильтр не зависит от разделителя."""
+    user = await _make_user(session)
+    _auth(client, user)
+    location = await _make_location(session, code="ART-QTY-FRAC")
+    product = await _make_product(session, sku="ART-QTY-FRAC-A")
+    await _seed(
+        session, product=product, location=location,
+        quantity=Decimal("1.5"), user_id=user.id,
+    )
+
+    body = await _list_balances(
+        client, group_by="article", location_id=location.id, quantity="1,5",
+    )
+    assert body["total"] == 1, body
+    assert body["balances"][0]["balance_qty"] == "1.500"
+
+
+@pytest.mark.parametrize("field", ["location", "operations", "product_id"])
+async def test_article_mode_rejects_hidden_sort_fields(
+    client: AsyncClient, session: AsyncSession, field: str,
+) -> None:
+    """Сортировать артикул по невидимым осям нельзя: сервер отвечает 400."""
+    user = await _make_user(session)
+    _auth(client, user)
+    location = await _make_location(session, code="ART-SORT")
+    product = await _make_product(session, sku="ART-SORT-A")
+    await _seed(session, product=product, location=location, quantity=10, user_id=user.id)
+
+    resp = await client.get(
+        "/api/stock/balance",
+        params={"group_by": "article", "sort": f"{field}:asc"},
+    )
+    assert resp.status_code == 400, resp.text
+    assert field in resp.text
+
+
 async def test_row_mode_remains_default(
     client: AsyncClient, session: AsyncSession,
 ) -> None:
@@ -634,4 +711,3 @@ async def test_row_mode_remains_default(
     body = await _list_balances(client, location_ids=[first_loc.id, second_loc.id])
     assert body["total"] == 2, body
     assert all(row["rows"] is None for row in body["balances"])
-

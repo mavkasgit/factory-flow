@@ -17,6 +17,7 @@ import {
 } from "@/shared/api/stock";
 import { buildColumnApiParams, buildColumnFilterValues } from "@/shared/lib/columnSpecs";
 import { stockBalanceColumns } from "@/shared/lib/stockBalanceColumns";
+import { queryKeys } from "@/shared/api/queryKeys";
 import { StockBalancesPanel } from "./StockBalancesPanel";
 
 function delay(ms: number): Promise<void> {
@@ -255,6 +256,26 @@ describe("StockBalancesPanel: группы эквивалентов приход
     expect(buildColumnApiParams({ sku: new Set(["SKU-B"]) }, {}, stockBalanceColumns)).toEqual({
       sku: "SKU-B",
     });
+  });
+
+  it("в article-режиме список фильтра «Количество» — суммы артикулов", () => {
+    const articleWithRows = entry(1, {
+      balance_qty: "100",
+      rows: [
+        entry(1, { balance_qty: "60", items: [item(1, { quantity: "60" })] }),
+        entry(2, { balance_qty: "40", items: [item(2, { quantity: "40" })] }),
+      ],
+    });
+
+    expect(buildColumnFilterValues([articleWithRows], stockBalanceColumns).quantity).toEqual([
+      "100",
+    ]);
+  });
+
+  it("ключ кэша остатков различает article и row", () => {
+    expect(queryKeys.stock.balances({ group_by: "article" })).not.toEqual(
+      queryKeys.stock.balances({ group_by: "row" }),
+    );
   });
 });
 

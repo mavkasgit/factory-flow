@@ -681,7 +681,28 @@ export type StockBalanceGroupRow = StockBalanceRow & {
   rows?: StockBalanceGroupRow[] | null;
 };
 
+/**
+ * Верхний уровень `group_by=article`: артикул остатков (группа эквивалентов
+ * плюс качество). Полей складской строки и `items` у него нет — только сумма
+ * и раскрытие в `rows`.
+ */
+export type StockBalanceArticleRow = {
+  id: number;
+  product_id: number;
+  quality_state: string;
+  balance_qty: string;
+  alias_group_key: number;
+  alias_group_skus: string[];
+  rows: StockBalanceGroupRow[];
+};
+
 /** Группы остатков с серверной суммой и раскрытием до SKU. */
+export function apiGetStockBalanceGroups(
+  params: { groupBy: "article"; search?: string; productId?: number; locationId?: number; limit?: number; offset?: number },
+): Promise<{ balances: StockBalanceArticleRow[]; total: number; limit: number; offset: number }>;
+export function apiGetStockBalanceGroups(
+  params?: { search?: string; productId?: number; locationId?: number; limit?: number; offset?: number; groupBy?: "row" },
+): Promise<{ balances: StockBalanceGroupRow[]; total: number; limit: number; offset: number }>;
 export async function apiGetStockBalanceGroups(
   params: {
     search?: string;
@@ -691,7 +712,12 @@ export async function apiGetStockBalanceGroups(
     offset?: number;
     groupBy?: "row" | "article";
   } = {},
-): Promise<{ balances: StockBalanceGroupRow[]; total: number; limit: number; offset: number }> {
+): Promise<{
+  balances: Array<StockBalanceGroupRow | StockBalanceArticleRow>;
+  total: number;
+  limit: number;
+  offset: number;
+}> {
   const query = new URLSearchParams();
   if (params.search) query.set("search", params.search);
   if (params.productId !== undefined) query.set("product_id", String(params.productId));
@@ -706,7 +732,7 @@ export async function apiGetStockBalanceGroups(
     throw new Error(`Get stock balance groups failed: ${res.statusText} (${res.status})`);
   }
   return res.json() as Promise<{
-    balances: StockBalanceGroupRow[];
+    balances: Array<StockBalanceGroupRow | StockBalanceArticleRow>;
     total: number;
     limit: number;
     offset: number;

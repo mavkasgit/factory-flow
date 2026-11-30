@@ -62,8 +62,41 @@ export type StockBalanceEntry = {
   rows?: StockBalanceEntry[] | null;
 };
 
+/**
+ * Верхний уровень `?group_by=article`: артикул остатков (группа эквивалентов
+ * плюс качество) с суммой по всем складам, размерам и операциям.
+ *
+ * Полей складской строки (участок, размер, операции) у него нет — внутри
+ * артикула они разные; раскрытие лежит в `rows`.
+ */
+export type StockBalanceArticleEntry = {
+  id: number;
+  product_id: number;
+  quality_state: StockBalanceEntry["quality_state"];
+  balance_qty: string;
+  alias_group_key: number;
+  alias_group_skus: string[];
+  rows: StockBalanceEntry[];
+};
+
+export type StockBalanceListEntry = StockBalanceEntry | StockBalanceArticleEntry;
+
+/** Артикул остатков — тот, у кого есть раскрытие `rows`. */
+export function isStockBalanceArticle(
+  entry: StockBalanceListEntry,
+): entry is StockBalanceArticleEntry {
+  return Array.isArray(entry.rows);
+}
+
+/** Минимум, нужный подписи группы: есть и у складской строки, и у артикула. */
+type StockBalanceAlias = {
+  product_id: number;
+  product_sku?: string | null;
+  alias_group_skus?: string[];
+};
+
 /** SKU группы: подпись сервера, а для ответа SKU-уровня — сам артикул. */
-export function balanceGroupSkus(balance: StockBalanceEntry): string[] {
+export function balanceGroupSkus(balance: StockBalanceAlias): string[] {
   if (balance.alias_group_skus?.length) return balance.alias_group_skus;
   return balance.product_sku ? [balance.product_sku] : [];
 }
@@ -75,7 +108,7 @@ export function balanceGroupSkus(balance: StockBalanceEntry): string[] {
  * артикула нет, и клиент не выбирает «главный». Один SKU подписи-пометки не
  * получает — это обычная строка артикула.
  */
-export function formatBalanceGroupLabel(balance: StockBalanceEntry): string {
+export function formatBalanceGroupLabel(balance: StockBalanceAlias): string {
   const skus = balanceGroupSkus(balance);
   if (skus.length === 0) return `#${balance.product_id}`;
   if (skus.length === 1) return skus[0];
@@ -298,7 +331,7 @@ export type StockBalancesParams = {
 };
 
 export type StockBalancesListResponse = {
-  balances: StockBalanceEntry[];
+  balances: StockBalanceListEntry[];
   total: number;
   limit: number;
   offset: number;
