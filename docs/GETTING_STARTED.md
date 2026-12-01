@@ -42,8 +42,12 @@ npm run dev
 
 Автоматически: Postgres в Docker → ожидание готовности → `alembic upgrade head` → backend `:8012` + frontend `:5172`.
 
-- Frontend: [http://localhost:5172](http://localhost:5172)
-- Swagger: [http://localhost:8012/docs](http://localhost:8012/docs)
+- Frontend: `http://localhost:5172`
+- Swagger: `http://localhost:8012/docs`
+
+Адреса локального стенда — код-инлайн, а не ссылки: они оживают только при
+запущенном `npm run dev`, и проверка внешних ссылок (`lychee`) не должна
+зависеть от того, поднят ли стенд.
 
 ## Шаг 5. Демо-данные (опционально)
 
