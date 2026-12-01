@@ -177,6 +177,14 @@ type AuditLogColumnValuesQueryKeyParams = {
   limit?: number;
 };
 
+/** Справочник значений колонки журнала действий (#541). */
+type ActionColumnValuesQueryKeyParams = {
+  column: string;
+  action_type?: string | null;
+  status?: string | null;
+  limit?: number;
+};
+
 /** Справочник значений колонки списка резервных копий (#540). */
 type BackupsColumnValuesQueryKeyParams = {
   column: string;
@@ -275,6 +283,12 @@ export const queryKeys = {
     all: ["actions"] as const,
     list: (params?: Record<string, unknown>) => ["actions", params ?? {}] as const,
     tree: (actionId: number) => ["actions", "tree", actionId] as const,
+    /**
+     * Справочник значений колонки журнала действий (#541). Живёт под тем же
+     * корнем: инвалидация журнала накрывает и его.
+     */
+    columnValues: (params: ActionColumnValuesQueryKeyParams) =>
+      ["actions", "column-values", params] as const,
   },
   users: {
     list: (params?: UsersListQueryKeyParams) => ["users", "list", params ?? {}] as const,

@@ -1,13 +1,16 @@
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useInRouterContext } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AMENDABLE_ACTION_TYPES,
+  getActionColumnValues,
+  type ActionColumnValuesParams,
   type ActionStatus,
   type GetActionsParams,
   type JournalAction,
 } from "@/shared/api/actions";
 import { invalidateAfter } from "@/shared/api/cacheInvalidation";
+import { queryKeys } from "@/shared/api/queryKeys";
 import {
   BackButton,
   Badge,
@@ -27,28 +30,35 @@ import {
   TABLE_ROW_DENSE,
   type FiltersPanelField,
 } from "@/shared/ui";
+import { useColumnValues } from "@/shared/hooks/useColumnValues";
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable";
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
 import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
+import { getAriaSort } from "@/shared/lib/multiSort";
 import { ROW_TONE_STRIPE, ROW_TONE_TEXT, rowToneFill } from "@/shared/lib/rowTones";
 import { fmtServerQty } from "@/shared/lib/quantityFormat";
 import { cn } from "@/shared/utils/cn";
 import { useActionsList } from "../hooks/useActions";
 import { JournalRowOperations } from "../components/JournalRowOperations";
 import {
+  ACTION_COLUMN_VALUE_FIELD,
   actionColumns,
   actionTypeLabel,
   getActionTone,
   statusBadge,
   statusLabel,
-  type ActionFilterField,
+  type ActionField,
 } from "../lib/actionColumns";
+import { buildActionSortParam } from "../lib/actionSortMapping";
 
 /**
  * Значения фильтра статуса: сервер их понимает все четыре, а страница не
  * должна показывать оператору только те, что попались на текущей странице.
  */
 const ALL_STATUSES = ["active", "reversed", "amended", "purged"] as const;
+
+/** Потолок справочника: тот же `le=1000` у ручки (#541). */
+const ACTION_COLUMN_VALUES_LIMIT = 1000;
 
 function formatDateTime(value: string | null) {
   if (!value) return "—";
@@ -63,8 +73,8 @@ function formatDateTime(value: string | null) {
  * бы правки этого кода.
  */
 function buildActionsApiParams(
-  columnFilters: Partial<Record<ActionFilterField, Set<string>>>,
-  columnSearchQueries: Partial<Record<ActionFilterField, string>>,
+  columnFilters: Partial<Record<ActionField, Set<string>>>,
+  columnSearchQueries: Partial<Record<ActionField, string>>,
 ): Pick<GetActionsParams, "action_type" | "status"> {
   const params = buildColumnApiParams(columnFilters, columnSearchQueries, actionColumns);
   return {
@@ -79,14 +89,19 @@ export function ActionsJournalPage() {
     columnFilters,
     columnSearchQueries,
     debouncedColumnSearchQueries,
+    sortConfigs,
+    handleSort,
     onColumnFilterChange,
     resetAll,
     hasActiveFilters,
-  } = useFilterableTable<ActionFilterField>();
+  } = useFilterableTable<ActionField>();
 
   const { page, setPage, limit, setLimit, limitOptions, getTotalPages, getRangeLabel } =
     usePaginatedTableQuery({
-      resetPageDeps: [debouncedColumnSearchQueries],
+      // Смена колонок и сортировки — другой набор строк: страница возвращается
+      // на первую, иначе оператор оказывается на «третьей странице» чужого
+      // порядка.
+      resetPageDeps: [debouncedColumnSearchQueries, columnFilters, sortConfigs],
     });
   const queryClient = useQueryClient();
   // `BackButton` зовёт `useNavigate`, который вне контекста роутера бросает
@@ -97,10 +112,87 @@ export function ActionsJournalPage() {
     page,
     page_size: limit,
     ...buildActionsApiParams(columnFilters, debouncedColumnSearchQueries),
+    // Сортировка уходит строкой `?sort=` (ADR-0034, #541). Пустой набор не
+    // даёт параметра: серверный дефолт остаётся прежним `id:desc`. Сеять
+    // дефолт в состояние нельзя — первый клик по другой колонке добавил бы её
+    // вторым приоритетом к уникальному `id`, и порядок бы не изменился.
+    sort: buildActionSortParam(sortConfigs),
   });
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
+
+  // Справочник значений колонки (#541): запрос уходит по открытию попапера, а
+  // не с загрузки страницы. Фильтр самой колонки снимается — иначе список
+  // схлопнулся бы к выбранному значению; соседний фильтр действует.
+  const [openColumnField, setOpenColumnField] = useState<ActionField | null>(null);
+
+  const columnValuesParams = useMemo<ActionColumnValuesParams | null>(() => {
+    if (!openColumnField) return null;
+    const column = ACTION_COLUMN_VALUE_FIELD[openColumnField];
+    if (!column) return null;
+    const filters = { ...columnFilters };
+    const searches = { ...debouncedColumnSearchQueries };
+    delete filters[openColumnField];
+    delete searches[openColumnField];
+    // Только реально выставленные параметры: `null` в объекте уехал бы в
+    // строку запроса как фильтр по несуществующему значению.
+    const apiParams = buildColumnApiParams(filters, searches, actionColumns);
+    return {
+      ...(apiParams.action_type !== undefined
+        ? { action_type: apiParams.action_type }
+        : {}),
+      ...(apiParams.status !== undefined
+        ? { status: apiParams.status as ActionStatus }
+        : {}),
+      column,
+      limit: ACTION_COLUMN_VALUES_LIMIT,
+    };
+  }, [openColumnField, columnFilters, debouncedColumnSearchQueries]);
+
+  const { data: openColumnValues, isFetching: isColumnValuesLoading } = useColumnValues({
+    queryKey: queryKeys.actions.columnValues(columnValuesParams ?? { column: "status" }),
+    queryFn: () => {
+      if (!columnValuesParams) {
+        throw new Error("Справочник запрошен без открытой колонки");
+      }
+      return getActionColumnValues(columnValuesParams);
+    },
+    enabled: columnValuesParams !== null,
+  });
+
+  const handleColumnOpenChange = useCallback((field: ActionField, open: boolean) => {
+    if (!ACTION_COLUMN_VALUE_FIELD[field]) return;
+    setOpenColumnField((current) => (open ? field : current === field ? null : current));
+  }, []);
+
+  const columnValuesByField = useMemo<Partial<Record<ActionField, string[]>>>(
+    () =>
+      openColumnField && openColumnValues
+        ? { [openColumnField]: openColumnValues.values }
+        : {},
+    [openColumnField, openColumnValues],
+  );
+
+  const columnValuesTotalByField = useMemo<
+    Partial<Record<ActionField, number>>
+  >(
+    () =>
+      openColumnField && openColumnValues
+        ? { [openColumnField]: openColumnValues.total }
+        : {},
+    [openColumnField, openColumnValues],
+  );
+
+  const columnValuesLoadingByField = useMemo<
+    Partial<Record<ActionField, boolean>>
+  >(
+    () =>
+      openColumnField && isColumnValuesLoading
+        ? { [openColumnField]: true }
+        : {},
+    [openColumnField, isColumnValuesLoading],
+  );
 
   const refresh = () => {
     // Домен `actions` покрывает и список журнала, и деревья цепочки —
@@ -127,7 +219,7 @@ export function ActionsJournalPage() {
    * шапки, поэтому «тип действия» из панели и из шапки не могут разойтись, а
    * угол сброса в шапке гасит оба сразу.
    */
-  const setSingleFilter = (field: ActionFilterField) => (value: string) =>
+  const setSingleFilter = (field: ActionField) => (value: string) =>
     onColumnFilterChange(field, value === "all" ? new Set() : new Set([value]));
 
   const typeFilterValue = [...(columnFilters.actionType ?? new Set())][0] ?? "all";
@@ -190,16 +282,9 @@ export function ActionsJournalPage() {
     TABLE_ROW_DENSE.headerCell,
   );
 
-  // Значения попаперов — из текущей страницы: список фильтра показывает то,
-  // что сервер уже отдал, иначе он врал бы про наличие таких действий.
-  const columnValues = useMemo(
-    () => ({
-      actionType: knownTypes,
-      status: [...ALL_STATUSES],
-    }),
-    [knownTypes],
-  );
-
+  // Значения попаперов приходят с сервера по всей выборке (#541): значение с
+  // соседней страницы иначе выглядело бы несуществующим. `knownTypes` выше
+  // остаётся источником для выпадающего списка панели, а не попапера.
   return (
     <div className="space-y-6" data-testid="actions-journal-page">
       <header className="page-header">
@@ -231,11 +316,31 @@ export function ActionsJournalPage() {
                 <th
                   key={column.id}
                   className={cn(headerCellClass, column.headerClassName)}
+                  aria-sort={
+                    column.sortField ? getAriaSort(sortConfigs, column.sortField) : undefined
+                  }
                 >
                   <DataTableColumnHeader
                     column={column}
                     bindColumn={bindColumn}
-                    values={column.filterField ? columnValues[column.filterField] : undefined}
+                    values={
+                      column.filterField
+                        ? columnValuesByField[column.filterField]
+                        : undefined
+                    }
+                    valuesTotal={
+                      column.filterField
+                        ? columnValuesTotalByField[column.filterField]
+                        : undefined
+                    }
+                    valuesLoading={
+                      column.filterField
+                        ? columnValuesLoadingByField[column.filterField]
+                        : undefined
+                    }
+                    onOpenChange={handleColumnOpenChange}
+                    currentSorts={sortConfigs}
+                    onSortChange={handleSort}
                   />
                 </th>
               ))}
