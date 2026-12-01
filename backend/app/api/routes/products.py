@@ -72,6 +72,7 @@ from app.services.source_names import (
     SourceNameConflictError,
     normalize_source_name,
     register_source_name,
+    suggest_products,
 )
 
 router = APIRouter(prefix="/products", tags=["products"])
@@ -1144,6 +1145,38 @@ async def search_products(
     stmt = stmt.limit(limit)
     rows = (await db.execute(stmt)).all()
     return [AliasSuggestion(id=r.id, sku=r.sku, name=r.name, is_paired_profile=r.is_paired_profile) for r in rows]
+
+
+class SourceNameSuggestionOut(BaseModel):
+    """Кандидат для сопоставления внешнего наименования (#525, спека §6)."""
+
+    id: int
+    sku: str
+    name: str
+
+
+@router.get(
+    "/source-name-suggestions", response_model=list[SourceNameSuggestionOut]
+)
+async def source_name_suggestions(
+    db: AsyncSession = Depends(get_db),
+    text: str = Query(
+        "",
+        max_length=500,
+        description="Текст строки источника; подсказки — вхождение имени артикула",
+    ),
+) -> list[SourceNameSuggestionOut]:
+    """До 10 артикулов, чьё имя входит в текст, — без автоматической привязки.
+
+    Права — как у чтения карточки: это подсказка оператору, а не изменение.
+    Пустой текст даёт пустой список: подсказывать «всё подряд» бессмысленно,
+    решение всё равно принимает человек (ADR-0089 п.3).
+    """
+    products = await suggest_products(db, text, limit=10)
+    return [
+        SourceNameSuggestionOut(id=product.id, sku=product.sku, name=product.name)
+        for product in products
+    ]
 
 
 @router.post(
