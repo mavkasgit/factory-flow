@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import READER_ROLES, get_current_user, require_role
+from app.api.deps import READER_ROLES, WRITER_ROLES, get_current_user, require_role
 from app.core.database import get_db
 from app.models.imports import ImportFile
 from app.models.user import User, UserRole
@@ -26,6 +26,7 @@ from app.reversal import errors
 from app.reversal.service import reversal_service
 from app.stock import import_history as history
 from app.stock.import_history import ImportHistoryError
+from app.stock.import_row_resolve import resolve_import_row
 
 router = APIRouter(prefix="/stock/import", tags=["stock-import-history"])
 
@@ -100,6 +101,12 @@ class HideIn(BaseModel):
     reason: str | None = None
 
 
+class ResolveRowIn(BaseModel):
+    """Артикул, выбранный оператором для нераспознанной строки (#525)."""
+
+    product_id: int
+
+
 def _batch_out(view: history.BatchView) -> ImportBatchOut:
     return ImportBatchOut(
         batch_id=view.batch_id,
@@ -157,9 +164,10 @@ def _row_out(view: history.RowView) -> ImportRowOut:
 
 
 def _history_error(exc: ImportHistoryError) -> HTTPException:
-    return HTTPException(
-        status_code=exc.status_code, detail={"code": exc.code, "error": str(exc)}
-    )
+    detail = {"code": exc.code, "error": str(exc)}
+    # Оба SKU при конфликте привязок (#525): клиент не разбирает текст.
+    detail.update(exc.details)
+    return HTTPException(status_code=exc.status_code, detail=detail)
 
 
 @router.get(
@@ -214,6 +222,41 @@ async def get_import_batch(
     return ImportBatchDetailOut(
         batch=_batch_out(view), rows=[_row_out(r) for r in rows]
     )
+
+
+@router.post(
+    "/remainders/batches/{batch_id}/rows/{row_id}/resolve",
+    response_model=ImportRowOut,
+    dependencies=[Depends(require_role(list(WRITER_ROLES)))],
+)
+async def resolve_import_batch_row(
+    batch_id: int,
+    row_id: int,
+    payload: ResolveRowIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> ImportRowOut:
+    """Сопоставить нераспознанную строку с артикулом (#525, ADR-0089).
+
+    Права — как у применения импорта: это решение по данным склада, а не
+    просмотр истории. Наименование источника регистрируется в
+    ``product_source_names``, строка переходит в ``valid``; при конфликте
+    с привязкой кода 1С — ``409`` и оба SKU, без перепривязки.
+    """
+    try:
+        await resolve_import_row(
+            db, batch_id, row_id, payload.product_id, user=current_user
+        )
+        rows = await history.get_batch_rows(db, batch_id)
+    except ImportHistoryError as exc:
+        raise _history_error(exc) from exc
+    view = next((r for r in rows if r.row_id == row_id), None)
+    if view is None:  # pragma: no cover - строка прочитана и обновлена выше
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "row_not_found", "error": "Строка импорта не найдена"},
+        )
+    return _row_out(view)
 
 
 @router.get(

@@ -53,10 +53,21 @@ BLOCK_HIDDEN = "batch_hidden"
 class ImportHistoryError(Exception):
     """Ошибка операции над историей импорта (→ 400/404/409 на API)."""
 
-    def __init__(self, message: str, *, code: str, status_code: int = 409) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str,
+        status_code: int = 409,
+        details: dict | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.status_code = status_code
+        # Дополнительные поля для тела ответа (например, оба SKU при
+        # конфликте привязок, #525). Плоский ``detail`` API смешивает их с
+        # ``code``/``error`` — клиент не разбирает текст сообщения.
+        self.details = details or {}
 
 
 @dataclass(slots=True)

@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.product import Product, ProductSourceName
+from app.services.import_normalization import canonicalize_1c_code
 
 #: Неразрывный пробел из выгрузок 1С/Excel.
 _NBSP = "\u00a0"
@@ -59,6 +60,42 @@ def is_service_row(name: str | None) -> bool:
     if not normalized:
         return True
     return normalized.startswith(_SERVICE_ROW_PREFIXES)
+
+
+def source_name_from_row(
+    *,
+    sku: str | None,
+    source_code: str | None,
+    raw_values: list[str] | None,
+) -> str:
+    """Как источник назвал позицию строки истории импорта (#525).
+
+    Ручной шаблон (кода 1С нет): наименование источника — ячейка «Артикул»,
+    история хранит её в ``sku``. ОСВ 1С: «Артикул» в истории — найденный
+    артикул, а исходный текст лежит только в ``raw_values``; имя стоит сразу
+    за кодом номенклатуры — той же соседней колонкой, по которой шапку
+    находит ``detect_1c_osv``. Код сравнивается канонической формой
+    (:func:`canonicalize_1c_code`): ведущие нули и Excel-хвост ``.0`` не
+    делают ячейку другой.
+
+    Возвращает пустую строку, когда имени в строке нет: дальше привязывать
+    нечего, и вызывающий обязан отказать, а не угадывать.
+    """
+    if source_code is None:
+        return (sku or "").strip()
+
+    raw = [str(cell).strip() if cell is not None else "" for cell in (raw_values or [])]
+    canonical = canonicalize_1c_code(source_code)
+    if canonical is None:
+        return ""
+    for index, cell in enumerate(raw):
+        if canonicalize_1c_code(cell) != canonical:
+            continue
+        for candidate in raw[index + 1 :]:
+            if candidate:
+                return candidate
+        break
+    return ""
 
 
 class SourceNameConflictError(ValueError):
@@ -151,5 +188,6 @@ __all__ = [
     "is_service_row",
     "normalize_source_name",
     "register_source_name",
+    "source_name_from_row",
     "suggest_products",
 ]
