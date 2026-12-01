@@ -240,6 +240,10 @@ export type SectionsSummaryResponse = {
 export type PlantOverviewTotals = SectionPlanProgress & {
   in_progress_tasks: number;
   waiting_tasks: number;
+  /** Открытые задания, которых нет ни в одном дневном плане. */
+  off_plan_tasks: number;
+  /** Плановое количество тех же заданий (Decimal строкой). */
+  off_plan_quantity: string;
   transfers_ready: number;
   transfer_pairs_count: number;
 };
@@ -262,6 +266,10 @@ export type PlantOverviewSection = SectionPlanProgress & {
   icon_color: string | null;
   in_progress_tasks: number;
   waiting_tasks: number;
+  /** Открытые задания участка вне дневных планов: доли их не считают. */
+  off_plan_tasks: number;
+  /** Плановое количество тех же заданий (Decimal строкой). */
+  off_plan_quantity: string;
   incoming_transfers: number;
   /** Крупнейшие позиции открытых планов участка, по плану в штуках. */
   top_tasks: PlantOverviewTopTask[];
