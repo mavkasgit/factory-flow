@@ -226,8 +226,6 @@ def upgrade() -> None:
     # --- DATA ---
     _migrate_aliases_to_registry()
 
-    # --- TRIGGERS ---
-
 
 def downgrade() -> None:
     # --- DATA ---
