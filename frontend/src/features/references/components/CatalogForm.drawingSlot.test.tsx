@@ -1,5 +1,5 @@
-// #463: полный просмотр открывается чертежом, переключатель ведёт на фото,
-// чужой чертёж помечен бейджем (ADR-0078).
+// #463: полный просмотр открывает тот слот, по которому кликнули, чужой чертёж
+// помечен бейджем (ADR-0078). Отдельной кнопки «Открыть полностью» нет.
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -123,17 +123,17 @@ describe("CatalogForm: слот чертежа", () => {
     );
   });
 
-  it("полный просмотр открывается чертежом, если он есть", () => {
+  it("клик по чертежу открывает чертёж", () => {
     renderForm();
 
-    fireEvent.click(screen.getByRole("button", { name: "Открыть полностью" }));
+    fireEvent.click(screen.getByRole("button", { name: "Открыть чертёж полностью" }));
 
     expect(screen.getByAltText(product.name).getAttribute("src")).toBe(
       "/static/products/033_drawing.jpg?v=dwg-1",
     );
   });
 
-  it("без чертежа полный просмотр открывает фото", () => {
+  it("без чертежа клик по фото открывает фото", () => {
     render(
       <MemoryRouter>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -151,7 +151,7 @@ describe("CatalogForm: слот чертежа", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Открыть полностью" }));
+    fireEvent.click(screen.getByRole("button", { name: "Открыть фото полностью" }));
 
     expect(screen.getByAltText("Без чертежа").getAttribute("src")).toBe(
       "/static/products/033_full.jpg?v=full-1",

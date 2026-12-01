@@ -790,8 +790,11 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
       : localPhotoDrawing;
   const visualOrigin = localVisualOrigin === undefined ? product?.visual_origin : localVisualOrigin;
   const drawingFromAlias = Boolean(drawingPhotoUrl) && visualOrigin === "alias";
-  // Полный просмотр открывается чертежом, если он есть; иначе фото (ADR-0078).
-  const fullscreenUrl = drawingPhotoUrl ?? fullPhotoUrl ?? thumbPhotoUrl;
+  // Полный просмотр открывает тот слот, по которому кликнули: у каждого
+  // изображения своя роль, «главной» картинки больше нет (ADR-0078).
+  const openFullscreen = (url: string | null) => {
+    if (url) setFullscreenPhoto(url);
+  };
   const anySlotBusy = Object.values(slotOperations).some((operation) => operation.busy !== null);
 
   return (
@@ -813,18 +816,22 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
             aria-label="Фото изделия"
             className="rounded-lg border bg-muted/20 p-3 space-y-3"
           >
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-medium">Фото изделия</h3>
-              <span className="text-[11px] text-muted-foreground">{PHOTO_SLOT_HINT}</span>
-            </div>
+            <h3 className="text-sm font-medium">Фото изделия</h3>
 
             <div
               className={cn(
                 "relative w-full h-56 bg-muted rounded-lg flex items-center justify-center overflow-hidden transition-all",
                 fullPhotoUrl && "cursor-pointer hover:ring-2 ring-primary",
               )}
-              onClick={() => {
-                if (fullPhotoUrl) setFullscreenPhoto(fullPhotoUrl);
+              role={fullPhotoUrl ? "button" : undefined}
+              tabIndex={fullPhotoUrl ? 0 : undefined}
+              aria-label={fullPhotoUrl ? "Открыть фото полностью" : undefined}
+              onClick={() => openFullscreen(fullPhotoUrl)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  openFullscreen(fullPhotoUrl);
+                }
               }}
             >
               {fullPhotoUrl ? (
@@ -887,8 +894,15 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
                   "relative w-16 h-16 shrink-0 bg-muted rounded-lg flex items-center justify-center overflow-hidden transition-all",
                   thumbPhotoUrl && "cursor-pointer hover:ring-2 ring-primary",
                 )}
-                onClick={() => {
-                  if (thumbPhotoUrl) setFullscreenPhoto(thumbPhotoUrl);
+                role={thumbPhotoUrl ? "button" : undefined}
+                tabIndex={thumbPhotoUrl ? 0 : undefined}
+                aria-label={thumbPhotoUrl ? "Открыть превью полностью" : undefined}
+                onClick={() => openFullscreen(thumbPhotoUrl)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    openFullscreen(thumbPhotoUrl);
+                  }
                 }}
               >
                 {thumbPhotoUrl ? (
@@ -950,16 +964,13 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
             aria-label="Чертёж"
             className="rounded-lg border bg-muted/20 p-3 space-y-3"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
               <h3 className="text-sm font-medium">Чертёж</h3>
-              <div className="flex items-center gap-2">
-                {drawingFromAlias && (
-                  <Badge variant="outline" className="text-[10px]">
-                    Чертёж алиаса
-                  </Badge>
-                )}
-                <span className="text-[11px] text-muted-foreground">{PHOTO_SLOT_HINT}</span>
-              </div>
+              {drawingFromAlias && (
+                <Badge variant="outline" className="text-[10px]">
+                  Чертёж алиаса
+                </Badge>
+              )}
             </div>
 
             <div
@@ -967,8 +978,15 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
                 "relative w-full h-56 bg-muted rounded-lg flex items-center justify-center overflow-hidden transition-all",
                 drawingPhotoUrl && "cursor-pointer hover:ring-2 ring-primary",
               )}
-              onClick={() => {
-                if (drawingPhotoUrl) setFullscreenPhoto(drawingPhotoUrl);
+              role={drawingPhotoUrl ? "button" : undefined}
+              tabIndex={drawingPhotoUrl ? 0 : undefined}
+              aria-label={drawingPhotoUrl ? "Открыть чертёж полностью" : undefined}
+              onClick={() => openFullscreen(drawingPhotoUrl)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  openFullscreen(drawingPhotoUrl);
+                }
               }}
             >
               {drawingPhotoUrl ? (
@@ -1025,19 +1043,6 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
               </p>
             )}
           </section>
-
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            disabled={!fullscreenUrl}
-            onClick={() => {
-              if (fullscreenUrl) setFullscreenPhoto(fullscreenUrl);
-            }}
-          >
-            <Maximize2 className="w-4 h-4 mr-2" />
-            Открыть полностью
-          </Button>
 
           {isCreate && (
             <p className="text-xs text-muted-foreground text-center">
