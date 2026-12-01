@@ -139,7 +139,7 @@ describe("CatalogForm: внешние наименования", () => {
 
   it("показывает причину конфликта 409, а не глотает ошибку", async () => {
     const detail =
-      "Наименование 'У5050' уже привязано к артикулу 52; перепривязка — отдельное действие";
+      "Наименование 'У5050' уже привязано к артикулу ЧУЖОЙ-52; перепривязка — отдельное действие";
     vi.mocked(addSourceName).mockRejectedValue(conflictError(detail));
 
     renderForm(makeProduct());
@@ -149,6 +149,6 @@ describe("CatalogForm: внешние наименования", () => {
     });
     fireEvent.click(sourceNamesSection().getByRole("button", { name: "Добавить внешнее наименование" }));
 
-    expect(await screen.findByText(/уже привязано к артикулу 52/)).toBeTruthy();
+    expect(await screen.findByText(/уже привязано к артикулу ЧУЖОЙ-52/)).toBeTruthy();
   });
 });
