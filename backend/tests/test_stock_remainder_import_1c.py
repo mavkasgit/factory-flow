@@ -24,13 +24,19 @@ from app.models import (
     ProductType,
     Section,
 )
+from app.services.source_names import (
+    normalize_source_name,
+    register_source_name,
+)
 from app.stock.import_1c_osv import (
-    _norm_cell,
+    _lookup_1c_products,
     detect_1c_osv,
     detect_manual_template,
+    parse_1c_osv_rows,
     parse_length_from_name,
     parse_pcs_length_from_name,
     parse_remainders_1c_osv,
+    resolve_1c_osv_quantities,
     resolve_normal_length,
 )
 from app.stock.import_service import parse_remainders_excel
@@ -234,7 +240,7 @@ def test_detect_1c_osv_rejects_manual_template() -> None:
 
 
 async def test_parse_osv_skips_totals_group_codes_and_empty_quantities() -> None:
-    """Итоги, групповые счета (10.1) и пустые количества в предпросмотр не идут."""
+    """Групповые счета и пустые количества не идут; «Итого» — пропуск."""
     rows = _osv_rows([
         _osv_row("10.1", "Сырьё, группа", "м", 500),
         _osv_row("", "Итого:", None, 500),
@@ -247,18 +253,30 @@ async def test_parse_osv_skips_totals_group_codes_and_empty_quantities() -> None
         _make_workbook_sheets([("Склад сырой", rows)]).getvalue()
     )
 
-    assert [item.source_code for item in items] == ["20933", "20935"]
-    assert summary.total == 2
-    assert items[0].source_name == "Кант 26мм 2,70м (ЮП-2616)"
-    assert items[0].source_unit == "м"
-    assert items[0].source_quantity_m == pytest.approx(100.0)
-    assert items[1].source_unit == "шт"
+    products = [item for item in items if item.source_code]
+    assert [item.source_code for item in products] == ["20933", "20935"]
+    service = next(item for item in items if item.source_name == "Итого:")
+    assert service.status == "skipped"
+    assert service.skip_reason == "service_row"
+    assert summary.total == 3
+    assert summary.skipped == 1
+    assert summary.valid == 2
+    assert summary.invalid == 0
+    assert products[0].source_name == "Кант 26мм 2,70м (ЮП-2616)"
+    assert products[0].source_unit == "м"
+    assert products[0].source_quantity_m == pytest.approx(100.0)
+    assert products[1].source_unit == "шт"
     # До матча артикула нет: sku заполняется только привязкой.
-    assert items[0].product_id is None
+    assert products[0].product_id is None
 
 
-async def test_parse_osv_skips_numeric_group_code_without_name() -> None:
-    """Счёт/итог с числовым кодом и пустым наименованием — не позиция."""
+async def test_parse_osv_empty_name_is_service_row() -> None:
+    """Пустое наименование ОСВ — ``skipped/service_row``, а не тихий ``continue``.
+
+    Строка 1С с кодом и количеством, но без названия — групповой счёт/итог:
+    оператор должен видеть, что строка разобрана и пропущена, а не искать
+    её в файле (спека §5.1).
+    """
     rows = _osv_rows([
         _osv_row("10", None, "м", 500),
         _osv_row("20933", "Кант 26мм 2,70м (ЮП-2616)", "м", 100),
@@ -268,8 +286,14 @@ async def test_parse_osv_skips_numeric_group_code_without_name() -> None:
         _make_workbook_sheets([("Склад сырой", rows)]).getvalue()
     )
 
-    assert [item.source_code for item in items] == ["20933"]
-    assert summary.total == 1
+    assert [item.source_code for item in items] == ["10", "20933"]
+    service = items[0]
+    assert service.status == "skipped"
+    assert service.skip_reason == "service_row"
+    assert service.errors == []
+    assert summary.total == 2
+    assert summary.skipped == 1
+    assert summary.valid == 1
 
 
 async def test_parse_osv_takes_quantity_from_final_balance() -> None:
@@ -616,7 +640,6 @@ def test_resolve_normal_length_without_name_several_without_primary_is_error() -
 
 
 def _items(data_rows: list[list]) -> list:
-    from app.stock.import_1c_osv import parse_1c_osv_rows
 
     items, _summary = parse_1c_osv_rows(_osv_rows(data_rows))
     return items
@@ -624,7 +647,6 @@ def _items(data_rows: list[list]) -> list:
 
 async def test_lookup_1c_matches_by_code(session: AsyncSession) -> None:
     """Код номенклатуры 1С (20933.0 → 20933) ведёт к артикулу."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     product = await _make_product(session, "ЮП-2616", name="Кант универсальный")
     await _bind_1c_code(session, product, "20933")
@@ -643,7 +665,6 @@ async def test_lookup_1c_matches_by_code(session: AsyncSession) -> None:
 
 async def test_lookup_1c_matches_sku_in_name_and_keeps_canon(session: AsyncSession) -> None:
     """`#033-00 (ЮП-2630)` — две записи одной группы → канон группы."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     canon = await _make_product(session, "033", aliases=["ЮП-2630"])
     alias = await _make_product(session, "ЮП-2630")
@@ -661,7 +682,6 @@ async def test_lookup_1c_matches_sku_in_name_and_keeps_canon(session: AsyncSessi
 
 async def test_lookup_1c_matches_dashless_spelling_in_name(session: AsyncSession) -> None:
     """Написание без дефиса узнаётся как тот же SKU: ALS1291 → ALS-1291."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     product = await _make_product(session, "ALS-1291")
     items = _items([
@@ -679,11 +699,12 @@ async def test_lookup_1c_matches_dashless_spelling_in_name(session: AsyncSession
     assert items[0].status == "valid"
 
 
-async def test_lookup_1c_matches_alias_text_in_name(session: AsyncSession) -> None:
-    """Алиас, которого нет отдельным SKU, узнаётся в наименовании."""
-    from app.stock.import_1c_osv import _lookup_1c_products
-
-    product = await _make_product(session, "KANT-26", aliases=["СТАРЫЙ-КОД"])
+async def test_lookup_1c_matches_registered_name_in_name(
+    session: AsyncSession,
+) -> None:
+    """Написание, которого нет отдельным SKU, узнаётся через реестр (§3)."""
+    product = await _make_product(session, "KANT-26")
+    await register_source_name(session, product.id, "Кант (СТАРЫЙ-КОД) 2,7")
     items = _items([
         _osv_row("20999", "Кант (СТАРЫЙ-КОД) 2,7", "м", 100),
     ])
@@ -694,9 +715,21 @@ async def test_lookup_1c_matches_alias_text_in_name(session: AsyncSession) -> No
     assert items[0].status == "valid"
 
 
+async def test_lookup_1c_aliases_are_not_spellings(session: AsyncSession) -> None:
+    """``aliases`` — эквивалентность пула, а не написание: токеном не матчатся."""
+    await _make_product(session, "KANT-26", aliases=["СТАРЫЙ-КОД"])
+    items = _items([
+        _osv_row("20999", "Кант (СТАРЫЙ-КОД) 2,7", "м", 100),
+    ])
+
+    await _lookup_1c_products(session, items)
+
+    assert items[0].product_id is None
+    assert items[0].status == "invalid"
+
+
 async def test_lookup_1c_different_groups_is_ambiguous(session: AsyncSession) -> None:
     """Кандидаты из разных групп эквивалентов — ошибка «неоднозначно»."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     await _make_product(session, "ALS-1103")
     await _make_product(session, "ЮП-3773")
@@ -713,7 +746,6 @@ async def test_lookup_1c_different_groups_is_ambiguous(session: AsyncSession) ->
 
 async def test_lookup_1c_without_match_reports_code(session: AsyncSession) -> None:
     """Ни кода, ни артикула в наименовании — ошибка с кодом из файла."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     items = _items([
         _osv_row("16944", "Упаковка пакет 40*60", "шт", 100),
@@ -729,7 +761,6 @@ async def test_lookup_1c_without_match_reports_code(session: AsyncSession) -> No
 
 async def test_lookup_1c_code_conflicts_with_name_group(session: AsyncSession) -> None:
     """Код привязан к одной группе, наименование указывает на другую."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     bound = await _make_product(session, "ЮП-2616")
     await _make_product(session, "АТ-7121")
@@ -749,7 +780,6 @@ async def test_lookup_1c_code_conflicts_with_name_group(session: AsyncSession) -
 
 async def test_lookup_1c_exact_name_warns(session: AsyncSession) -> None:
     """Точное наименование артикула — матч с предупреждением."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     product = await _make_product(
         session, "KANT-26", name="Кант универсальный 26мм"
@@ -769,7 +799,6 @@ async def test_lookup_1c_exact_name_ignores_nbsp_and_extra_spaces(
     session: AsyncSession,
 ) -> None:
     """Точное имя: NBSP и двойные пробелы в БД не мешают нормализованному имени."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     product = await _make_product(
         session, "KANT-NBSP", name="Кант\u00a0универсальный  26мм"
@@ -789,7 +818,6 @@ async def test_lookup_1c_code_conflict_lists_all_group_candidates(
     session: AsyncSession,
 ) -> None:
     """Конфликт кода и группы перечисляет всех кандидатов, а не первого."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     bound = await _make_product(session, "ЮП-2616")
     await _bind_1c_code(session, bound, "16944")
@@ -813,7 +841,6 @@ async def test_lookup_1c_code_conflict_lists_all_group_candidates(
 
 
 async def _resolve_quantities(session: AsyncSession, items: list) -> None:
-    from app.stock.import_1c_osv import _lookup_1c_products, resolve_1c_osv_quantities
 
     await _lookup_1c_products(session, items)
     await resolve_1c_osv_quantities(session, items)
@@ -852,7 +879,6 @@ async def test_lookup_1c_padded_codes_bound_to_different_products_is_error(
     await _bind_1c_code(session, second, "14471")
     items = _items([_osv_row("14471", "Профиль 2,7", "м", 10)])
 
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     await _lookup_1c_products(session, items)
 
@@ -1729,10 +1755,10 @@ def _skipped_entry(
     reason: str = "not_mes",
     note: str | None = None,
 ) -> Product1CSkipped:
-    """Запись реестра: ``name_norm`` — той же нормализацией, что и импорт."""
+    """Запись реестра: ``name_norm`` — той же нормализацией §4, что и импорт."""
     return Product1CSkipped(
         code=code,
-        name_norm=_norm_cell(name) if name else None,
+        name_norm=normalize_source_name(name) if name else None,
         reason=reason,
         note=note,
         decided_by="test",
@@ -1743,7 +1769,6 @@ async def test_lookup_1c_registry_skips_by_code_with_reason(
     session: AsyncSession,
 ) -> None:
     """Код в реестре: строка не ошибка, статус ``skipped`` и причина в строке."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     session.add(
         _skipped_entry(
@@ -1770,7 +1795,6 @@ async def test_lookup_1c_registry_skips_by_name_when_code_changed(
     session: AsyncSession,
 ) -> None:
     """Код в 1С сменился: позиция находится по нормализованному имени."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     session.add(
         _skipped_entry(
@@ -1791,12 +1815,10 @@ async def test_lookup_1c_registry_skips_by_name_when_code_changed(
     assert items[0].errors == []
 
 
-async def test_lookup_1c_catalog_wins_over_registry(
+async def test_lookup_1c_skipped_beats_catalog_match(
     session: AsyncSession,
 ) -> None:
-    """Артикул, заведённый позже, выигрывает: код в реестре не глушит матч."""
-    from app.stock.import_1c_osv import _lookup_1c_products
-
+    """«Не наше» побеждает и код, и найденный артикул — до любых матчей (§5.2)."""
     product = await _make_product(session, "ЮП-2616", name="Кант универсальный")
     await _bind_1c_code(session, product, "20933")
     session.add(
@@ -1806,36 +1828,57 @@ async def test_lookup_1c_catalog_wins_over_registry(
 
     await _lookup_1c_products(session, items)
 
-    assert items[0].status == "valid"
-    assert items[0].product_id == product.id
-    assert items[0].skip_reason is None
+    assert items[0].status == "skipped"
+    assert items[0].product_id is None
+    assert items[0].skip_reason == "no_catalog"
+    assert items[0].errors == []
 
 
-async def test_lookup_1c_registry_does_not_silence_ambiguity(
+async def test_lookup_1c_skipped_beats_ambiguity(
     session: AsyncSession,
 ) -> None:
-    """Неоднозначность каталога — ошибка, даже если код записан в реестре."""
-    from app.stock.import_1c_osv import _lookup_1c_products
-
+    """Неоднозначность каталога не перебивает «не наше»: исключение первично."""
     await _make_product(session, "ALS-1103")
     await _make_product(session, "ЮП-3773")
     session.add(
-        _skipped_entry(code="16944", name="Кант (ALS-1103 / ЮП-3773)", reason="no_catalog")
+        _skipped_entry(
+            code="16944", name="Кант (ALS-1103 / ЮП-3773)", reason="no_catalog"
+        )
     )
     items = _items([_osv_row("16944", "Кант (ALS-1103 / ЮП-3773)", "м", 100)])
 
     await _lookup_1c_products(session, items)
 
-    assert items[0].status == "invalid"
-    assert items[0].skip_reason is None
-    assert items[0].errors == ["Артикул неоднозначен: ALS-1103, ЮП-3773"]
+    assert items[0].status == "skipped"
+    assert items[0].skip_reason == "no_catalog"
+    assert items[0].errors == []
+
+
+async def test_lookup_1c_skipped_by_code_beats_name_match(
+    session: AsyncSession,
+) -> None:
+    """Код в реестре исключений важнее артикула, найденного в наименовании."""
+    await _make_product(session, "СПУТНИК-1")
+    session.add(
+        _skipped_entry(
+            code="10107", name="Уголок 50*50 (СПУТНИК-1)", reason="not_mes"
+        )
+    )
+    items = _items([
+        _osv_row("10107", "Уголок 50*50 (СПУТНИК-1)", "шт", 10),
+    ])
+
+    await _lookup_1c_products(session, items)
+
+    assert items[0].status == "skipped"
+    assert items[0].product_id is None
+    assert items[0].skip_reason == "not_mes"
 
 
 async def test_lookup_1c_registry_does_not_hide_row_errors(
     session: AsyncSession,
 ) -> None:
     """Отрицательный остаток остаётся ошибкой: реестр не отменяет разбор данных."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     session.add(_skipped_entry(code="16944", name="Упаковка пакет", reason="not_mes"))
     items = _items([_osv_row("16944", "Упаковка пакет", "шт", -5)])
@@ -1852,12 +1895,10 @@ async def test_preview_osv_counts_skipped_and_filters_by_it(
 ) -> None:
     """Предпросмотр: отдельный счётчик ``skipped``, фильтр, причина в строке.
 
-    Каталог главнее реестра — строка с кодом, привязанным к артикулу, остаётся
-    valid, хотя тот же код есть в реестре.
+    Реестр исключений первичен (спека §5.2): строка, записанная как «не наша»,
+    остаётся ``skipped`` даже если её код успел привязаться к артикулу.
     """
     await _make_section(session, "RAW_STOCK", "Склад сырья")
-    product = await _make_product(session, "KANT-OK", lengths=[(2700, None, True)])
-    await _bind_1c_code(session, product, "20933")
     session.add_all([
         _skipped_entry(code="20933", name="Кант 2,70м", reason="no_catalog"),
         _skipped_entry(
@@ -1882,15 +1923,15 @@ async def test_preview_osv_counts_skipped_and_filters_by_it(
     body = resp.json()
     assert body["summary"] == {
         "total": 3,
-        "valid": 1,
-        "skipped": 1,
+        "valid": 0,
+        "skipped": 2,
         "invalid": 1,
-        "quantity_total": 1000,
+        "quantity_total": 0,
     }
 
     by_code = {item["source_code"]: item for item in body["items"]}
-    assert by_code["20933"]["status"] == "valid"
-    assert by_code["20933"]["product_id"] == product.id
+    assert by_code["20933"]["status"] == "skipped"
+    assert by_code["20933"]["product_id"] is None
     skipped = by_code["16944"]
     assert skipped["status"] == "skipped"
     assert skipped["errors"] == []
@@ -1907,8 +1948,11 @@ async def test_preview_osv_counts_skipped_and_filters_by_it(
 
     assert resp.status_code == 200, resp.text
     filtered = resp.json()
-    assert filtered["items_total"] == 1
-    assert [item["source_code"] for item in filtered["items"]] == ["16944"]
+    assert filtered["items_total"] == 2
+    assert [item["source_code"] for item in filtered["items"]] == [
+        "20933",
+        "16944",
+    ]
 
 
 async def test_preview_osv_counts_zero_balance_as_skipped(
@@ -1962,7 +2006,6 @@ async def test_lookup_1c_matches_pf_variant_of_suffixed_sku(
     session: AsyncSession,
 ) -> None:
     """``ЮП-2464-01 ПФ`` узнаёт ``ЮП-2464-1``: исполнение не меняет позицию."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     product = await _make_product(
         session, "ЮП-2464-1", lengths=[(2500.0, 2540.0, True)]
@@ -1983,7 +2026,6 @@ async def test_lookup_1c_pf_variant_ambiguous_for_two_suffixes(
     session: AsyncSession,
 ) -> None:
     """Две карточки на одну базу (``-1`` и ``-5``) — неоднозначность, не выбор."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     await _make_product(session, "ЮП-2464-1")
     await _make_product(session, "ЮП-2464-5")
@@ -2000,7 +2042,6 @@ async def test_lookup_1c_variant_base_ignores_supplier_zero_suffix(
     session: AsyncSession,
 ) -> None:
     """«-00» — код поставщика, а не исполнение: токен без суффикса не цепляет."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     await _make_product(session, "ЮП-033-00")
     items = _items([_osv_row("20999", "Профиль (ЮП-033) 2,7", "м", 100)])
@@ -2015,7 +2056,6 @@ async def test_lookup_1c_paren_article_does_not_fall_back_to_supplier_code(
     session: AsyncSession,
 ) -> None:
     """Скобки главнее: если артикул в скобках не найден, `#318-00` не спасает."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     await _make_product(session, "318", lengths=[(2700.0, 2750.0, True)])
     items = _items([_osv_row("4073", "Профиль алюм.#318-00(ЮП-3123)", "м", 20736)])
@@ -2030,7 +2070,6 @@ async def test_lookup_1c_parenthesized_article_wins_over_supplier_code(
     session: AsyncSession,
 ) -> None:
     """«#318-00(ЮП-3123)» — артикул в скобках, отдельный ``318`` не мешает."""
-    from app.stock.import_1c_osv import _lookup_1c_products
 
     target = await _make_product(
         session, "ЮП-3123", lengths=[(2700.0, 2750.0, True)]
@@ -2042,6 +2081,193 @@ async def test_lookup_1c_parenthesized_article_wins_over_supplier_code(
 
     assert items[0].product_id == target.id
     assert items[0].status == "valid"
+    assert items[0].errors == []
+
+
+# ─── Внешние наименования 1С (#524, ADR-0089) ─────────────────────────────────
+
+
+async def _bind_source_name(
+    session: AsyncSession,
+    product: Product,
+    name: str,
+) -> None:
+    await register_source_name(session, product.id, name)
+
+
+async def test_parse_osv_service_row_is_skipped() -> None:
+    """«Итого» ОСВ видно пропуском ``service_row``, а не ошибкой импорта."""
+
+    items, summary = parse_1c_osv_rows(_osv_rows([
+        _osv_row("", "Итого:", None, 500),
+        _osv_row("20933", "Кант 26мм 2,70м", "м", 100),
+    ]))
+
+    service = next(item for item in items if item.source_name == "Итого:")
+    assert service.status == "skipped"
+    assert service.skip_reason == "service_row"
+    assert service.skip_reason_label == "Служебная строка"
+    assert service.errors == []
+    assert summary.skipped == 1
+    assert summary.invalid == 0
+
+
+@pytest.mark.parametrize(
+    ("source_name", "sku"),
+    [
+        ("Уголок 50*50 3,0 алюминий", "У5050"),
+        ("Уголок 12*12*2 3,0", "У1212"),
+        ("Круглая труба 20 мм 3,0 алюминий", "Кр.труба 20мм"),
+    ],
+)
+async def test_lookup_1c_registry_binds_three_acceptance_names(
+    session: AsyncSession,
+    source_name: str,
+    sku: str,
+) -> None:
+    """Три имени приёмки находят артикулы после записи в реестр."""
+
+    product = await _make_product(session, sku)
+    await _bind_source_name(session, product, source_name)
+    items = _items([
+        _osv_row("10101", source_name, "шт", 10),
+    ])
+
+    await _lookup_1c_products(session, items)
+
+    assert items[0].product_id == product.id
+    assert items[0].status == "valid"
+    assert items[0].errors == []
+
+
+async def test_lookup_1c_registry_wins_over_article_in_name(
+    session: AsyncSession,
+) -> None:
+    """Реестр внешних наименований главнее артикула, угаданного в тексте."""
+
+    target = await _make_product(session, "У5050")
+    await _make_product(session, "СПУТНИК-1")
+    source_name = "Уголок 50*50 3,0 алюминий (СПУТНИК-1)"
+    await _bind_source_name(session, target, source_name)
+    items = _items([_osv_row("10102", source_name, "шт", 10)])
+
+    await _lookup_1c_products(session, items)
+
+    assert items[0].product_id == target.id
+    assert items[0].status == "valid"
+
+
+async def test_lookup_1c_registry_conflicts_with_code_binding(
+    session: AsyncSession,
+) -> None:
+    """Код привязан к B, внешнее имя — к A: стоп, оба названы, перепривязки нет."""
+
+    by_name = await _make_product(session, "У5050")
+    by_code = await _make_product(session, "ЧУЖОЙ-50")
+    await _bind_1c_code(session, by_code, "10103")
+    source_name = "Уголок 50*50 3,0 алюминий"
+    await _bind_source_name(session, by_name, source_name)
+    items = _items([_osv_row("10103", source_name, "шт", 10)])
+
+    await _lookup_1c_products(session, items)
+
+    item = items[0]
+    assert item.product_id is None
+    assert item.status == "invalid"
+    assert item.errors == [
+        "Код 10103 привязан к ЧУЖОЙ-50, наименование — к У5050: "
+        "выберите артикул вручную"
+    ]
+
+
+async def test_lookup_1c_registry_same_group_as_code_is_not_conflict(
+    session: AsyncSession,
+) -> None:
+    """Код и внешнее имя в одной группе эквивалентов — это один артикул."""
+
+    by_name = await _make_product(session, "У5050", aliases=["ЭКВ-50"])
+    by_code = await _make_product(session, "ЭКВ-50")
+    await _bind_1c_code(session, by_code, "10104")
+    source_name = "Уголок 50*50 3,0 алюминий"
+    await _bind_source_name(session, by_name, source_name)
+    items = _items([_osv_row("10104", source_name, "шт", 10)])
+
+    await _lookup_1c_products(session, items)
+
+    item = items[0]
+    assert item.status == "valid"
+    assert item.product_id == min(by_name.id, by_code.id)
+    assert item.errors == []
+
+
+async def test_lookup_1c_skipped_registry_beats_source_name(
+    session: AsyncSession,
+) -> None:
+    """«Не наше» побеждает реестр внешних наименований."""
+
+    product = await _make_product(session, "У5050")
+    source_name = "Уголок 50*50 3,0 алюминий"
+    await _bind_source_name(session, product, source_name)
+    session.add(_skipped_entry(name=source_name, reason="not_mes"))
+    items = _items([_osv_row("10105", source_name, "шт", 10)])
+
+    await _lookup_1c_products(session, items)
+
+    item = items[0]
+    assert item.status == "skipped"
+    assert item.product_id is None
+    assert item.skip_reason == "not_mes"
+    assert item.errors == []
+
+
+async def test_lookup_1c_suggestion_does_not_bind(session: AsyncSession) -> None:
+    """Вхождение имени артикула в текст — кандидат для UI, не авто-матч."""
+    await _make_product(session, "U-50", name="Уголок 50")
+    items = _items([_osv_row("10106", "Уголок 50*50 3,0 алюминий", "шт", 10)])
+
+    await _lookup_1c_products(session, items)
+
+    assert items[0].product_id is None
+    assert items[0].status == "invalid"
+
+
+async def test_lookup_1c_exact_name_uses_source_normalization(
+    session: AsyncSession,
+) -> None:
+    """Точное имя: «20 мм» == «20мм», «12х12» == «12*12» — правила §4."""
+    product = await _make_product(
+        session, "TRUBA-20", name="Круглая труба 20 мм 12х12"
+    )
+    items = _items([
+        _osv_row("10108", "Круглая труба 20мм 12*12", "шт", 10),
+    ])
+
+    await _lookup_1c_products(session, items)
+
+    assert items[0].product_id == product.id
+    assert items[0].status == "valid"
+    assert items[0].warnings == ["Сопоставлено по наименованию"]
+
+
+async def test_lookup_1c_skipped_registry_uses_source_normalization(
+    session: AsyncSession,
+) -> None:
+    """Исключение, записанное в исторической форме, ловится нормализацией §4."""
+    session.add(
+        Product1CSkipped(
+            name_norm="круглая труба 20 мм 12х12",
+            reason="not_mes",
+            decided_by="test",
+        )
+    )
+    items = _items([
+        _osv_row("10109", "Круглая труба 20мм 12*12", "шт", 10),
+    ])
+
+    await _lookup_1c_products(session, items)
+
+    assert items[0].status == "skipped"
+    assert items[0].skip_reason == "not_mes"
     assert items[0].errors == []
 
 

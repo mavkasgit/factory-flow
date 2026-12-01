@@ -25,6 +25,15 @@ const STAGE_POLICIES = {
   skipStage: ["admin", "section_manager"],
 } as const;
 
+/**
+ * Сопоставление строки импорта остатков (#527) — зеркало
+ * `REFERENCES_WRITER_ROLES` backend: решение пишет реестр внешних
+ * наименований, поэтому набор тот же, что у правки карточки артикула.
+ */
+const IMPORT_POLICIES = {
+  resolveImportRow: ["admin", "planner", "section_manager"],
+} as const;
+
 describe("stage policies", () => {
   for (const [policy, allowed] of Object.entries(STAGE_POLICIES)) {
     it(`${policy} пускает ровно ${allowed.join(", ")}`, () => {
@@ -51,6 +60,21 @@ describe("plan policies", () => {
 
     it(`${policy} без роли (не залогинен) запрещает`, () => {
       expect(POLICIES[policy as keyof typeof PLAN_POLICIES](undefined)).toBe(false);
+    });
+  }
+});
+
+describe("import policies", () => {
+  for (const [policy, allowed] of Object.entries(IMPORT_POLICIES)) {
+    it(`${policy} пускает ровно ${allowed.join(", ")}`, () => {
+      const check = POLICIES[policy as keyof typeof IMPORT_POLICIES];
+      for (const role of ROLES) {
+        expect(check(role), `${policy}: ${role}`).toBe((allowed as readonly string[]).includes(role));
+      }
+    });
+
+    it(`${policy} без роли (не залогинен) запрещает`, () => {
+      expect(POLICIES[policy as keyof typeof IMPORT_POLICIES](undefined)).toBe(false);
     });
   }
 });

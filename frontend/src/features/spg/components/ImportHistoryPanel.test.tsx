@@ -12,6 +12,13 @@ vi.mock("@/shared/api/stockImportHistory", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/shared/api/stockImportHistory")>()),
   getStockImportBatches: vi.fn(),
   getStockImportBatch: vi.fn(),
+  resolveImportRow: vi.fn(),
+}));
+
+vi.mock("@/shared/api/products", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/shared/api/products")>()),
+  suggestSourceNames: vi.fn(),
+  searchProductsForAlias: vi.fn(),
 }));
 
 vi.mock("@/entities/auth/hooks/useAuth", () => ({
@@ -26,10 +33,12 @@ vi.mock("@/shared/api/stock", async (importOriginal) => ({
 import {
   getStockImportBatches,
   getStockImportBatch,
+  resolveImportRow,
   type StockImportBatch,
   type StockImportBatchDetail,
   type StockImportRow,
 } from "@/shared/api/stockImportHistory";
+import { searchProductsForAlias, suggestSourceNames } from "@/shared/api/products";
 import { useAuth, type AuthShellUser } from "@/entities/auth";
 import { ImportHistoryPanel } from "./ImportHistoryPanel";
 
@@ -156,6 +165,10 @@ beforeEach(() => {
       operation_name: "Дробеструйная",
     }),
   ]);
+  // Подсказки отключены по умолчанию: их зовёт только окно сопоставления,
+  // а тесты остальных сценариев не должны упираться в сетевой мок.
+  vi.mocked(suggestSourceNames).mockResolvedValue([]);
+  vi.mocked(searchProductsForAlias).mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -289,5 +302,223 @@ describe("ImportHistoryPanel — «посмотреть»", () => {
     ).toBe("—");
     expect(document.body.textContent).not.toContain("не зафиксировано");
     expect(document.body.textContent).not.toContain("без операций");
+  });
+});
+
+// Сопоставление нераспознанной строки с артикулом (#527, спека §7, ADR-0089):
+// решение принимает оператор, привязка не автоматическая. Список кандидатов
+// не привязывает ничего сам — он только показывает id, артикул и имя.
+describe("ImportHistoryPanel — сопоставление нераспознанной строки", () => {
+  /** Строка, которую каскад импорта не разобрал: имени источника нет в базе. */
+  const invalidRow = (overrides: Partial<StockImportRow> = {}): StockImportRow =>
+    row({
+      row_id: 1,
+      source_row_number: 2,
+      sku: "Уголок 50*50 3,0 алюминий",
+      matched_sku: null,
+      product_id: null,
+      product_sku: null,
+      product_name: null,
+      status: "invalid",
+      errors: ["SKU 'Уголок 50*50 3,0 алюминий' not found in database"],
+      ...overrides,
+    });
+
+  const candidate = { id: 42, sku: "У5050", name: "Уголок 50*50" };
+
+  const suggestions = (...items: { id: number; sku: string; name: string }[]) =>
+    vi.mocked(suggestSourceNames).mockResolvedValue(items);
+
+  /** Окно сопоставления поверх «Посмотреть»: два диалога, ищем по заголовку. */
+  async function openResolve(): Promise<HTMLElement> {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Сопоставить с артикулом" }),
+    );
+    return screen.findByRole("dialog", { name: "Сопоставить строку с артикулом" });
+  }
+
+  it("показывает действие только у invalid-строки", async () => {
+    vi.mocked(getStockImportBatches).mockResolvedValue([batch()]);
+    vi.mocked(getStockImportBatch).mockResolvedValue({
+      batch: batch(),
+      rows: [invalidRow(), row({ row_id: 2, source_row_number: 3 })],
+    });
+
+    renderPanel();
+    const rows = await openDetail();
+    const dialog = rows[0].closest("[role='dialog']") as HTMLElement;
+
+    // Действие одно — у нераспознанной строки; загруженной строке сопоставлять
+    // нечего, и кнопка там читалась бы как «перепривязать» (ADR-0089 п.4).
+    expect(
+      within(dialog).getAllByRole("button", { name: "Сопоставить с артикулом" }),
+    ).toHaveLength(1);
+  });
+
+  it("открывает окно с текстом строки и кандидатами id, sku и имени", async () => {
+    vi.mocked(getStockImportBatches).mockResolvedValue([batch()]);
+    vi.mocked(getStockImportBatch).mockResolvedValue({
+      batch: batch(),
+      rows: [invalidRow()],
+    });
+    suggestions(candidate);
+
+    renderPanel();
+    await openDetail();
+    const dialog = await openResolve();
+
+    // Поиск начинается с того, как источник назвал позицию, а не с пустого
+    // поля: оператору остаётся проверить, а не перепечатывать наименование.
+    const search = within(dialog).getByLabelText(
+      "Текст строки или артикул",
+    ) as HTMLInputElement;
+    expect(search.value).toBe("Уголок 50*50 3,0 алюминий");
+
+    const option = await within(dialog).findByRole("button", { name: /У5050/ });
+    expect(option.textContent).toContain("Уголок 50*50");
+    expect(suggestSourceNames).toHaveBeenCalledWith("Уголок 50*50 3,0 алюминий");
+  });
+
+  it("у строки ОСВ ищет по тексту строки, когда ячейка «Артикул» пуста", async () => {
+    vi.mocked(getStockImportBatches).mockResolvedValue([batch()]);
+    // ОСВ: `sku` появляется только после матча, поэтому у нераспознанной
+    // строки он пуст, а наименование лежит в исходных значениях строки.
+    vi.mocked(getStockImportBatch).mockResolvedValue({
+      batch: batch(),
+      rows: [
+        invalidRow({
+          sku: "",
+          source_code: "20933",
+          raw_values: ["20933", "Уголок 50*50 3,0 алюминий", "", "6391"],
+        }),
+      ],
+    });
+    suggestions(candidate);
+
+    renderPanel();
+    await openDetail();
+    const dialog = await openResolve();
+
+    const search = within(dialog).getByLabelText(
+      "Текст строки или артикул",
+    ) as HTMLInputElement;
+    expect(search.value).toBe("20933 Уголок 50*50 3,0 алюминий 6391");
+    expect(await within(dialog).findByRole("button", { name: /У5050/ })).toBeTruthy();
+  });
+
+  it("выбор кандидата отправляет resolve с батчем, строкой и артикулом", async () => {
+    vi.mocked(getStockImportBatches).mockResolvedValue([batch()]);
+    vi.mocked(getStockImportBatch).mockResolvedValue({
+      batch: batch(),
+      rows: [invalidRow()],
+    });
+    suggestions(candidate);
+    vi.mocked(resolveImportRow).mockResolvedValue(
+      invalidRow({
+        product_id: 42,
+        product_sku: "У5050",
+        product_name: "Уголок 50*50",
+        matched_sku: "У5050",
+        status: "valid",
+        errors: [],
+      }),
+    );
+
+    renderPanel();
+    await openDetail();
+    const dialog = await openResolve();
+    fireEvent.click(await within(dialog).findByRole("button", { name: /У5050/ }));
+
+    expect(
+      await within(dialog).findByText(/Строка сопоставлена с артикулом/),
+    ).toBeTruthy();
+    expect(resolveImportRow).toHaveBeenCalledWith(1, 1, 42);
+  });
+
+  it("конфликт 409 показывает оба SKU, а не глотает причину", async () => {
+    vi.mocked(getStockImportBatches).mockResolvedValue([batch()]);
+    vi.mocked(getStockImportBatch).mockResolvedValue({
+      batch: batch(),
+      rows: [invalidRow()],
+    });
+    suggestions(candidate);
+    vi.mocked(resolveImportRow).mockRejectedValue({
+      response: {
+        status: 409,
+        data: {
+          detail: {
+            code: "source_code_conflict",
+            error:
+              "Код 20933 привязан к У5050, выбран У1212: перепривязка кода — отдельное действие",
+            product_sku: "У1212",
+            conflicting_sku: "У5050",
+          },
+        },
+      },
+    });
+
+    renderPanel();
+    await openDetail();
+    const dialog = await openResolve();
+    fireEvent.click(await within(dialog).findByRole("button", { name: /У5050/ }));
+
+    const error = await within(dialog).findByRole("alert");
+    expect(error.textContent).toContain("У5050");
+    expect(error.textContent).toContain("У1212");
+    // Ошибка не закрывает окно: оператор выбирает другой артикул сам.
+    expect(within(dialog).getByLabelText("Текст строки или артикул")).toBeTruthy();
+  });
+
+  it("после успеха строка в «Посмотреть» становится valid, предупреждение видно", async () => {
+    const skippedWarning =
+      "Строка была в реестре исключений — запись снята: позиция теперь сопоставляется с артикулом";
+    const updated = invalidRow({
+      product_id: 42,
+      product_sku: "У5050",
+      product_name: "Уголок 50*50",
+      matched_sku: "У5050",
+      status: "valid",
+      errors: [],
+      warnings: [skippedWarning],
+    });
+    vi.mocked(getStockImportBatches).mockResolvedValue([batch()]);
+    vi.mocked(getStockImportBatch).mockResolvedValue({
+      batch: batch(),
+      rows: [invalidRow()],
+    });
+    suggestions(candidate);
+    // Сервер после resolve отдаёт уже обновлённую строку — UI берёт её ответ,
+    // а не пересчитывает состояние на месте.
+    vi.mocked(resolveImportRow).mockImplementation(async () => {
+      vi.mocked(getStockImportBatch).mockResolvedValue({
+        batch: batch(),
+        rows: [updated],
+      });
+      return updated;
+    });
+
+    renderPanel();
+    await openDetail();
+    const dialog = await openResolve();
+    fireEvent.click(await within(dialog).findByRole("button", { name: /У5050/ }));
+
+    // Снятие записи реестра исключений — не тихая деталь: оператор видит, что
+    // следующая заливка больше не пропустит эту позицию (ADR-0089 п.5).
+    expect(await within(dialog).findByText(skippedWarning)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Готово" }));
+
+    const detail = await screen.findByRole("dialog", { name: /Импорт:/ });
+    const rows = within(detail).getAllByRole("row");
+    const headerNames = within(rows[0])
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent ?? "");
+    const body = new Map(
+      headerNames.map((name, index) => [
+        name,
+        within(rows[1]).getAllByRole("cell")[index]?.textContent ?? "",
+      ]),
+    );
+    expect(body.get("Артикул")).toContain("У5050");
+    expect(body.get("Вердикт")).toBe("загружена");
   });
 });

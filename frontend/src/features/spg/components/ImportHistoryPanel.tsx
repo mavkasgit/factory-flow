@@ -23,6 +23,7 @@ import {
   Button,
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DATA_TABLE_STYLES,
@@ -42,8 +43,11 @@ import {
   downloadStockImportBatchFile,
   hideStockImportBatch,
   importRollbackBlockerLabel,
+  resolveImportRow,
   rollbackStockImportBatch,
   type StockImportBatch,
+  type StockImportBatchDetail,
+  type StockImportRow,
 } from "@/shared/api/stockImportHistory";
 import { saveBlobAsFile } from "@/shared/lib/downloadFile";
 import { usePermission } from "@/entities/auth";
@@ -55,6 +59,7 @@ import {
 } from "@/shared/api/stock";
 import { cn } from "@/shared/utils/cn";
 import { ROW_TONE_TEXT, rowToneFill, type RowTone } from "@/shared/lib/rowTones";
+import { ResolveRowDialog } from "./ResolveRowDialog";
 
 /** Заглушка этапа для кода вне справочника: подписывать его надо, рисуя — нечем. */
 const EMPTY_STEP = {
@@ -128,7 +133,7 @@ const COLUMN_COUNT = 6;
 
 export function ImportHistoryPanel() {
   const queryClient = useQueryClient();
-  const { canRollbackImport: canRollback } = usePermission();
+  const { canRollbackImport: canRollback, canResolveImportRow: canResolve } = usePermission();
 
   const [detailId, setDetailId] = useState<number | null>(null);
   const [rollbackTarget, setRollbackTarget] = useState<StockImportBatch | null>(null);
@@ -341,6 +346,7 @@ export function ImportHistoryPanel() {
 
       <ImportBatchDetailDialog
         batchId={detailId}
+        canResolve={canResolve}
         onOpenChange={(next) => { if (!next) setDetailId(null); }}
       />
 
@@ -414,11 +420,16 @@ async function mintPlanToken(actionId: number): Promise<string> {
 
 function ImportBatchDetailDialog({
   batchId,
+  canResolve,
   onOpenChange,
 }: {
   batchId: number | null;
+  canResolve: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const queryClient = useQueryClient();
+  const [resolveRow, setResolveRow] = useState<StockImportRow | null>(null);
+
   const { data, isLoading, error } = useQuery({
     queryKey: queryKeys.stock.importBatch(batchId),
     queryFn: () => getStockImportBatch(batchId as number),
@@ -522,9 +533,23 @@ function ImportBatchDetailDialog({
                             : "text-muted-foreground",
                         )}
                       >
-                        {row.status === "invalid"
-                          ? row.errors[0] ?? "не загружена"
-                          : "загружена"}
+                        {row.status === "invalid" ? (
+                          <div className="flex flex-col items-start gap-1">
+                            <span>{row.errors[0] ?? "не загружена"}</span>
+                            {canResolve && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className={cn(ROW_ACTION, "text-primary")}
+                                onClick={() => setResolveRow(row)}
+                              >
+                                Сопоставить с артикулом
+                              </Button>
+                            )}
+                          </div>
+                        ) : (
+                          "загружена"
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -533,6 +558,33 @@ function ImportBatchDetailDialog({
             </div>
           </div>
         ) : null}
+
+        <ResolveRowDialog
+          key={resolveRow?.row_id ?? "none"}
+          batchId={batchId}
+          row={resolveRow}
+          onOpenChange={(open) => {
+            if (!open) setResolveRow(null);
+          }}
+          onResolved={(updated) => {
+            if (batchId == null) return;
+            // Строку обновляем ответом сервера сразу — диалог «Посмотреть» не
+            // ждёт перезапроса; инвалидация подтягивает остальные экраны.
+            queryClient.setQueryData<StockImportBatchDetail>(
+              queryKeys.stock.importBatch(batchId),
+              (previous) =>
+                previous
+                  ? {
+                      ...previous,
+                      rows: previous.rows.map((item) =>
+                        item.row_id === updated.row_id ? updated : item,
+                      ),
+                    }
+                  : previous,
+            );
+            void invalidateAfter(queryClient, "stockImportRowResolved");
+          }}
+        />
       </DialogContent>
     </Dialog>
   );

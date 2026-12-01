@@ -7,7 +7,7 @@ from .base import Base
 from .section import Section
 from .user import User, UserRole
 from .user_session import UserSession
-from .product import Product, ProductType, Product1CCode, ProductLength, ProcessingFlag, ProductProcessingFlag, ProductComposition, ProductPair as ProductPair
+from .product import Product, ProductType, Product1CCode, ProductSourceName, ProductLength, ProcessingFlag, ProductProcessingFlag, ProductComposition, ProductPair as ProductPair
 from .product_1c_skipped import Product1CSkipped
 from .dimension import DimensionType, ProductDimension
 from .route import ProductionRoute, RouteOperation, RouteRuleProfile, RouteSelectionRule, RouteStage
@@ -112,6 +112,7 @@ __all__ = [
     "ProductDimension",
     "ProductLength",
     "ProductProcessingFlag",
+    "ProductSourceName",
     "ProductType",
     "ProductionPlan",
     "ProductionPlanStatus",

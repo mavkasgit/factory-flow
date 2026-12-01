@@ -87,6 +87,18 @@ export type Product = {
   composition?: CompositionItem[] | null;
 };
 
+/**
+ * Внешнее наименование 1С, зарегистрированное за артикулом (#528, ADR-0089).
+ * `name_norm` — ключ сопоставления (считает сервер); `source` — аудит, не ключ.
+ */
+export type SourceName = {
+  id: number;
+  name_raw: string;
+  name_norm: string;
+  source: string;
+  created_at: string;
+};
+
 /** Компонент состава ГП (#152): нормативная связь «сырьё × количество». */
 export type CompositionItem = {
   component_product_id: number;
@@ -247,6 +259,50 @@ export async function patchProduct(productId: number, payload: PatchProductInput
 
 export async function deleteProduct(productId: number) {
   await apiClient.delete(`/products/${productId}`);
+}
+
+/**
+ * Внешние наименования карточки (#528, ADR-0089): список, регистрация,
+ * удаление. Ошибку `409` (наименование уже за другим артикулом) сервер
+ * объясняет в `detail` — её показывает форма, а не глотает клиент.
+ */
+export async function listSourceNames(productId: number) {
+  const { data } = await apiClient.get<SourceName[]>(`/products/${productId}/source-names`);
+  return data;
+}
+
+export async function addSourceName(productId: number, name: string) {
+  const { data } = await apiClient.post<SourceName>(`/products/${productId}/source-names`, {
+    name,
+  });
+  return data;
+}
+
+export async function deleteSourceName(productId: number, sourceNameId: number) {
+  await apiClient.delete(`/products/${productId}/source-names/${sourceNameId}`);
+}
+
+/**
+ * Кандидат для сопоставления внешнего наименования (#527, спека §6).
+ * Совпадает по форме с `AliasSuggestion` без признака пары: окну нужны id, sku,
+ * name, и ничего больше.
+ */
+export type SourceNameSuggestion = {
+  id: number;
+  sku: string;
+  name: string;
+};
+
+/**
+ * Подсказки по тексту строки источника: до 10 артикулов, чьё имя входит в
+ * текст. Ничего не привязывает — решение принимает оператор (ADR-0089 п.3).
+ */
+export async function suggestSourceNames(text: string) {
+  const { data } = await apiClient.get<SourceNameSuggestion[]>(
+    "/products/source-name-suggestions",
+    { params: { text } },
+  );
+  return data;
 }
 
 /** Состав ГП (#152): чтение — роли раздела «Справочники», замена — editReferences. */

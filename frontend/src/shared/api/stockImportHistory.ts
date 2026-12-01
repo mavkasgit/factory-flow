@@ -160,6 +160,26 @@ export async function hideStockImportBatch(
 }
 
 /**
+ * Сопоставить нераспознанную строку с артикулом (#527, спека §6, ADR-0089).
+ *
+ * Ответ — уже обновлённая строка (`valid`, `matched_sku`): состояние берётся
+ * с сервера, а не пересчитывается на клиенте. Конфликт привязки кода или
+ * наименования — `409` с обоими SKU в `detail`; это решение оператора, поэтому
+ * ошибку показывает окно, а не клиент.
+ */
+export async function resolveImportRow(
+  batchId: number,
+  rowId: number,
+  productId: number,
+): Promise<StockImportRow> {
+  const { data } = await apiClient.post<StockImportRow>(
+    `/stock/import/remainders/batches/${batchId}/rows/${rowId}/resolve`,
+    { product_id: productId },
+  );
+  return data;
+}
+
+/**
  * Исходный файл батча. Legacy-батчи файла не имеют — кнопку гасит UI.
  *
  * Идёт через `apiClient`, а не ссылкой: авторизация живёт в заголовке

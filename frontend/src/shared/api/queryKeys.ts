@@ -310,6 +310,11 @@ export const queryKeys = {
     /** Каталог артикулов с параметрами экрана (поиск, тип, сортировка). */
     list: (params?: Record<string, unknown>) => ["products", "list", params ?? {}] as const,
     pairs: (productId: number) => ["products", "pairs", productId] as const,
+    /** Реестр внешних наименований 1С карточки (#528, ADR-0089). */
+    sourceNames: (productId: number) => ["products", "source-names", productId] as const,
+    /** Кандидаты сопоставления строки импорта по тексту источника (#527). */
+    sourceNameSuggestions: (text: string) =>
+      ["products", "source-name-suggestions", text] as const,
     routeStages: (productId: number) => ["products", "route-stages", productId] as const,
   },
   dimensions: {

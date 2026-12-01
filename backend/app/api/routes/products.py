@@ -2,6 +2,7 @@ import asyncio
 import base64
 import logging
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -37,6 +38,7 @@ from app.models.product import (
     ProductLength,
     ProductPair,
     ProductProcessingFlag,
+    ProductSourceName,
     ProductType,
     _length_key,
 )
@@ -50,7 +52,9 @@ from app.models.route import (
 )
 from app.models.section import Section
 from app.models.transfer import Transfer
+from app.models.user import User
 from app.models.work_task import WorkTask
+from app.services.action_journal_service import action_journal_service
 from app.services.dimension_state import migrate_dimensions_for_state
 from app.services.hanger_quantity_calc import (
     DEFAULT_HANGER_SETTINGS,
@@ -65,6 +69,11 @@ from app.services.product_photo_version import (
     photo_versions_for,
 )
 from app.services.route_selection import select_route_for_payload
+from app.services.source_names import (
+    SourceNameConflictError,
+    ensure_source_name,
+    suggest_products,
+)
 
 router = APIRouter(prefix="/products", tags=["products"])
 
@@ -1138,6 +1147,38 @@ async def search_products(
     return [AliasSuggestion(id=r.id, sku=r.sku, name=r.name, is_paired_profile=r.is_paired_profile) for r in rows]
 
 
+class SourceNameSuggestionOut(BaseModel):
+    """Кандидат для сопоставления внешнего наименования (#525, спека §6)."""
+
+    id: int
+    sku: str
+    name: str
+
+
+@router.get(
+    "/source-name-suggestions", response_model=list[SourceNameSuggestionOut]
+)
+async def source_name_suggestions(
+    db: AsyncSession = Depends(get_db),
+    text: str = Query(
+        "",
+        max_length=500,
+        description="Текст строки источника; подсказки — вхождение имени артикула",
+    ),
+) -> list[SourceNameSuggestionOut]:
+    """До 10 артикулов, чьё имя входит в текст, — без автоматической привязки.
+
+    Права — как у чтения карточки: это подсказка оператору, а не изменение.
+    Пустой текст даёт пустой список: подсказывать «всё подряд» бессмысленно,
+    решение всё равно принимает человек (ADR-0089 п.3).
+    """
+    products = await suggest_products(db, text, limit=10)
+    return [
+        SourceNameSuggestionOut(id=product.id, sku=product.sku, name=product.name)
+        for product in products
+    ]
+
+
 @router.post(
     "",
     response_model=ProductOut,
@@ -1279,6 +1320,122 @@ async def get_product(product_id: int, db: AsyncSession = Depends(get_db)) -> Pr
         photo_versions_for, item.photo_thumb, item.photo_full, item.drawing_full
     )
     return _to_product_out(item, dimensions, photo_versions=photo_versions)
+
+
+class SourceNameOut(BaseModel):
+    """Внешнее наименование в карточке артикула (#526, ADR-0089)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name_raw: str
+    name_norm: str
+    source: str
+    created_at: datetime
+
+
+@router.get(
+    "/{product_id}/source-names",
+    response_model=list[SourceNameOut],
+    dependencies=[Depends(require_role(list(REFERENCES_WRITER_ROLES)))],
+)
+async def list_product_source_names(
+    product_id: int, db: AsyncSession = Depends(get_db)
+) -> list[SourceNameOut]:
+    item = await db.get(Product, product_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Артикул не найден")
+    rows = (
+        await db.scalars(
+            select(ProductSourceName)
+            .where(ProductSourceName.product_id == product_id)
+            .order_by(ProductSourceName.id)
+        )
+    ).all()
+    return [SourceNameOut.model_validate(row) for row in rows]
+
+
+class SourceNameIn(BaseModel):
+    """Новое внешнее наименование: сырой текст, ключ считает сервис."""
+
+    name: str = Field(min_length=1, max_length=500, description="Как называет источник")
+
+
+@router.post(
+    "/{product_id}/source-names",
+    response_model=SourceNameOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_product_source_name(
+    product_id: int,
+    payload: SourceNameIn,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role(list(REFERENCES_WRITER_ROLES))),
+) -> SourceNameOut:
+    item = await db.get(Product, product_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Артикул не найден")
+
+    # Повтор того же написания — идемпотентен (200 с существующей строкой),
+    # создание нового ключа — 201. Признак создания отдаёт сервис: отдельный
+    # SELECT ради кода ответа повторял бы его проверку (#523).
+    try:
+        row, created = await ensure_source_name(
+            db,
+            product_id,
+            payload.name,
+            created_by=current_user.id,
+        )
+    except SourceNameConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if not created:
+        response.status_code = status.HTTP_200_OK
+        return SourceNameOut.model_validate(row)
+
+    await action_journal_service.log(
+        db,
+        action_type="product_source_name_added",
+        ref_id=product_id,
+        actor=current_user.username,
+    )
+    await db.commit()
+    await db.refresh(row)
+    return SourceNameOut.model_validate(row)
+
+
+@router.delete(
+    "/{product_id}/source-names/{source_name_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_product_source_name(
+    product_id: int,
+    source_name_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role(list(REFERENCES_WRITER_ROLES))),
+) -> Response:
+    row = await db.scalar(
+        select(ProductSourceName).where(
+            ProductSourceName.id == source_name_id,
+            ProductSourceName.product_id == product_id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Внешнее наименование не найдено")
+    # Удаление привязки — тоже решение по справочнику: пишем узел до удаления,
+    # чтобы журнал называл id записи, которой уже нет в таблице.
+    await action_journal_service.log(
+        db,
+        action_type="product_source_name_removed",
+        ref_id=product_id,
+        actor=current_user.username,
+    )
+    await db.delete(row)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch(

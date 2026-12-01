@@ -24,6 +24,14 @@ export const POLICIES = {
   editPlan: (role?: string) =>
     role === "admin" || role === "planner" || role === "section_manager",
   /**
+   * Сопоставление нераспознанной строки импорта остатков — зеркало
+   * `REFERENCES_WRITER_ROLES` (backend, #525): решение пишет реестр внешних
+   * наименований, то есть правит карточку артикула. Читать историю может и
+   * viewer, привязывать — тот, кому доступна правка справочника.
+   */
+  resolveImportRow: (role?: string) =>
+    role === "admin" || role === "planner" || role === "section_manager",
+  /**
    * Создание батча импорта плана из мастера на `/planning` — зеркало
    * `PLAN_OWNER_ROLES` (backend, ADR-0057).
    */
