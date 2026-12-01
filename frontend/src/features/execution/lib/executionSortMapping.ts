@@ -10,16 +10,19 @@ import { buildSortParam } from "@/shared/lib/sortQueryParam";
  * полем сортировки молча превращается в дефолтный порядок, поэтому таблица
  * не может отправлять поле, которого нет в этом списке.
  *
- * Поля `id`, `name`, `route` серверной сортировки не имеют: в списке бэкенда
- * нет ни `plan_position_id`, ни `source_name`, ни имени маршрута. Подставлять
- * вместо них чужие поля нельзя — порядок строк будет не тот, обещанный шапкой.
+ * Поля `id` и `plan` серверной сортировки не имеют: в списке бэкенда нет ни
+ * `plan_position_id`, ни поля плана. Подставлять вместо них чужие поля нельзя —
+ * порядок строк будет не тот, обещанный шапкой. `ID` остаётся без стрелки по
+ * решению владельца (#543).
  */
 export const EXECUTION_SORT_FIELD_TO_API = {
   row: "row_number",
   sku: "product_sku",
+  name: "name",
   status: "status",
   qty: "planned_qty",
   stage: "sequence",
+  route: "route",
   dimensions: "dimensions",
 } as const;
 
@@ -43,8 +46,8 @@ export function mapExecutionSortFieldToApi(
 
 /**
  * Строка `?sort=...` по всем выбранным приоритетам, от старшего к младшему.
- * Несортируемые сервером колонки (ID, наименование, маршрут) в строку не
- * попадают; если таких нет, строка пуста и действует дефолт сервера.
+ * Несортируемые сервером колонки (ID) в строку не попадают; если таких нет,
+ * строка пуста и действует дефолт сервера.
  */
 export function buildExecutionSortParam(
   sortConfigs: SortConfig<ExecutionSortField>[],

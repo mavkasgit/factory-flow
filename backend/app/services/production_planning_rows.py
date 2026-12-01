@@ -58,6 +58,16 @@ MANUAL_ROUTE_PASS_PREFIX = "manual_route_pass:"
 CLOSED_STATUS_VALUES = {status.value for status in CLOSED_WORK_TASK_STATUSES}
 
 
+def _route_name_expr(route):
+    """Имя маршрута — та же колонка и join, что у фильтра ``route_name``.
+
+    Фильтр подписывает позицию без маршрута как «Не назначен» (``coalesce``),
+    но подпись — не значение сортировки: сортируем саму колонку, чтобы пустое
+    место уходило в конец в любом направлении (``_ROWS_SORT_NULLS_LAST_FIELDS``).
+    """
+    return route.name
+
+
 def _sort_columns(product, route) -> dict[str, object]:
     """Единая таблица «поле ?sort= → выражение SQL» для строк плана.
 
@@ -69,6 +79,8 @@ def _sort_columns(product, route) -> dict[str, object]:
     return {
         "row_number": PlanPosition.source_row_number,
         "product_sku": func.coalesce(product.sku, PlanPosition.source_sku),
+        "name": PlanPosition.source_name,
+        "route": _route_name_expr(route),
         # Порядок статусов — по порядку значений в типе `plan_position_status`
         # (enum в Postgres сравнивается по нему, а не по строке): draft, invalid,
         # valid, approved, released, cancelled. Для страницы контроля это и есть
@@ -344,7 +356,9 @@ def _apply_planning_rows_filters(stmt, params: PlanningRowsQueryParams, *, produ
 
     if params.route_name:
         route_like = f"%{params.route_name}%"
-        stmt = stmt.where(func.coalesce(route.name, "Не назначен").ilike(route_like))
+        stmt = stmt.where(
+            func.coalesce(_route_name_expr(route), "Не назначен").ilike(route_like)
+        )
 
     if params.current_stage_section_name:
         stmt = stmt.where(_current_stage_section_name_exists(f"%{params.current_stage_section_name}%"))
