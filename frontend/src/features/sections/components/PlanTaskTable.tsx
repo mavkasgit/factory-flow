@@ -128,11 +128,23 @@ function rowCell(row: PlanTaskRow, key: PlanColumnKey, single: boolean) {
     case "perHanger":
       return <td key={key} className={cn(cellBase, "text-right whitespace-nowrap")}>{perHangerForRow(row)}</td>;
     case "issued":
-      return <td key={key} className={cn(cellBase, "text-right")}>{fmtQty(row.issuedQty)}</td>;
+      return (
+        <td key={key} className={cn(cellBase, "text-right")}>
+          {row.pairSplit ? QTY_EMPTY : fmtQty(row.issuedQty)}
+        </td>
+      );
     case "done":
-      return <td key={key} className={cn(cellBase, "text-right")}>{fmtQty(row.doneQty)}</td>;
+      return (
+        <td key={key} className={cn(cellBase, "text-right")}>
+          {row.pairSplit ? QTY_EMPTY : fmtQty(row.doneQty)}
+        </td>
+      );
     case "transferred":
-      return <td key={key} className={cn(cellBase, "text-right")}>{fmtQty(row.transferredQty)}</td>;
+      return (
+        <td key={key} className={cn(cellBase, "text-right")}>
+          {row.pairSplit ? QTY_EMPTY : fmtQty(row.transferredQty)}
+        </td>
+      );
     case "balance":
       return <td key={key} className={cn(cellBase, "text-right text-blue-700 font-semibold")}>{fmtQty(row.balanceQty)}</td>;
     case "actions":
@@ -149,6 +161,18 @@ function aggregateCell(
   return (
     <td key={key} className={cn(cellBase, "text-right font-semibold", accent && "text-blue-700")}>
       {fmtQty(value)}
+    </td>
+  );
+}
+
+/**
+ * Итог прогресса, который нельзя посчитать по кускам (#521): строки пары
+ * разрезаны, и сумма «Сделано» полных заданий к остатку группы не относится.
+ */
+function emptyAggregateCell(key: PlanColumnKey) {
+  return (
+    <td key={key} className={cn(cellBase, "text-right font-semibold")}>
+      {QTY_EMPTY}
     </td>
   );
 }
@@ -324,12 +348,20 @@ function PlanGroupRows({
                       {groupPerHanger(group)}
                     </td>
                   );
+                // У пары строки разрезаны на парный кусок и излишек: сумма
+                // прогресса полных заданий врала бы, поэтому `—` (#521).
                 case "issued":
-                  return aggregateCell(column.key, group.totalQtyIssued, false);
+                  return group.pair
+                    ? emptyAggregateCell(column.key)
+                    : aggregateCell(column.key, group.totalQtyIssued, false);
                 case "done":
-                  return aggregateCell(column.key, group.totalQtyDone, false);
+                  return group.pair
+                    ? emptyAggregateCell(column.key)
+                    : aggregateCell(column.key, group.totalQtyDone, false);
                 case "transferred":
-                  return aggregateCell(column.key, group.totalQtyTransferred, false);
+                  return group.pair
+                    ? emptyAggregateCell(column.key)
+                    : aggregateCell(column.key, group.totalQtyTransferred, false);
                 case "balance":
                   // Остаток группы — сумма остатков её строк: у пары это
                   // только парные куски, излишек печатается отдельно (#521).

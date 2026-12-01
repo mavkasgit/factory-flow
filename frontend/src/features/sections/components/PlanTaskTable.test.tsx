@@ -419,7 +419,21 @@ describe("лист плана: пара по меньшей стороне ос�
     ]);
   });
 
-  it("строка излишка отделена и не повторяет прогресс исходной строки", () => {
+  it("подвес пары один на все её строки, излишек считает свой кусок", () => {
+    const rows = renderFull([
+      pairTask(1, 31, "ЮП-2695", 75, 0, { operation_code: "ANOD_01", operation_name: "Серебро" }),
+      pairTask(2, 31, "ЮП-2695", 75, 0, { operation_code: "ANOD_05", operation_name: "Чёрный" }),
+      pairTask(3, 32, "ЮП-2878", 240),
+    ]);
+
+    const [header, ...data] = rows;
+    // pairQty = 150, 150 / 24 = 6,25 → 7 подвесов у шапки и у всех её строк.
+    expect(cellTexts(header)[1]).toBe("7");
+    expect(data.map((row) => cellTexts(row)[2])).toEqual(["7", "7", "7", "4"]);
+    expect(data.map((row) => cellTexts(row)[4])).toEqual(["75", "75", "150", "90"]);
+  });
+
+  it("разрезанные строки и шапка не печатают прогресс полного задания", () => {
     const rows = renderFull(
       [
         pairTask(1, 31, "ЮП-2695", 390, 240),
@@ -428,9 +442,16 @@ describe("лист плана: пара по меньшей стороне ос�
       ["sku", "done", "balance"],
     );
 
-    const [, , , excess] = rows;
-    expect(cellTexts(excess).slice(0, 4)).toEqual(["", "ЮП-2878", "0", "90"]);
-    expect(excess.className).toContain("border-t-2");
+    const [header, ...data] = rows;
+    expect(cellTexts(header)[1]).toBe(QTY_EMPTY);
+    expect(data.map((row) => cellTexts(row)[2])).toEqual([QTY_EMPTY, QTY_EMPTY, QTY_EMPTY]);
+    expect([cellTexts(header)[2], ...data.map((row) => cellTexts(row)[3])]).toEqual([
+      "300",
+      "150",
+      "150",
+      "90",
+    ]);
+    expect(data[2].className).toContain("border-t-2");
   });
 
   it("без нормы пары подвесы печатаются как «—», без выдуманных единиц", () => {
@@ -457,25 +478,14 @@ describe("лист плана: пара по меньшей стороне ос�
     expect(rows.slice(1).map((row) => cellTexts(row)[2])).toEqual([QTY_EMPTY, QTY_EMPTY, QTY_EMPTY]);
   });
 
-  it("в таблице нет подписей «пара», «без пары», «в паре»", () => {
-    const host = document.createElement("div");
-    host.innerHTML = renderToStaticMarkup(
-      <PlanTaskTable
-        tasks={[
-          pairTask(1, 31, "ЮП-2695", 150),
-          pairTask(2, 32, "ЮП-2878", 240),
-        ]}
-        mode="article"
-        hiddenGroupKeys={new Set()}
-        onHideGroup={vi.fn()}
-        columns={FULL}
-        pairs={pairs}
-      />,
-    );
+  it("в шапке группы только состав и размер, без лишних бейджей", () => {
+    const [header] = renderFull([
+      pairTask(1, 31, "ЮП-2695", 150),
+      pairTask(2, 32, "ЮП-2878", 240),
+    ]);
 
-    const text = (host.querySelector("tbody")?.textContent ?? "").toLowerCase();
-    expect(text).not.toContain("пара");
-    expect(text).not.toContain("без пары");
-    expect(text).not.toContain("в паре");
+    // Ровно одна ячейка подписи: никаких «пара»/«без пары» и бейджей рядом.
+    expect(cellTexts(header)).toHaveLength(5);
+    expect(cellTexts(header)[0]).toBe("ЮП-2695+ЮП-2878 · 2,7 м");
   });
 });

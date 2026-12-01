@@ -506,6 +506,79 @@ describe("пара по меньшей стороне остатка и изли
     expect(group.pairExcessRows.map((row) => [row.productSku, row.balanceQty])).toEqual([
       ["ЮП-2695", 50],
     ]);
+    // Подвес пары один: все строки группы несут подвесы шапки, не свои.
+    expect(group.rows.map((row) => row.hangerCountOverride)).toEqual([7, 7, 7]);
+    expect(group.pairExcessRows.map((row) => row.hangerCountOverride)).toEqual([3]);
+  });
+
+  it("take = 0 не оставляет фантомной строки в группе", () => {
+    const tasks = [
+      pairTask(1, 31, "ЮП-2695", 200, 0, { operation_code: "ANOD_01", operation_name: "Серебро" }),
+      pairTask(2, 31, "ЮП-2695", 50, 0, { operation_code: "ANOD_05", operation_name: "Чёрный" }),
+      pairTask(3, 32, "ЮП-2878", 150),
+    ];
+
+    const group = buildPlanTaskGroups(tasks, "article", buildPlanPairIndex([PAIR]))[0];
+
+    // В группе только куски с непустым остатком: 200-я часть 2695 урезана до
+    // 150, а 50-я целиком ушла в излишек.
+    expect(group.rows.map((row) => [row.productSku, row.balanceQty])).toEqual([
+      ["ЮП-2695", 150],
+      ["ЮП-2878", 150],
+    ]);
+    expect(group.rows.every((row) => row.balanceQty > 0)).toBe(true);
+    expect(group.pairExcessRows.map((row) => row.balanceQty).sort()).toEqual([50, 50]);
+  });
+
+  it("упаковка разрезанных строк масштабируется на свой кусок", () => {
+    const tasks = [
+      pairTask(1, 31, "ЮП-2695", 150),
+      pairTask(2, 32, "ЮП-2878", 150, 0, {
+        operation_codes: ["ANOD_01", "PACK_SPUNBOND"],
+        operation_names: ["Анодирование", "Спанбонд"],
+      }),
+      pairTask(3, 32, "ЮП-2878", 90, 0, {
+        operation_codes: ["ANOD_01", "PACK_STRETCH"],
+        operation_names: ["Анодирование", "Стрейч"],
+      }),
+    ];
+
+    const group = buildPlanTaskGroups(tasks, "article", buildPlanPairIndex([PAIR]))[0];
+    const paired = group.rows.find((row) => row.productSku === "ЮП-2878");
+    const [excess] = group.pairExcessRows;
+
+    // 240 = Спанбонд 150 + Стрейч 90; парный кусок 150, излишек 90.
+    expect(paired?.planQty).toBe(150);
+    expect(paired?.packaging).toEqual([
+      { label: "Спанбонд", qty: 94 },
+      { label: "Стрейч", qty: 56 },
+    ]);
+    expect(paired?.packaging.reduce((sum, item) => sum + item.qty, 0)).toBe(paired?.planQty);
+    expect(excess?.planQty).toBe(90);
+    expect(excess?.packaging).toEqual([
+      { label: "Спанбонд", qty: 56 },
+      { label: "Стрейч", qty: 34 },
+    ]);
+    expect(excess?.packaging.reduce((sum, item) => sum + item.qty, 0)).toBe(excess?.planQty);
+  });
+
+  it("разрезанные строки не тянут прогресс полного задания", () => {
+    const group = buildPlanTaskGroups(
+      [
+        pairTask(1, 31, "ЮП-2695", 390, 240),
+        pairTask(2, 32, "ЮП-2878", 390, 150),
+      ],
+      "article",
+      buildPlanPairIndex([PAIR]),
+    )[0];
+
+    for (const row of [...group.rows, ...group.pairExcessRows]) {
+      expect(row.pairSplit).toMatch(/paired|excess/);
+      expect([row.issuedQty, row.doneQty, row.transferredQty]).toEqual([0, 0, 0]);
+      expect(row.planQty).toBe(row.balanceQty);
+    }
+    expect(group.rows.map((row) => row.planQty)).toEqual([150, 150]);
+    expect(group.pairExcessRows.map((row) => row.planQty)).toEqual([90]);
   });
 
   it("pairQty = 0: пары нет, каждая сторона — обычная отдельная строка", () => {
@@ -521,6 +594,11 @@ describe("пара по меньшей стороне остатка и изли
     expect(groups.map((group) => group.label).sort()).toEqual([
       "ЮП-2695 · 2,7 м",
       "ЮП-2878 · 2,7 м",
+    ]);
+    // Ключи — как у обычных одиночных групп: «Скрыть группу» их найдёт.
+    expect(groups.map((group) => group.key).sort()).toEqual([
+      "ЮП-2695__length_mm=2700",
+      "ЮП-2878__length_mm=2700",
     ]);
     expect(groups.map((group) => group.pair)).toEqual([null, null]);
     expect(groups.map((group) => group.rows.map((row) => row.balanceQty)).sort()).toEqual([

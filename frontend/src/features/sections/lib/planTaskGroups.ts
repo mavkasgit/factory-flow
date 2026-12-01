@@ -119,8 +119,19 @@ export type PlanTaskRow = {
    * обычная, `null` — нормы нет, подвесы не выдумываются.
    */
   hangerCountOverride?: number | null;
-  /** Норма на подвес строки пары/излишка: одна на обе стороны (#521). */
+  /**
+   * Норма на подвес разрезанной строки. Это не второй приоритет выбора нормы:
+   * N посчитана один раз на группу пары (снапшот импорта → справочник), здесь
+   * она только повторяется для строки, у заданий которой своего поля нормы
+   * может не быть. Убрать его — значит печатать `—` в колонке пары.
+   */
   hangerNormOverride?: number | null;
+  /**
+   * Строка разрезанной пары (#521): `paired` — парный кусок в группе,
+   * `excess` — излишек. Прогресс (`Выдано`/`Сделано`/`Передано`) относится к
+   * полному заданию, а не к куску, поэтому в печати он скрыт.
+   */
+  pairSplit?: "paired" | "excess";
 };
 
 export type PlanTaskGroup = {
@@ -413,29 +424,49 @@ export function buildPlanTaskGroups(
       : 0;
 
     if (pairEntry && pairedQuantity > 0) {
+      // Подвес пары один на все её строки: разрезанные куски не считают его
+      // каждый от себя, иначе сумма дочерних подвесов превысила бы шапку.
+      const groupHangers = countHangers(pairedQuantity, perHanger);
       const excessRows: PlanTaskRow[] = [];
+      const keptRows: PlanTaskRow[] = [];
+      let excessIndex = 0;
+
       for (const sku of skus) {
         let budget = pairedQuantity;
         for (const row of rowsBySku.get(sku) ?? []) {
           const take = Math.max(0, Math.min(row.balanceQty, budget));
+          if (take === 0) {
+            // Остаток строки целиком уходит в излишек: нулевая строка с `—`
+            // в группе была бы фантомом. Полностью закрытую строку просто
+            // не печатаем — её куска нет.
+            if (row.balanceQty > 0) {
+              excessRows.push(
+                makePairExcessRow(row, row.balanceQty, perHanger, excessIndex),
+              );
+              excessIndex += 1;
+            }
+            continue;
+          }
           if (take < row.balanceQty) {
             excessRows.push(
-              makePairExcessRow(row, row.balanceQty - take, perHanger, excessRows.length),
+              makePairExcessRow(row, row.balanceQty - take, perHanger, excessIndex),
             );
+            excessIndex += 1;
           }
-          row.balanceQty = take;
-          row.hangerCountOverride = countHangers(take, perHanger);
-          row.hangerNormOverride = perHanger;
+          cutRowToPairPart(row, take, groupHangers, perHanger);
+          keptRows.push(row);
           budget -= take;
         }
       }
+
       // Стороны идут в порядке состава пары (SKU), внутри — по остатку убыв.
       const sideOrder = new Map(skus.map((sku, index) => [sku, index]));
-      group.rows.sort(
+      keptRows.sort(
         (a, b) =>
           (sideOrder.get(a.productSku) ?? 0) - (sideOrder.get(b.productSku) ?? 0) ||
           b.balanceQty - a.balanceQty,
       );
+      group.rows = keptRows;
       excessRows.sort((a, b) => b.balanceQty - a.balanceQty);
       normalized.push(
         makePlanTaskGroup(
@@ -455,19 +486,15 @@ export function buildPlanTaskGroups(
     // Пара есть, но парного остатка не осталось: подвеса на двоих нет, значит
     // каждая сторона печатается своей строкой со своими подвесами (#521).
     if (pairEntry) {
-      const split = new Map<string, PlanTaskRow[]>();
-      for (const row of group.rows) {
-        const side = split.get(row.productSku) ?? [];
-        side.push(row);
-        split.set(row.productSku, side);
-      }
       for (const sku of skus) {
-        const rows = split.get(sku) ?? [];
+        const rows = rowsBySku.get(sku) ?? [];
         if (rows.length === 0) continue;
+        // Ключ — как у обычной одиночной группы по артикулу и размеру, иначе
+        // сохранённое «Скрыть группу» не найдёт эту строку.
         normalized.push(
           makePlanTaskGroup(
             {
-              key: `${group.key}__${sku}`,
+              key: `${sku}__${dimensionsKey(rows[0].tasks[0])}`,
               label: `${sku} · ${formatDimensionsLabel(rows[0].dimensions)}`,
               rows,
             },
@@ -503,9 +530,60 @@ export function buildPlanTaskGroups(
 }
 
 /**
+ * Масштабирует упаковку строки на её кусок (#521): план строки и упаковка
+ * описывают полное задание, а разрезанная строка печатает только свою долю.
+ * Остаток округления отдаётся самой крупной позиции, чтобы сумма сошлась с
+ * `planQty` части.
+ */
+function scalePackaging(
+  packaging: PlanTaskRow["packaging"],
+  partQty: number,
+): PlanTaskRow["packaging"] {
+  if (packaging.length === 0) return [];
+  const total = packaging.reduce((sum, item) => sum + item.qty, 0);
+  if (total <= 0) return packaging.map((item) => ({ ...item, qty: 0 }));
+
+  const scaled = packaging.map((item) => ({
+    ...item,
+    qty: Math.round((item.qty / total) * partQty),
+  }));
+  const remainder = partQty - scaled.reduce((sum, item) => sum + item.qty, 0);
+  if (remainder !== 0) {
+    let largest = 0;
+    for (let index = 1; index < packaging.length; index += 1) {
+      if (packaging[index].qty > packaging[largest].qty) largest = index;
+    }
+    scaled[largest].qty += remainder;
+  }
+  return scaled;
+}
+
+/**
+ * Режет строку до парного куска: план, остаток и упаковка — только `take`,
+ * прогресс полного задания к куску не относится и скрывается в печати.
+ * Подвесы — общие на группу пары.
+ */
+function cutRowToPairPart(
+  row: PlanTaskRow,
+  take: number,
+  groupHangers: number | null,
+  perHanger: number | null,
+): void {
+  row.planQty = take;
+  row.balanceQty = take;
+  row.issuedQty = 0;
+  row.doneQty = 0;
+  row.transferredQty = 0;
+  row.packaging = scalePackaging(row.packaging, take);
+  row.hangerCountOverride = groupHangers;
+  row.hangerNormOverride = perHanger;
+  row.pairSplit = "paired";
+}
+
+/**
  * Строка излишка пары (#521): те же метаданные, что у исходной строки, но
- * прогресс не дублируется — излишек ещё не начат. Подвесы считаются от
- * собственного куска и общей нормы пары.
+ * прогресс не дублируется — излишек ещё не начат, а `planQty`/`packaging`
+ * относятся только к его куску. Подвесы считаются от собственного куска.
  */
 function makePairExcessRow(
   source: PlanTaskRow,
@@ -521,8 +599,10 @@ function makePairExcessRow(
     doneQty: 0,
     transferredQty: 0,
     balanceQty: excess,
+    packaging: scalePackaging(source.packaging, excess),
     hangerCountOverride: countHangers(excess, perHanger),
     hangerNormOverride: perHanger,
+    pairSplit: "excess",
   };
 }
 
