@@ -131,6 +131,20 @@ describe("лист плана: колонка «Подвесы» (T17)", () => {
     expect(cellTexts(row)[2]).toBe("3");
   });
 
+  it("без анодирования норма из payload не превращается в подвесы", () => {
+    const [row] = render([
+      makeTask({
+        route_has_anodizing: false,
+        hanger_count: null,
+        quantity_per_hanger: 8,
+        planned_quantity: "20",
+        source_payload: { quantity_per_hanger: 8 },
+      }),
+    ]);
+
+    expect(cellTexts(row)[2]).toBe(QTY_EMPTY);
+  });
+
   it("готовый hanger_count бэкенда приоритетнее локального счёта", () => {
     const [row] = render([
       makeTask({ hanger_count: 7, quantity_per_hanger: 8, planned_quantity: "20" }),

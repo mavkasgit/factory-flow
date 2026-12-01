@@ -54,14 +54,14 @@ export function RowDetailsContent({
   }, [data.id, data.quantity, data.quantityPerHanger])
 
   const updateMutation = useMutation({
-    mutationFn: (payload: { quantity: number | string; quantity_per_hanger: number | null }) => {
+    mutationFn: (payload: { quantity: number | string; quantity_per_hanger?: number | null }) => {
       if (!data.productionPlanId || typeof data.id !== "number") {
         throw new Error("Нет данных для сохранения")
       }
-      return updatePositionQuantity(data.productionPlanId, data.id, {
-        quantity: payload.quantity,
-        quantity_per_hanger: payload.quantity_per_hanger,
-      })
+      // Поле не передано — PATCH его не трогает (model_fields_set). Это
+      // важно на маршруте без анодирования: иначе null стёр бы ручную
+      // норму из payload, которую там просто нечем применить.
+      return updatePositionQuantity(data.productionPlanId, data.id, payload)
     },
     onSuccess: (updatedPosition) => {
       const newQty = Number(updatedPosition.quantity)
@@ -114,7 +114,9 @@ export function RowDetailsContent({
         : null
     updateMutation.mutate({
       quantity: qty,
-      quantity_per_hanger: perHangerOverride,
+      // Без анодирования поля нормы нет — не отправляем его вовсе, чтобы
+      // PATCH не удалил сохранённое ручное значение (ADR-0085, #518).
+      ...(hangersApplicable ? { quantity_per_hanger: perHangerOverride } : {}),
     })
   }
 
