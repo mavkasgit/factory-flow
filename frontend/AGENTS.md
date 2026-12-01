@@ -120,9 +120,9 @@ React 18.3 + TypeScript + Vite + Tailwind CSS + shadcn/ui + TanStack Query/Virtu
   экранах со списком. Своя вёрстка ряда и свои `Input`/`Button` — нельзя.
   - **Печать** — `PrintButton` ([`PrintButton.tsx`](src/shared/ui/PrintButton.tsx))
     сразу после поиска, одна на все экраны; что печатается, решает страница
-    (в лист уходит тот же набор колонок). Лист — `PrintStyles`
-    ([`PrintSheet.tsx`](src/shared/ui/PrintSheet.tsx)): `print-area`,
-    `print-sheet`, `no-print`. Свой `@media print` — нельзя.
+    (в лист уходят те же колонки и те же строки, что видит оператор). Лист —
+    `PrintStyles` ([`PrintSheet.tsx`](src/shared/ui/PrintSheet.tsx)):
+    `print-area`, `print-sheet`, `no-print`. Свой `@media print` — нельзя.
   - **Массовые операции** — `kind: "bulk"`: «Групповые операции» + «Выделить
     все (N)». Чекбокс в шапке таблицы — нельзя; выбор виден на строке
     (`TABLE_ROW_STYLES.selectedRow`). Количество вводится и в строке, и в
