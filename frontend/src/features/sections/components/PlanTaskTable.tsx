@@ -348,18 +348,19 @@ function PlanGroupRows({
                       {groupPerHanger(group)}
                     </td>
                   );
-                // У пары строки разрезаны на парный кусок и излишек: сумма
-                // прогресса полных заданий врала бы, поэтому `—` (#521).
+                // Излишек значит, что строки пары разрезаны на куски и сумма
+                // прогресса полных заданий врала бы — поэтому `—` (#521).
+                // Полная пара без излишка печатает прогресс как раньше.
                 case "issued":
-                  return group.pair
+                  return group.pairExcessRows.length > 0
                     ? emptyAggregateCell(column.key)
                     : aggregateCell(column.key, group.totalQtyIssued, false);
                 case "done":
-                  return group.pair
+                  return group.pairExcessRows.length > 0
                     ? emptyAggregateCell(column.key)
                     : aggregateCell(column.key, group.totalQtyDone, false);
                 case "transferred":
-                  return group.pair
+                  return group.pairExcessRows.length > 0
                     ? emptyAggregateCell(column.key)
                     : aggregateCell(column.key, group.totalQtyTransferred, false);
                 case "balance":

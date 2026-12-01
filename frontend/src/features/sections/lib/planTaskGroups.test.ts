@@ -472,6 +472,23 @@ describe("пара по меньшей стороне остатка и изли
     expect(groups[0].rows.map((row) => row.balanceQty)).toEqual([150, 150]);
   });
 
+  it("полная пара без излишка сохраняет план, прогресс и остаток строк", () => {
+    const group = buildPlanTaskGroups(
+      [pairTask(1, 31, "ЮП-2695", 150, 40), pairTask(2, 32, "ЮП-2878", 150, 40)],
+      "article",
+      buildPlanPairIndex([PAIR]),
+    )[0];
+
+    expect(group.pairExcessRows).toEqual([]);
+    expect(group.rows.map((row) => row.pairSplit)).toEqual([undefined, undefined]);
+    expect(group.rows.map((row) => [row.planQty, row.doneQty, row.balanceQty])).toEqual([
+      [150, 40, 110],
+      [150, 40, 110],
+    ]);
+    // Подвес пары всё равно один: 110 / 24 = 4,58 → 5.
+    expect(group.rows.map((row) => row.hangerCountOverride)).toEqual([5, 5]);
+  });
+
   it("одна сторона пары — группы пары нет, строка остаётся одиночной", () => {
     const groups = buildPlanTaskGroups(
       [pairTask(1, 31, "ЮП-2695", 150)],

@@ -427,35 +427,49 @@ export function buildPlanTaskGroups(
       // Подвес пары один на все её строки: разрезанные куски не считают его
       // каждый от себя, иначе сумма дочерних подвесов превысила бы шапку.
       const groupHangers = countHangers(pairedQuantity, perHanger);
+      // Режем только когда у одной стороны есть излишек. Полная пара с
+      // равными сторонами остаётся обычными строками: их прогресс относится
+      // к тем же количествам, что печатаются, и врать не начинает.
+      const hasExcess = skus.some(
+        (sku) => (balanceBySku.get(sku) ?? 0) > pairedQuantity,
+      );
       const excessRows: PlanTaskRow[] = [];
       const keptRows: PlanTaskRow[] = [];
       let excessIndex = 0;
 
-      for (const sku of skus) {
-        let budget = pairedQuantity;
-        for (const row of rowsBySku.get(sku) ?? []) {
-          const take = Math.max(0, Math.min(row.balanceQty, budget));
-          if (take === 0) {
-            // Остаток строки целиком уходит в излишек: нулевая строка с `—`
-            // в группе была бы фантомом. Полностью закрытую строку просто
-            // не печатаем — её куска нет.
-            if (row.balanceQty > 0) {
+      if (hasExcess) {
+        for (const sku of skus) {
+          let budget = pairedQuantity;
+          for (const row of rowsBySku.get(sku) ?? []) {
+            const take = Math.max(0, Math.min(row.balanceQty, budget));
+            if (take === 0) {
+              // Остаток строки целиком уходит в излишек: нулевая строка с `—`
+              // в группе была бы фантомом. Полностью закрытую строку просто
+              // не печатаем — её куска нет.
+              if (row.balanceQty > 0) {
+                excessRows.push(
+                  makePairExcessRow(row, row.balanceQty, perHanger, excessIndex),
+                );
+                excessIndex += 1;
+              }
+              continue;
+            }
+            if (take < row.balanceQty) {
               excessRows.push(
-                makePairExcessRow(row, row.balanceQty, perHanger, excessIndex),
+                makePairExcessRow(row, row.balanceQty - take, perHanger, excessIndex),
               );
               excessIndex += 1;
             }
-            continue;
+            cutRowToPairPart(row, take, groupHangers, perHanger);
+            keptRows.push(row);
+            budget -= take;
           }
-          if (take < row.balanceQty) {
-            excessRows.push(
-              makePairExcessRow(row, row.balanceQty - take, perHanger, excessIndex),
-            );
-            excessIndex += 1;
-          }
-          cutRowToPairPart(row, take, groupHangers, perHanger);
+        }
+      } else {
+        for (const row of group.rows) {
+          row.hangerCountOverride = groupHangers;
+          row.hangerNormOverride = perHanger;
           keptRows.push(row);
-          budget -= take;
         }
       }
 
