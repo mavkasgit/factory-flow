@@ -47,6 +47,10 @@ from tests.helpers.mig_db import (
 
 #: Версия непосредственно перед проверяемой миграцией.
 REVISION_BEFORE = "088_product_1c_skipped"
+#: Сама проверяемая ревизия: до неё и только до неё доводим базу.
+#: ``head`` больше не равен 089, а 091 переносит не-SKU алиасы-написания в
+#: ``product_source_names`` (ADR-0089), поэтому канон 089 проверяется на 089.
+REVISION_AFTER = "089_als_sku_without_dash"
 
 #: Дефисная форма в ``sku`` + дефисные элементы в ``aliases`` + исключения.
 SEED_ROWS: list[tuple[str, list[str]]] = [
@@ -123,9 +127,9 @@ async def _state(
 ) -> dict[str, list[str]]:
     """Состояние ``products``: всё или только перечисленные SKU.
 
-    ``upgrade head`` тянет миграции после 089, а они могут добавлять свои
-    артикулы (090 заводит ``1212``). Проверка 089 смотрит только свои строки,
-    иначе чужая data-миграция роняет тест.
+    Проверка идёт на ревизии 089 и смотрит только строки своего посева:
+    data-миграции после 089 (090 заводит ``1212``, 091 переносит не-SKU
+    алиасы) состояние этой проверки не описывают.
     """
     if skus is None:
         rows = await conn.fetch("SELECT sku, aliases FROM products ORDER BY sku")
@@ -170,7 +174,7 @@ async def test_migration_089_moves_als_sku_to_canonical_spelling(tmp_path: Path)
             await conn.close()
             conn = None
 
-        run_alembic(("upgrade", "head"), env)
+        run_alembic(("upgrade", REVISION_AFTER), env)
 
         conn = await _connect(target_url)
         try:
