@@ -57,7 +57,10 @@ VALIDATION_ERROR_MESSAGES: dict[str, str] = {
 }
 
 PAIRED_PROCESSING_VALUE: str = "paired_processing"
-STANDART_PROCESSING_VALUE: str = "standart_processing"
+# Значение оставлено с опечаткой: это default колонки `processing_type`
+# (миграция 002), уже записанный в БД. Переименование — отдельная миграция
+# данных, а не правка орфографии; имя константы исправлено.
+STANDARD_PROCESSING_VALUE: str = "standart_processing"
 
 HANGER_ROUNDING_RULE: dict[str, bool | str] = {
     "enabled": True,

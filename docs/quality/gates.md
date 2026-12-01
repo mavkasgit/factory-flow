@@ -19,6 +19,7 @@
 | `codegraph-age` | fast | возраст codegraph-индекса против HEAD | локальный гейт | только в strict | prove-checks 2026-11-03 |
 | `docs-links` | fast | битые ссылки и карды документации | pre-commit, pre-push (docs), CI docs.yml | да | prove-checks 2026-11-03 |
 | `docs-lint` | fast | структурные дефекты Markdown: fence без языка, списки, заголовки, битые относительные ссылки (rumdl, правила — `.rumdl.toml`) | pre-push (docs), локальный гейт | да | prove-checks 2026-11-20 |
+| `typos` | fast | латинские опечатки во всём дереве (allowlist — `_typos.toml` с причиной на запись; кириллица не проверяется — словарь английский) | pre-commit, pre-push (любой скоуп), локальный гейт | да | prove-checks 2026-12-01 |
 | `adr-index` | fast | уникальность номеров ADR, шаблон заголовка, Дата/Статус | CI docs.yml | да | prove-checks 2026-11-03 |
 | `scripts-tests` | fast | юнит-тесты node-скриптов корня | CI docs.yml | да | prove-checks 2026-11-03 |
 | `labels-check` | fast | сгенерированные подписи фронта сверены с бэкендом | CI migrations.yml | да | prove-checks 2026-11-03 |
@@ -48,7 +49,7 @@
 
 | Команда | Состав | Ориентир по времени | Когда |
 |---------|--------|---------------------|-------|
-| `npm run gate:fast` | 21 шаг яруса fast | бюджет 60 с | `pre-commit` по staged-файлам; шаги fast — внутри `pre-push` по скоупу |
+| `npm run gate:fast` | 22 шага яруса fast | бюджет 60 с | `pre-commit` по staged-файлам; шаги fast — внутри `pre-push` по скоупу |
 | `npm run gate` | fast + backend-tests + frontend-unit + frontend-build | минуты | перед merge глубокой работы; CI — фоновый второй взгляд |
 | `npm run gate:e2e` | полный + Playwright smoke | минуты плюс слот семафора | отдельно: поднимает свой стенд |
 
@@ -76,16 +77,16 @@ PR и required checks — только запрет force-push и удалени
 агентов и единственный критерий готовности — exit code гейта.
 
 `pre-commit` остаётся быстрым и работает по staged-файлам (ruff, eslint,
-docs-links, guard-tree). `pre-push`
+docs-links, guard-tree, typos). `pre-push`
 ([`scripts/ci/pre-push-gate.mjs`](../../scripts/ci/pre-push-gate.mjs)) смотрит
 `git diff origin/main...HEAD` (fallback — `main`) и запускает только шаги
 затронутой зоны:
 
 | Diff | Скоуп | Что бежит | Замер |
 |------|-------|-----------|-------|
-| `docs/**`, `**.md` | `docs` | `docs-links`, `docs-lint`, `adr-index`, `ci-lint` | ~2 с |
-| `backend/**` | `backend` | `pins`, `ruff`, `backend-tests`, `backend-test-count`, `test-hygiene`, `labels-check`, `seeds-validate`, `profile-settings-manifest` | ~4,5 мин |
-| `frontend/**` | `frontend` | `pins`, `frontend-types`, `frontend-types-e2e`, `frontend-lint`, `frontend-unit`, `frontend-test-count`, `frontend-build`, `reactuse-diff`, `modern-web`, `dev-deps` | ~3 мин |
+| `docs/**`, `**.md` | `docs` | `docs-links`, `docs-lint`, `typos`, `adr-index`, `ci-lint` | ~2 с |
+| `backend/**` | `backend` | `pins`, `ruff`, `typos`, `backend-tests`, `backend-test-count`, `test-hygiene`, `labels-check`, `seeds-validate`, `profile-settings-manifest` | ~4,5 мин |
+| `frontend/**` | `frontend` | `pins`, `typos`, `frontend-types`, `frontend-types-e2e`, `frontend-lint`, `frontend-unit`, `frontend-test-count`, `frontend-build`, `reactuse-diff`, `modern-web`, `dev-deps` | ~3 мин |
 | обе зоны, `.github/**`, `scripts/**`, зависимости, неизвестный путь, нет базы | `full` | полный `npm run gate -- --strict` | ~7,6 мин |
 
 Замеры — 2026-11-20 на этой машине. `alembic-drift` локально не запускается
@@ -184,7 +185,7 @@ docs-links, guard-tree). `pre-push`
 - `reviewed` старше 180 дней — **warn**: запись не становится ложью от того,
   что её полгода не перечитывали.
 
-Состояние на 2026-11-20: 26 шагов из 29 показали красный ход (23 лёгким
+Состояние на 2026-12-01: 27 шагов из 30 показали красный ход (24 лёгким
 набором, backend-tests, frontend-unit и frontend-test-count — тяжёлым),
 3 помечены exempt с причиной, условием и сроком `2027-05-01`. Два из них
 локально не запускаются: `alembic-drift` накатывал бы миграции на dev-БД живого
@@ -207,7 +208,8 @@ docs-links, guard-tree). `pre-push`
 ## Хуки — основной гейт, CI — зеркало
 
 `lefthook.yml` навешивает на pre-commit ruff, eslint, docs-links и guard-tree по
-staged-файлам, на commit-msg — `commitlint` (Conventional Commits, merge-коммиты
+staged-файлам и typos по всему дереву (0,3 с), на commit-msg —
+`commitlint` (Conventional Commits, merge-коммиты
 пропускаются), на pre-push — `scripts/ci/pre-push-gate.mjs` (скоуп по diff) плюс
 `verify:sync`. Это не «удобство»: именно этот прогон решает, готово ли изменение,
 а GitHub Actions — фоновый второй взгляд.
@@ -223,6 +225,6 @@ staged-файлам, на commit-msg — `commitlint` (Conventional Commits, mer
 - prod-развёртывание и миграции на живой стенде — `docs/deployment.md`;
 - правила выбора инструментов и перечень отвергнутых —
   `docs/quality/criteria.md` и `docs/quality/not-adopted.md`;
-- незакрытые дыры (спеллинг, поиск секретов, дрейф открытого API,
+- незакрытые дыры (поиск секретов, внешние ссылки, дрейф открытого API,
   статический анализ типов Python) названы в `docs/quality/not-adopted.md`
   отдельно от принятых решений: это отсутствие проверки, а не проверка.
