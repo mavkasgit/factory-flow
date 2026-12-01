@@ -36,13 +36,13 @@ from app.models.work_task import (
     WorkTaskStatus,
 )
 from app.services.plan_position_hanger import (
-    ANODIZING_SECTION_CODE,
     position_dimensions_for_task,
     resolve_positions_hanger,
 )
 from app.services.position_remainders import PositionStockFigures
 from app.services.position_route_batch import resolve_position_routes_batch
 from app.services.product_pair_resolver import PairResolutionCache
+from app.services.route_anodizing import is_anodizing_section_code
 from app.services.route_matcher import (
     ResolvedRouteInfo,
     resolve_position_route,
@@ -830,8 +830,6 @@ async def _build_planning_rows_for_positions(db: AsyncSession, positions: list[P
                 "original_quantity": original_quantity,
                 # N на подвес (#127) — тем же резолвером, что и страница плана.
                 "quantity_per_hanger": hanger_value.quantity_per_hanger,
-                # Подвес существует только на маршруте с анодированием (ADR-0085).
-                "route_has_anodizing": hanger_value.applicable,
                 "position_status": pos.status.value if hasattr(pos.status, "value") else str(pos.status),
                 "validation_status": pos.validation_status.value
                 if hasattr(pos.validation_status, "value")
@@ -1518,10 +1516,15 @@ async def get_production_planning_row_detail(db: AsyncSession, position_id: int)
         "is_released": bool(has_tasks or pos.status == PlanPositionStatus.released),
         "has_tasks": has_tasks,
         "not_started": not has_tasks,
-        # Подвес — оснастка анодирования (ADR-0085): вне такого маршрута нормы нет.
-        "route_has_anodizing": any(
-            str(step.get("section_code")) == ANODIZING_SECTION_CODE
-            for step in steps_data
+        # Подвес — оснастка анодирования (ADR-0085): вне такого маршрута нормы
+        # нет. Маршрут не назначен — неизвестно (None), а не «нет».
+        "route_has_anodizing": (
+            None
+            if route_info.route_id is None
+            else any(
+                is_anodizing_section_code(step.get("section_code"))
+                for step in steps_data
+            )
         ),
         "route_snapshot": route_snapshot,
         "stages": steps_data,

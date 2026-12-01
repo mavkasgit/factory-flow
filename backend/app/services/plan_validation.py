@@ -96,19 +96,22 @@ async def validate_plan_position(
         route_info = await resolve_position_route(db, position, route_cache=route_cache)
 
     # Подвес — оснастка ванны анодирования (ADR-0085): норма проверяется только
-    # у позиции, чей маршрут содержит участок ANODIZING.
+    # у позиции, чей маршрут содержит участок ANODIZING. Маршрут неизвестен
+    # (None) — прежнее поведение: норма проверяется, ложного «нет
+    # анодирования» не выставляем.
     from app.services.plan_position_hanger import (
-        ANODIZING_SECTION_CODE,
         payload_quantity_per_hanger,
         position_length_mm,
         resolve_position_hanger,
     )
+    from app.services.route_anodizing import is_anodizing_section_code
 
-    route_has_anodizing = False
+    route_has_anodizing: bool | None = None
 
     if route_info.route_id is None:
         errors.append(route_info.error or "route_not_found")
     else:
+        route_has_anodizing = False
         if route_stages_cache is not None and route_info.route_id in route_stages_cache:
             steps = route_stages_cache[route_info.route_id]
         else:
@@ -138,10 +141,10 @@ async def validate_plan_position(
             if section is None or not section.is_active:
                 errors.append("route_contains_inactive_section")
                 break
-            if section.code == ANODIZING_SECTION_CODE:
+            if is_anodizing_section_code(section.code):
                 route_has_anodizing = True
 
-    if route_has_anodizing:
+    if route_has_anodizing is not False:
         if is_paired_profile:
             if not product_pair_resolver.has_pair_snapshot(position):
                 resolved_pair = await product_pair_resolver.resolve_pair_by_component_skus(
@@ -165,7 +168,7 @@ async def validate_plan_position(
                 product,
                 length_mm=position_length_mm(position),
                 payload_quantity_per_hanger=payload_quantity_per_hanger(position),
-                has_anodizing=True,
+                has_anodizing=route_has_anodizing,
             )
             if hanger_value.calc_error:
                 errors.append("hanger_calc_zero")

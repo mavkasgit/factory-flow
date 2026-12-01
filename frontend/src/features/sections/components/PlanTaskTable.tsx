@@ -33,6 +33,9 @@ interface PlanTaskTableProps {
  * (`null`), а не «1 подвес»: в печатном листе это `—`.
  */
 function hangersForTask(task: SectionBoardTask): number | null {
+  // Маршрут без анодирования: подвесов нет, даже если в payload лежит
+  // ручная норма — оснастки ванны на этом маршруте не существует (ADR-0085).
+  if (task.route_has_anodizing === false) return null;
   if (task.hanger_count != null) return task.hanger_count;
   return countHangers(task.planned_quantity, task.quantity_per_hanger ?? getQtyPerHanger(task));
 }
@@ -62,6 +65,7 @@ function perHangerForRows(rows: PlanTaskRow[]): string {
   const values: string[] = [];
   for (const row of rows) {
     for (const task of row.tasks) {
+      if (task.route_has_anodizing === false) continue;
       const perHanger = getQtyPerHanger(task) ?? task.quantity_per_hanger;
       if (perHanger == null) continue;
       const text = fmtQtyPrecise(perHanger);

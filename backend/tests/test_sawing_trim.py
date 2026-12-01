@@ -12,11 +12,13 @@
 from __future__ import annotations
 
 import pytest
-from app.models.route import RouteRuleProfile
+from app.models.route import ProductionRoute, RouteRuleProfile, RouteStage
 from app.services.route_builder import build_route_from_profile
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 SAWING_SECTION_CODE = "SAWING"
+CUTTING_OPERATION_PREFIXES = ("SAW", "LAM_TRIM", "TRIM")
 
 
 async def _seed_reference_data(client) -> None:
@@ -159,3 +161,74 @@ async def test_route_without_sawing_has_no_cutting_operation(
         if (step.operation_code or "").startswith(("SAW", "LAM_TRIM", "TRIM"))
     ]
     assert cutting_operations == []
+
+
+def _effective_section_code(stage: RouteStage) -> str | None:
+    section = stage.storage_section if stage.is_transit else stage.section
+    return section.code if section is not None else None
+
+
+@pytest.mark.asyncio
+async def test_seeded_routes_keep_one_sawing_operation_slot(client, session) -> None:
+    """Инвариант резки держится и на маршрутах, реально записанных в БД.
+
+    Сборка из профиля проверена выше, но в БД лежат ещё и сид-маршруты
+    (универсальный и по профилям), где операции этапа разрешаются на
+    импорте. Инвариант «одна операция резки» там означает: ровно один этап
+    участка ``SAWING`` с ровно одним слотом операции, а кодов резки вне этого
+    участка нет вовсе. Маршрут без ``SAWING`` резки не имеет ни в каком виде.
+    """
+    await _seed_reference_data(client)
+
+    routes = (
+        await session.execute(
+            select(ProductionRoute).options(
+                selectinload(ProductionRoute.stages).selectinload(RouteStage.operations),
+                selectinload(ProductionRoute.stages).selectinload(RouteStage.section),
+                selectinload(ProductionRoute.stages).selectinload(
+                    RouteStage.storage_section
+                ),
+            )
+        )
+    ).scalars().all()
+    assert routes, "сид не создал ни одного маршрута — инвариант не проверен"
+
+    sawing_routes = 0
+    non_sawing_routes = 0
+    for route in routes:
+        sawing_stages = [
+            stage
+            for stage in route.stages
+            if _effective_section_code(stage) == SAWING_SECTION_CODE
+        ]
+        if sawing_stages:
+            sawing_routes += 1
+            assert len(sawing_stages) == 1, (
+                f"{route.code or route.name}: этапов резки {len(sawing_stages)}"
+            )
+            operations = sawing_stages[0].operations
+            assert len(operations) == 1, (
+                f"{route.code or route.name}: слотов операции резки {len(operations)}"
+            )
+            # Сид-маршрут оставляет слот пустым (код выбирается правилами на
+            # импорте); зафиксированный код обязан быть операцией резки.
+            code = operations[0].operation_code
+            assert code is None or code.startswith(CUTTING_OPERATION_PREFIXES), (
+                f"{route.code or route.name}: неожидаемая операция резки {code}"
+            )
+        else:
+            non_sawing_routes += 1
+
+        stray_operations = [
+            operation.operation_code
+            for stage in route.stages
+            if _effective_section_code(stage) != SAWING_SECTION_CODE
+            for operation in stage.operations
+            if (operation.operation_code or "").startswith(CUTTING_OPERATION_PREFIXES)
+        ]
+        assert stray_operations == [], (
+            f"{route.code or route.name}: резка вне участка SAWING {stray_operations}"
+        )
+
+    assert sawing_routes > 0, "нет ни одного маршрута с SAWING"
+    assert non_sawing_routes > 0, "нет ни одного маршрута без SAWING"

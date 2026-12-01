@@ -165,7 +165,7 @@ GitHub Actions — фоновый второй взгляд. Готовност�
 ([`scripts/ci/pre-push-gate.mjs`](scripts/ci/pre-push-gate.mjs)). Branch protection
 `main` больше не требует PR и required checks — только запрет force-push и удаления.
 
-- `pre-commit`: ruff, eslint, docs-links, guard-tree по staged-файлам.
+- `pre-commit`: ruff, eslint, typos, docs-links, guard-tree по staged-файлам.
 - `commit-msg`: `commitlint` — Conventional Commits до появления коммита;
   merge-коммиты пропускаются.
 - `pre-push`: `git diff origin/main...HEAD` → скоуп `docs` / `backend` / `frontend` /
