@@ -5,13 +5,22 @@ import { Input } from "@/shared/ui/input"
 import { cn } from "@/shared/utils/cn"
 import { TableCornerResetCell, TableCornerResetHeader, TablePaginationFooter, DataTableColumnHeader, DATA_TABLE_STYLES, BackButton } from "@/shared/ui"
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable"
+import { useColumnValues } from "@/shared/hooks/useColumnValues"
 import type { SortConfig } from "@/shared/hooks/useTableQueryEngine"
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery"
-import { buildColumnApiParams, buildColumnFilterValues } from "@/shared/lib/columnSpecs"
+import { buildColumnApiParams } from "@/shared/lib/columnSpecs"
 import { buildSortParam } from "@/shared/lib/sortQueryParam"
 import { getAriaSort } from "@/shared/lib/multiSort"
-import { downloadBackup, fetchBackups } from "@/entities/backup/api"
-import type { ListBackupsParams } from "@/entities/backup/api"
+import { queryKeys } from "@/shared/api/queryKeys"
+import {
+  downloadBackup,
+  fetchBackupColumnValues,
+  fetchBackups,
+} from "@/entities/backup/api"
+import type {
+  BackupColumnValuesParams,
+  ListBackupsParams,
+} from "@/entities/backup/api"
 import {
   Dialog,
   DialogContent,
@@ -125,6 +134,9 @@ function backupStageLabel(stage: string): string {
   return backupStageLabels[stage] || stage
 }
 
+/** Лимит справочника: потолок сервера, в поповере видно обрезку по `total`. */
+const BACKUPS_COLUMN_VALUES_LIMIT = 1000
+
 const headerCellClass = `${DATA_TABLE_STYLES.headerRow} ${DATA_TABLE_STYLES.headerCell}`
 
 export function BackupsPage() {
@@ -191,12 +203,87 @@ export function BackupsPage() {
     }))
   }
 
-  // Значения для поповеров фильтра — из описания колонок: читатель значения
-  // объявлен в самой колонке (`cellValue`), поэтому список и фильтр берут одно
-  // значение (#322).
-  const uniqueValues = useMemo(
-    () => buildColumnFilterValues(displayedBackups, backupColumns),
-    [displayedBackups],
+  // Справочник значений колонки (#540): запрос уходит по открытию попапера.
+  // Фильтр самой колонки снимается — иначе список схлопнулся бы к выбранному
+  // значению. Пагинация и сортировка списка не передаются: они меняют
+  // страницу, а не домен.
+  const [openColumnField, setOpenColumnField] = useState<BackupSortField | null>(null)
+
+  const columnValuesParams = useMemo<BackupColumnValuesParams | null>(() => {
+    if (!openColumnField) return null
+    const filters = { ...columnFilters }
+    const searches = { ...debouncedColumnSearchQueries }
+    delete filters[openColumnField]
+    delete searches[openColumnField]
+    const columnParams = buildBackupsColumnApiParams(filters, searches)
+    return {
+      ...columnParams,
+      column: openColumnField,
+      // «Размер» приходит значением строкой, а сервер ждёт число. После
+      // spread, потому что поле в параметрах колонки — `string`.
+      size: columnParams.size === undefined ? undefined : Number(columnParams.size),
+      // Панель «Тип» пишет в тот же `backup_type`, что и колонка: для её
+      // справочника это её же фильтр, и он снимается.
+      backup_type:
+        openColumnField === "backup_type"
+          ? undefined
+          : activeTypeFilter !== "all"
+            ? activeTypeFilter
+            : columnParams.backup_type,
+      limit: BACKUPS_COLUMN_VALUES_LIMIT,
+    }
+  }, [openColumnField, columnFilters, debouncedColumnSearchQueries, activeTypeFilter])
+
+  const { data: openColumnValues, isFetching: isColumnValuesLoading } = useColumnValues({
+    queryKey: queryKeys.backups.columnValues(
+      columnValuesParams ?? { column: "filename" },
+    ),
+    queryFn: () => {
+      if (!columnValuesParams) {
+        throw new Error("Справочник запрошен без открытой колонки")
+      }
+      return fetchBackupColumnValues(columnValuesParams)
+    },
+    enabled: columnValuesParams !== null,
+  })
+
+  const handleColumnOpenChange = (field: BackupSortField, open: boolean) => {
+    setOpenColumnField((current) =>
+      open ? field : current === field ? null : current,
+    )
+  }
+
+  /**
+   * Значения попаперов — с сервера по всей выборке, а не из загруженной
+   * страницы (#540): значение с соседней страницы иначе выглядит
+   * несуществующим. Обрезка лимитом видна по `total`.
+   */
+  const uniqueValues = useMemo<Partial<Record<BackupSortField, string[]>>>(
+    () =>
+      openColumnField && openColumnValues
+        ? { [openColumnField]: openColumnValues.values }
+        : {},
+    [openColumnField, openColumnValues],
+  )
+
+  const columnValuesTotalByField = useMemo<
+    Partial<Record<BackupSortField, number>>
+  >(
+    () =>
+      openColumnField && openColumnValues
+        ? { [openColumnField]: openColumnValues.total }
+        : {},
+    [openColumnField, openColumnValues],
+  )
+
+  const columnValuesLoadingByField = useMemo<
+    Partial<Record<BackupSortField, boolean>>
+  >(
+    () =>
+      openColumnField && isColumnValuesLoading
+        ? { [openColumnField]: true }
+        : {},
+    [openColumnField, isColumnValuesLoading],
   )
 
   const { data: config, isLoading: isConfigLoading } = useBackupConfig()
@@ -769,6 +856,17 @@ export function BackupsPage() {
                     column={column}
                     bindColumn={bindColumn}
                     values={column.filterField ? uniqueValues[column.filterField] : undefined}
+                    valuesTotal={
+                      column.filterField
+                        ? columnValuesTotalByField[column.filterField]
+                        : undefined
+                    }
+                    valuesLoading={
+                      column.filterField
+                        ? columnValuesLoadingByField[column.filterField]
+                        : undefined
+                    }
+                    onOpenChange={handleColumnOpenChange}
                     currentSorts={sortConfigs}
                     onSortChange={handleSort}
                   />

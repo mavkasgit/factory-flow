@@ -77,6 +77,31 @@ export type ListEmployeesParams = {
   department?: string
 }
 
+/**
+ * Колонка, для которой сервер отдаёт справочник значений попапера (#540).
+ * Одна: только «Подразделение» сервер фильтрует; у остальных полей попапера
+ * нет (ADR-0038 §4).
+ */
+export type EmployeeColumnValueField = "department"
+
+/**
+ * Параметры справочника — те же фильтры, что у списка, но без пагинации и
+ * сортировки: они меняют страницу, а не домен значений.
+ */
+export type EmployeeColumnValuesParams = {
+  column: EmployeeColumnValueField
+  search?: string
+  department?: string
+  limit?: number
+}
+
+export type EmployeeColumnValuesResponse = {
+  values: string[]
+  /** Сколько различных значений в выборке — до нарезки `values` лимитом. */
+  total: number
+  truncated: boolean
+}
+
 export type EmployeeListResponse = {
   employees: Employee[]
   total: number
@@ -115,6 +140,17 @@ export type SyncPreviewResponse = {
 /** Получить список сотрудников из кеша */
 export async function listEmployees(params: ListEmployeesParams = {}): Promise<EmployeeListResponse> {
   const { data } = await apiClient.get<EmployeeListResponse>("/employees", { params })
+  return data
+}
+
+/** Справочник значений колонки сотрудников — по всей выборке, а не по странице */
+export async function getEmployeeColumnValues(
+  params: EmployeeColumnValuesParams,
+): Promise<EmployeeColumnValuesResponse> {
+  const { data } = await apiClient.get<EmployeeColumnValuesResponse>(
+    "/employees/column-values",
+    { params },
+  )
   return data
 }
 

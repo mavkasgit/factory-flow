@@ -31,7 +31,7 @@
  * сортировки и бейдж приоритета не рисовались бы никогда.
  */
 import type { ColumnSpec } from "@/shared/lib/columnSpecs";
-import type { Employee } from "../api";
+import type { Employee, EmployeeColumnValueField } from "../api";
 
 /** Поля колонок: так их зовёт шапка и так их зовёт состояние таблицы. */
 export type EmployeeSortField = "hrmsId" | "name" | "tabNumber" | "position" | "department";
@@ -68,6 +68,19 @@ export type EmployeeColumn = ColumnSpec<EmployeeSortField, EmployeeSortField, Em
   /** Класс `<th>` сверх общего: ширина колонки. */
   headerClassName?: string;
 };
+
+/**
+ * Поле попапера → колонка справочника значений (#540).
+ *
+ * Сервер отдаёт справочник только для «Подразделения»: остальные поля он
+ * сортирует, но фильтровать не умеет (ADR-0038 §4), значит и попапера у них
+ * нет. `null` — открывать нечего.
+ */
+export function employeeColumnValueField(
+  field: EmployeeSortField,
+): EmployeeColumnValueField | null {
+  return field === "department" ? "department" : null;
+}
 
 /** Значение «—» — это отсутствие подразделения, а не его имя. */
 const dropDash = (value: string) => (value === "—" ? undefined : value);

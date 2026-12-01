@@ -35,6 +35,7 @@ ADMIN_ONLY = frozenset({UserRole.admin})
 #: без записи, снятый или ослабленный гейт) валит прогон.
 EXPECTED_GUARDS: dict[tuple[str, str], frozenset[UserRole]] = {
     ("GET", "/api/backups"): ADMIN_ONLY,
+    ("GET", "/api/backups/column-values"): ADMIN_ONLY,
     ("POST", "/api/backups"): ADMIN_ONLY,
     ("POST", "/api/backups/jobs"): ADMIN_ONLY,
     ("GET", "/api/backups/jobs/{job_id}"): ADMIN_ONLY,

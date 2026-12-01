@@ -71,6 +71,53 @@ export async function getAuditLogs(params: GetAuditLogsParams) {
   return data;
 }
 
+/** Колонка, для которой сервер отдаёт справочник значений попапера (#540). */
+export type AuditLogColumnValueField =
+  | "status"
+  | "section_name"
+  | "product_sku"
+  | "action"
+  | "entity_type";
+
+/**
+ * Параметры справочника — те же фильтры, что у журнала, но без пагинации и
+ * сортировки: они меняют страницу, а не домен значений.
+ *
+ * `created_at` здесь нет: журнал фильтрует её диапазоном из панели, а не
+ * значением, и попапера у колонки нет.
+ */
+export type AuditLogColumnValuesParams = Pick<
+  GetAuditLogsParams,
+  | "status"
+  | "section_id"
+  | "search"
+  | "section_name"
+  | "product_sku"
+  | "action"
+  | "entity_type"
+  | "user_name"
+  | "date_from"
+  | "date_to"
+> & {
+  column: AuditLogColumnValueField;
+  limit?: number;
+};
+
+export type AuditLogColumnValuesResponse = {
+  values: string[];
+  /** Сколько различных значений в выборке — до нарезки `values` лимитом. */
+  total: number;
+  truncated: boolean;
+};
+
+export async function getAuditLogColumnValues(params: AuditLogColumnValuesParams) {
+  const { data } = await apiClient.get<AuditLogColumnValuesResponse>(
+    "/audit-logs/column-values",
+    { params },
+  );
+  return data;
+}
+
 export async function createAuditLog(payload: AuditLogCreateParams) {
   const { data } = await apiClient.post<AuditLogEntry>("/audit-logs", payload);
   return data;

@@ -1,15 +1,22 @@
-import { useState, useMemo, Fragment } from "react";
+import { useCallback, useState, useMemo, Fragment } from "react";
 import { Clock } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { getAuditLogs, type AuditLogEntry, type GetAuditLogsParams } from "@/shared/api/auditLogs";
+import {
+  getAuditLogColumnValues,
+  getAuditLogs,
+  type AuditLogColumnValuesParams,
+  type AuditLogEntry,
+  type GetAuditLogsParams,
+} from "@/shared/api/auditLogs";
 import { queryKeys } from "@/shared/api/queryKeys";
 import { DateRangePicker, DataTableColumnHeader, TableCornerResetHeader, TableCornerResetCell, TablePaginationFooter, DATA_TABLE_STYLES, FiltersPanel, JournalTabs, Badge, Button, TABLE_ROW_DENSE, type FiltersPanelField } from "@/shared/ui";
 import type { BadgeProps } from "@/shared/ui/badge";
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable";
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
+import { useColumnValues } from "@/shared/hooks/useColumnValues";
 import type { SortConfig } from "@/shared/hooks/useTableQueryEngine";
 import { buildSortParam } from "@/shared/lib/sortQueryParam";
-import { buildColumnApiParams, buildColumnFilterValues } from "@/shared/lib/columnSpecs";
+import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
 import { getAriaSort } from "@/shared/lib/multiSort";
 import { useDebouncedValue } from "@/shared/lib/useDebouncedValue";
 import { keepPreviousData } from "@tanstack/react-query";
@@ -17,7 +24,12 @@ import { isFirstRowsLoad } from "@/shared/lib/tableQueryPlaceholder";
 import { TABLE_ROW_STYLES } from "@/shared/lib/tableRowStyles";
 import { rowToneFill, ROW_TONE_STRIPE, type RowTone } from "@/shared/lib/rowTones";
 import { cn } from "@/shared/utils/cn";
-import { auditColumns, entityLabel, type AuditFilterField } from "../lib/auditColumns";
+import {
+  AUDIT_COLUMN_VALUE_FIELD,
+  auditColumns,
+  entityLabel,
+  type AuditFilterField,
+} from "../lib/auditColumns";
 
 type LogFilterField = AuditFilterField;
 type LogField = LogFilterField;
@@ -65,6 +77,9 @@ function formatDateTime(dateStr: string) {
  * пока оператор не выбрал колонку, и сброс возвращает его, а не пустоту.
  */
 const LOG_DEFAULT_SORT: SortConfig<LogFilterField>[] = [{ field: "createdAt", order: "desc" }];
+
+/** Лимит справочника: потолок сервера, в поповере видно обрезку по `total`. */
+const AUDIT_COLUMN_VALUES_LIMIT = 1000;
 
 
 function mapSortFieldToApi(field: LogFilterField): string {
@@ -155,6 +170,73 @@ export function AuditLogsPage() {
     [columnFilters, debouncedColumnSearchQueries],
   );
 
+  // Справочник значений колонки (#540): запрос уходит по открытию попапера.
+  // Фильтр самой колонки снимается — иначе список схлопнулся бы к выбранному
+  // значению. Пагинация и сортировка журнала не передаются: они меняют
+  // страницу, а не домен. Диапазон дат панели — фильтр списка, он действует.
+  const [openColumnField, setOpenColumnField] = useState<AuditFilterField | null>(null);
+
+  const columnValuesParams = useMemo<AuditLogColumnValuesParams | null>(() => {
+    if (!openColumnField) return null;
+    const column = AUDIT_COLUMN_VALUE_FIELD[openColumnField];
+    if (!column) return null;
+    const filters = { ...columnFilters };
+    const searches = { ...debouncedColumnSearchQueries };
+    delete filters[openColumnField];
+    delete searches[openColumnField];
+    const { status: columnStatus, ...restColumnParams } = buildAuditColumnApiParams(
+      filters,
+      searches,
+    );
+    return {
+      ...restColumnParams,
+      // Тумблер панели пишет в тот же параметр `status`, что и колонка:
+      // для справочника статуса это её же фильтр, и он снимается.
+      status:
+        openColumnField === "status"
+          ? undefined
+          : statusFilter === "all"
+            ? columnStatus
+            : statusFilter,
+      column,
+      search: debouncedSearch.trim() || undefined,
+      date_from: dateFrom ? `${dateFrom}T00:00:00` : undefined,
+      date_to: dateTo ? `${dateTo}T23:59:59` : undefined,
+      limit: AUDIT_COLUMN_VALUES_LIMIT,
+    };
+  }, [
+    openColumnField,
+    columnFilters,
+    debouncedColumnSearchQueries,
+    statusFilter,
+    debouncedSearch,
+    dateFrom,
+    dateTo,
+  ]);
+
+  const { data: openColumnValues, isFetching: isColumnValuesLoading } = useColumnValues({
+    queryKey: queryKeys.auditLogs.columnValues(
+      columnValuesParams ?? { column: "status" },
+    ),
+    queryFn: () => {
+      if (!columnValuesParams) {
+        throw new Error("Справочник запрошен без открытой колонки");
+      }
+      return getAuditLogColumnValues(columnValuesParams);
+    },
+    enabled: columnValuesParams !== null,
+  });
+
+  const handleColumnOpenChange = useCallback(
+    (field: AuditFilterField, open: boolean) => {
+      if (!AUDIT_COLUMN_VALUE_FIELD[field]) return;
+      setOpenColumnField((current) =>
+        open ? field : current === field ? null : current,
+      );
+    },
+    [],
+  );
+
   const auditQueryParams = useMemo(() => {
     const { status: columnStatus, ...restColumnParams } = columnApiParams;
     return {
@@ -194,12 +276,37 @@ export function AuditLogsPage() {
   const totalPages = getTotalPages(total);
   const counts = data?.counts || { all: 0, success: 0, error: 0, info: 0 };
   const taskStatuses = data?.task_statuses || {};
-  // Список значений попапера — из описания колонок: читатель значения объявлен
-  // в самой колонке (`cellValue`), поэтому список и фильтр берут одно значение
-  // (#322).
-  const uniqueValues: Partial<Record<AuditFilterField, string[]>> = useMemo(
-    () => buildColumnFilterValues(parsedLogs, auditColumns),
-    [parsedLogs],
+  /**
+   * Значения попаперов — с сервера по всей выборке, а не из загруженной
+   * страницы (#540): значение с соседней страницы иначе выглядит
+   * несуществующим. Обрезка лимитом видна по `total`.
+   */
+  const uniqueValues = useMemo<Partial<Record<AuditFilterField, string[]>>>(
+    () =>
+      openColumnField && openColumnValues
+        ? { [openColumnField]: openColumnValues.values }
+        : {},
+    [openColumnField, openColumnValues],
+  );
+
+  const columnValuesTotalByField = useMemo<
+    Partial<Record<AuditFilterField, number>>
+  >(
+    () =>
+      openColumnField && openColumnValues
+        ? { [openColumnField]: openColumnValues.total }
+        : {},
+    [openColumnField, openColumnValues],
+  );
+
+  const columnValuesLoadingByField = useMemo<
+    Partial<Record<AuditFilterField, boolean>>
+  >(
+    () =>
+      openColumnField && isColumnValuesLoading
+        ? { [openColumnField]: true }
+        : {},
+    [openColumnField, isColumnValuesLoading],
   );
 
   const toggleRow = (id: number) => {
@@ -338,6 +445,17 @@ export function AuditLogsPage() {
                     column={column}
                     bindColumn={bindColumn}
                     values={column.filterField ? uniqueValues[column.filterField] : undefined}
+                    valuesTotal={
+                      column.filterField
+                        ? columnValuesTotalByField[column.filterField]
+                        : undefined
+                    }
+                    valuesLoading={
+                      column.filterField
+                        ? columnValuesLoadingByField[column.filterField]
+                        : undefined
+                    }
+                    onOpenChange={handleColumnOpenChange}
                     currentSorts={sortConfigs}
                     onSortChange={handleSortChange}
                   />

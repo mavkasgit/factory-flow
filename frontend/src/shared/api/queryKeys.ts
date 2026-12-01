@@ -153,6 +153,43 @@ type UsersListQueryKeyParams = {
   section?: string;
 };
 
+/** Справочник значений колонки сотрудников (#540). */
+type EmployeeColumnValuesQueryKeyParams = {
+  column: string;
+  search?: string;
+  department?: string;
+  limit?: number;
+};
+
+/** Справочник значений колонки журнала аудита (#540). */
+type AuditLogColumnValuesQueryKeyParams = {
+  column: string;
+  status?: string | null;
+  section_id?: number | null;
+  section_name?: string | null;
+  product_sku?: string | null;
+  action?: string | null;
+  entity_type?: string | null;
+  user_name?: string | null;
+  search?: string | null;
+  date_from?: string | null;
+  date_to?: string | null;
+  limit?: number;
+};
+
+/** Справочник значений колонки списка резервных копий (#540). */
+type BackupsColumnValuesQueryKeyParams = {
+  column: string;
+  search?: string;
+  filename?: string;
+  db_name?: string;
+  comment?: string;
+  backup_type?: string;
+  size?: number;
+  created_at?: string;
+  limit?: number;
+};
+
 type SectionBoardQueryKeyParams = {
   date_from?: string;
   date_to?: string;
@@ -227,6 +264,12 @@ export const queryKeys = {
   },
   auditLogs: {
     list: (params?: GetAuditLogsQueryKeyParams) => ["auditLogs", params ?? {}] as const,
+    /**
+     * Справочник значений колонки журнала (#540). Живёт под тем же корнем:
+     * инвалидация журнала накрывает и его.
+     */
+    columnValues: (params: AuditLogColumnValuesQueryKeyParams) =>
+      ["auditLogs", "column-values", params] as const,
   },
   actions: {
     all: ["actions"] as const,
@@ -239,6 +282,12 @@ export const queryKeys = {
   employees: {
     list: (params?: { limit?: number; offset?: number; search?: string; sort?: string; department?: string }) =>
       ["employees", params ?? {}] as const,
+    /**
+     * Справочник значений колонки сотрудников (#540). Живёт под корнем
+     * `employees`: инвалидация списка накрывает и его.
+     */
+    columnValues: (params: EmployeeColumnValuesQueryKeyParams) =>
+      ["employees", "column-values", params] as const,
   },
   stock: {
     balances: (params?: StockBalancesQueryKeyParams) =>
@@ -421,6 +470,12 @@ export const queryKeys = {
   backups: {
     all: () => ["backups"] as const,
     list: (params?: Record<string, unknown>) => ["backups", "list", params ?? {}] as const,
+    /**
+     * Справочник значений колонки бэкапов (#540). Живёт под корнем
+     * `backups`: инвалидация списка накрывает и его.
+     */
+    columnValues: (params: BackupsColumnValuesQueryKeyParams) =>
+      ["backups", "column-values", params] as const,
     config: () => ["backup-config"] as const,
     job: (jobId: number) => ["backup-job", jobId] as const,
     jobs: () => ["backup-jobs"] as const,
