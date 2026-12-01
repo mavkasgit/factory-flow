@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-20",
+  "updated": "2026-12-01",
   "tools": [
     {
       "id": "mise",
@@ -103,6 +103,20 @@
       "blocking": true,
       "last_reviewed": "2026-11-20",
       "rationale": "Markdown-линтер шага docs-lint (паритет с hrms): fence без языка, списки, заголовки и битые относительные ссылки. MD013 выключен осознанно, исторические артефакты исключены узко — .rumdl.toml."
+    },
+    {
+      "id": "typos",
+      "name": "typos",
+      "repo": "crate-ci/typos",
+      "category": "linter",
+      "version": "1.52.0",
+      "pinned_in": "mise.toml",
+      "runs_at": [
+        "gate"
+      ],
+      "blocking": true,
+      "last_reviewed": "2026-12-01",
+      "rationale": "Орфография по латинице (#520): шаг typos в pre-commit, pre-push и fast-гейте, политика «ноль находок». Словарь английский, поэтому кириллица не флагается; allowlist — _typos.toml с причиной на каждую запись."
     },
     {
       "id": "osv-scanner",
