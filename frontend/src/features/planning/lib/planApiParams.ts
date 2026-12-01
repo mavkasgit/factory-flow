@@ -8,16 +8,14 @@ import type { AllPlanPositionsParams } from "@/shared/api/productionPlans";
 /**
  * Соответствие «колонка плана → поле сортировки all-positions».
  *
- * Ключ, которого здесь нет, сервер сортировать не умеет: `route` собирается
- * в Python (`resolve_position_route`, ADR про dynamic build) и не выводится
- * в SQL, `warnings` берётся из последнего PlanChangeItem позиции, а не из
- * агрегата, — оба значения нельзя честно выразить в ORDER BY. Подставлять
- * вместо них другое поле нельзя (пользователь увидит чужой порядок строк),
- * поэтому маппинг возвращает `undefined`, а колонка остаётся без иконки
- * сортировки (см. `SortableFilterHeader` prop `sortable`).
- *
  * Набор полей на backend: ALL_POSITIONS_SORT_FIELDS в
- * backend/app/api/routes/production_plans.py.
+ * backend/app/api/routes/production_plans.py. `route` — имя маршрута через
+ * join к ProductionRoute, `warnings` — число предупреждений, тот же счётчик,
+ * что у фильтра `has_warnings`. Позиции без маршрута уходят в конец в любом
+ * направлении (`NULLS LAST` задан сервером).
+ *
+ * Ключ, которого здесь нет, сервер сортировать не умеет, и колонка остаётся
+ * без иконки сортировки (см. `SortableFilterHeader` prop `sortable`).
  */
 const PLAN_SORT_FIELD_TO_API: Partial<Record<PlanSortField, string>> = {
   id: "id",
@@ -29,6 +27,8 @@ const PLAN_SORT_FIELD_TO_API: Partial<Record<PlanSortField, string>> = {
   status: "status",
   validation: "validation_status",
   errors: "errors",
+  route: "route",
+  warnings: "warnings",
 };
 
 /** Поле сортировки для API или `undefined`, если сервер его не поддерживает. */
@@ -38,7 +38,6 @@ export function mapPlanSortFieldToApi(field: PlanSortField): string | undefined 
 
 /**
  * Строка `?sort=...` по всем выбранным приоритетам, от старшего к младшему.
- * Колонки без серверной сортировки (route, warnings) в строку не попадают.
  * Если поддерживаемых полей нет, возвращается `undefined`: параметр не
  * уезжает вовсе и действует дефолт сервера.
  */

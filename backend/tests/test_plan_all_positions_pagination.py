@@ -14,6 +14,8 @@ from app.models.production_plan import (
     ProductionPlan,
     ProductionPlanStatus,
 )
+from app.models.route import ProductionRoute, RouteSelectionRule
+from app.models.section import Section
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -252,6 +254,148 @@ async def test_all_positions_sort_by_source_name_id_and_errors(client, session: 
     )
     assert by_errors_desc.status_code == 200, by_errors_desc.text
     assert [len(pos["errors"]) for pos in by_errors_desc.json()["positions"]] == [2, 1, 0]
+
+
+@pytest.mark.asyncio
+async def test_all_positions_sort_by_route_across_pages_nulls_last(
+    client, session: AsyncSession
+):
+    """`sort=route` — имя маршрута по ВСЕЙ выборке, позиции без маршрута в конце.
+
+    Данных больше лимита (60 против 50), а посев идёт по кругу трёх маршрутов:
+    сортировка внутри одной страницы вернула бы их в исходном порядке. Пустой
+    маршрут — отсутствие значения, а не подпись «Не назначен»: при `desc` в
+    Postgres он по умолчанию уехал бы наверх.
+    """
+    product = await _make_product(session, "PLAN-ROUTE-SORT")
+    routes = [
+        ProductionRoute(name=f"Route {suffix}", is_active=True)
+        for suffix in ("AAA", "MMM", "ZZZ")
+    ]
+    # Активные маршруты подбираются позиции без сохранённого назначения, и
+    # тогда «нет маршрута» не проверить. Правило требует раздел, которого у
+    # тестовых маршрутов нет: подбор не находит кандидата.
+    missing_section = Section(
+        code="PLAN-ROUTE-SORT-ONLY",
+        name="ROUTE-SORT only",
+        type="production",
+        is_active=True,
+    )
+    session.add_all([*routes, missing_section])
+    await session.flush()
+    session.add(
+        RouteSelectionRule(
+            code="plan-route-sort-no-candidate",
+            name="No candidate",
+            profile_id=None,
+            priority=100,
+            phase="route_select",
+            conditions=[],
+            actions=[
+                {
+                    "action": "require_section",
+                    "section_code": "PLAN-ROUTE-SORT-ONLY",
+                }
+            ],
+        )
+    )
+    await session.flush()
+
+    plan = await _make_plan(session, plan_no="PLAN-ROUTE-SORT")
+    # 55 позиций на трёх маршрутах и 5 без маршрута — всего 60, больше лимита.
+    for index in range(60):
+        route_id = routes[index % len(routes)].id if index < 55 else None
+        session.add(
+            PlanPosition(
+                production_plan_id=plan.id,
+                product_id=product.id,
+                source_type=PlanSourceType.manual,
+                source_sku=f"PLAN-ROUTE-SORT-{index:03d}",
+                source_name=f"Position {index:03d}",
+                quantity=Decimal(10),
+                source_payload={},
+                status=PlanPositionStatus.draft,
+                validation_status=PlanPositionValidationStatus.valid,
+                validation_errors=[],
+                route_id=route_id,
+                source_row_number=index + 1,
+                period_start=plan.period_start,
+                period_end=plan.period_end,
+                has_pack_ops=False,
+            )
+        )
+    await session.commit()
+
+    async def fetch(order: str) -> list[dict]:
+        rows: list[dict] = []
+        for offset in (0, 50):
+            resp = await client.get(
+                "/api/production-plans/all-positions"
+                f"?sort=route:{order}&limit=50&offset={offset}"
+            )
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+            assert body["total"] == 60
+            rows.extend(body["positions"])
+        return rows
+
+    ascending = await fetch("asc")
+    # Join к маршруту не должен размножать строки: 60 позиций — 60 id.
+    assert len({row["id"] for row in ascending}) == 60
+    assert [row["route_name"] for row in ascending] == (
+        ["Route AAA"] * 19 + ["Route MMM"] * 18 + ["Route ZZZ"] * 18 + [None] * 5
+    )
+
+    descending = await fetch("desc")
+    assert len({row["id"] for row in descending}) == 60
+    assert [row["route_name"] for row in descending] == (
+        ["Route ZZZ"] * 18 + ["Route MMM"] * 18 + ["Route AAA"] * 19 + [None] * 5
+    )
+
+
+@pytest.mark.asyncio
+async def test_all_positions_sort_by_warnings_count(client, session: AsyncSession):
+    """`sort=warnings` — по числу предупреждений, тому же счётчику, что у `has_warnings`."""
+    plan = await _make_plan(session, plan_no="PLAN-WARN-SORT")
+    for index, count in enumerate((0, 3, 1, 2)):
+        product = await _make_product(session, f"PLAN-WARN-SORT-{index}")
+        session.add(
+            PlanPosition(
+                production_plan_id=plan.id,
+                product_id=product.id,
+                source_type=PlanSourceType.manual,
+                source_sku=f"PLAN-WARN-SORT-{index}",
+                source_name=f"Position {index}",
+                quantity=Decimal(1),
+                source_payload={},
+                status=PlanPositionStatus.draft,
+                validation_status=PlanPositionValidationStatus.valid,
+                validation_errors=[],
+                validation_warnings=[f"warning_{n}" for n in range(count)],
+                source_row_number=index + 1,
+                period_start=plan.period_start,
+                period_end=plan.period_end,
+                has_pack_ops=False,
+            )
+        )
+    await session.commit()
+
+    by_warnings = await client.get(
+        "/api/production-plans/all-positions?sort=warnings:desc&limit=50"
+    )
+    assert by_warnings.status_code == 200, by_warnings.text
+    assert [
+        len(pos["validation_warnings"]) for pos in by_warnings.json()["positions"]
+    ] == [3, 2, 1, 0]
+
+    by_warnings_asc = await client.get(
+        "/api/production-plans/all-positions?sort=warnings:asc&limit=50"
+    )
+    assert by_warnings_asc.status_code == 200, by_warnings_asc.text
+    assert [
+        len(pos["validation_warnings"])
+        for pos in by_warnings_asc.json()["positions"]
+    ] == [0, 1, 2, 3]
 
 
 @pytest.mark.asyncio

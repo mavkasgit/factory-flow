@@ -1547,6 +1547,14 @@ _ALL_POSITIONS_SORT_COLUMNS: dict[str, object] = {
     "errors": lambda: sa_func.coalesce(
         sa_func.jsonb_array_length(PlanPosition.validation_errors), 0
     ),
+    # Имя маршрута — join к ProductionRoute по сохранённому назначению позиции
+    # (тот же путь, что у строк плана, #543): у позиции без маршрута значения
+    # нет, и она уходит в конец (_ALL_POSITIONS_SORT_NULLS_LAST_FIELDS).
+    "route": lambda: ProductionRoute.name,
+    # Счётчик предупреждений — тот же, что фильтр has_warnings.
+    "warnings": lambda: sa_func.coalesce(
+        sa_func.jsonb_array_length(PlanPosition.validation_warnings), 0
+    ),
 }
 
 # Курируемый набор полей сортировки: контракт для фронта. Валидация идёт по
@@ -1554,15 +1562,29 @@ _ALL_POSITIONS_SORT_COLUMNS: dict[str, object] = {
 # отдельно.
 ALL_POSITIONS_SORT_FIELDS = frozenset(_ALL_POSITIONS_SORT_COLUMNS)
 
-# Поля, где значение может быть пустым: безразмерные позиции (NULL) и позиции
-# без наименования. Пустые уходят в конец в ЛЮБОМ направлении (в Postgres DESC
-# по умолчанию ставит NULL первым — оператор кликнул «спустить», а пустые
-# уехали наверх).
-_ALL_POSITIONS_SORT_NULLS_LAST_FIELDS = ("dimensions", "source_name")
+# Поля, где значение может быть пустым: безразмерные позиции (NULL), позиции
+# без наименования и без маршрута. Пустые уходят в конец в ЛЮБОМ направлении
+# (в Postgres DESC по умолчанию ставит NULL первым — оператор кликнул
+# «спустить», а пустые уехали наверх).
+_ALL_POSITIONS_SORT_NULLS_LAST_FIELDS = ("dimensions", "source_name", "route")
 
 # Сортировка по умолчанию — порядок строк импорта (тот же, что был до
 # перехода на общий контракт ``?sort=``).
 _ALL_POSITIONS_SORT_DEFAULT = SortClause("source_row_number", "asc")
+
+
+def _apply_all_positions_sort_joins(stmt, sort_clauses: list[SortClause]):
+    """Дотянуть join'ы, нужные выбранной сортировке.
+
+    Маршрут — только ``outerjoin``: позиция без маршрута обязана остаться в
+    выборке (она уходит в конец по ``NULLS LAST``), а связь 1:1 по PK не
+    размножает строки — ``total`` и страницы не меняются.
+    """
+    if any(clause.field == "route" for clause in sort_clauses):
+        stmt = stmt.outerjoin(
+            ProductionRoute, ProductionRoute.id == PlanPosition.route_id
+        )
+    return stmt
 
 
 # Длина/габарит задания позиции в SQL — общий с execution-страницей:
@@ -1840,6 +1862,7 @@ async def all_plan_positions(
     # Сортировка разбирается до выполнения запроса: неизвестное поле — 400, а не
     # пустая выборка. Приоритеты слева направо, в конце tiebreaker по PK.
     sort_clauses = parse_sort(sort, default=_ALL_POSITIONS_SORT_DEFAULT)
+    stmt = _apply_all_positions_sort_joins(stmt, sort_clauses)
     stmt = apply_sort(
         stmt,
         sort_clauses,

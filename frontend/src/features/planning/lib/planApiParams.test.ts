@@ -18,6 +18,8 @@ const BACKEND_SORT_FIELDS = new Set([
   "validation_status",
   "dimensions",
   "errors",
+  "route",
+  "warnings",
 ]);
 
 describe("mapPlanSortFieldToApi", () => {
@@ -42,11 +44,9 @@ describe("mapPlanSortFieldToApi", () => {
     expect(mapPlanSortFieldToApi("validation")).toBe("validation_status");
   });
 
-  it("неподдерживаемые сервером поля дают undefined, а не чужое поле", () => {
-    // route собирается в Python (resolve_position_route), warnings сервер
-    // в ORDER BY не выражает; оба поля не сортируются.
-    expect(mapPlanSortFieldToApi("route")).toBeUndefined();
-    expect(mapPlanSortFieldToApi("warnings")).toBeUndefined();
+  it("«Маршрут» и «Предупреждения» мапятся на одноимённые серверные поля", () => {
+    expect(mapPlanSortFieldToApi("route")).toBe("route");
+    expect(mapPlanSortFieldToApi("warnings")).toBe("warnings");
   });
 
   it("набор полей сортировки в точности совпадает с серверным", () => {
@@ -96,21 +96,21 @@ describe("buildPlanSortParam", () => {
     expect(buildPlanSortParam([{ field: "name", order: "desc" }])).toBe("source_name:desc");
   });
 
-  it("неподдерживаемые колонки пропускаются, поддерживаемые уходят", () => {
+  it("маршрут и предупреждения уезжают в строку вместе с остальными полями", () => {
     expect(
       buildPlanSortParam([
         { field: "route", order: "asc" },
         { field: "warnings", order: "desc" },
         { field: "sku", order: "asc" },
       ]),
-    ).toBe("source_sku:asc");
+    ).toBe("route:asc,warnings:desc,source_sku:asc");
   });
 
-  it("одна неподдерживаемая колонка не подменяет поле сортировки", () => {
+  it("маршрут и предупреждения не подменяются чужим полем", () => {
     // Раньше здесь уезжал source_row_number: пользователь кликал «Маршрут»,
     // а строки переставлялись по номеру строки исходника.
-    expect(buildPlanSortParam([{ field: "route", order: "asc" }])).toBeUndefined();
-    expect(buildPlanSortParam([{ field: "warnings", order: "desc" }])).toBeUndefined();
+    expect(buildPlanSortParam([{ field: "route", order: "asc" }])).toBe("route:asc");
+    expect(buildPlanSortParam([{ field: "warnings", order: "desc" }])).toBe("warnings:desc");
   });
 });
 

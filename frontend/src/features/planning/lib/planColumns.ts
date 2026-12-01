@@ -81,13 +81,13 @@ export const planColumns: PlanColumn[] = [
     id: "route",
     label: "Маршрут",
     filterField: "route",
+    // Сортировка — по имени маршрута (серверный join к ProductionRoute,
+    // #544). Позиции без маршрута уезжают в конец в любом направлении.
+    sortField: "route",
     apiParam: "has_route",
     mapValue: toYesNo("Не назначен"),
     width: "260px",
     cellValue: (row) => row.route_name ?? "Не назначен",
-    // Маршрут собирается в Python и не выводится в SQL: подставлять вместо
-    // него другое поле молча нельзя, поэтому иконки сортировки нет.
-    //
     // Фильтр у этой колонки двойной. Сервер понимает только «назначен или
     // нет» (`has_route`), а конкретный маршрут он не фильтрует: значение
     // «Упаковка» превратилось бы в `has_route=yes` и выбрало бы все строки с
@@ -111,6 +111,9 @@ export const planColumns: PlanColumn[] = [
     id: "warnings",
     label: "Предупреждения",
     filterField: "warnings",
+    // Сортировка — по числу предупреждений: серверное поле `warnings` считает
+    // ту же колонку позиции, что и фильтр `has_warnings` (#544).
+    sortField: "warnings",
     apiParam: "has_warnings",
     mapValue: toYesNo("0"),
     width: "180px",
@@ -118,7 +121,6 @@ export const planColumns: PlanColumn[] = [
     // это единственный источник, legacy-фолбэка на PlanChangeItem нет (#334),
     // и фильтр `has_warnings` сервер считает по той же колонке.
     cellValue: (row) => String(positionWarnings(row).length),
-    // В ORDER BY не выражается: сервер сортирует только по ошибкам.
   },
 ];
 
