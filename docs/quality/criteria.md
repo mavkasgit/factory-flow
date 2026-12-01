@@ -89,6 +89,7 @@ pre-commit/pre-push, #353), `node --test` (шаг `scripts-tests`), `gh` (CI и
 gate-fast` — 17/17, `mise run check` — 21 шаг, `mise lock --dry-run` — 18
 инструментов и 30 платформенных записей, у 18 бинарей `--version` совпал с
 lock. `hk` закреплён как runner задач, но git-хуки остаются у lefthook.
-`typos`, `lychee`, `rumdl`, `actionlint`, `pkl` остаются в отказах
+`lychee`, `actionlint`, `pkl` остаются в отказах
 (`docs/quality/not-adopted.md`): канал доставки у них теперь есть, решения об
-использовании — нет.
+использовании — нет. `rumdl` принят 2026-11-20 шагом `docs-lint`, `typos` —
+2026-12-01 шагом `typos`.

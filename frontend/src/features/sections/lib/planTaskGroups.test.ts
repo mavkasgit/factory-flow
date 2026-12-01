@@ -472,7 +472,7 @@ describe("колонки «Операция» и «Упаковка» доски
   });
 
   it("участок без упаковочной операции показывает прочерк", () => {
-    const tasks = [makeTask({ operation_codes: ["SAW"], operation_names: ["Резка на пиле"] })];
+    const tasks = [makeTask({ operation_codes: ["SAW"], operation_names: ["Торцовка"] })];
 
     expect(packagingBreakdownLabel(tasks, (value) => String(value))).toBe("—");
   });

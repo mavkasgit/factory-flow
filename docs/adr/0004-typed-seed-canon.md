@@ -10,7 +10,7 @@
    `spgs`, `import_templates` — seeded из Python-dict, читаются движком из БД,
    редактируются админом через UI.
 2. **Код-данные** (release-time): `plant_policies.py` (токены цвета, тексты
-   ошибок, правило подвески, paired/standart processing) — сервисы импортируют
+   ошибок, правило подвески, paired/standard processing) — сервисы импортируют
    напрямую, нет ни схемы, ни валидации, ни реестра.
 
 Проблемы:

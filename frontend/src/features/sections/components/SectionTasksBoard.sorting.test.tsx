@@ -344,9 +344,9 @@ describe("SectionTasksBoard: колонки «Операция» и «Упако
       makeTask({
         id: 1,
         operation_code: "SAW",
-        operation_name: "Резка на пиле",
+        operation_name: "Торцовка",
         operation_codes: ["SAW"],
-        operation_names: ["Резка на пиле"],
+        operation_names: ["Торцовка"],
       }),
     ]);
 
