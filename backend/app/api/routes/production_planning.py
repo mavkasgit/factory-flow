@@ -55,6 +55,7 @@ from app.stock.services import (
     completed_operations_match_clause,
     dimensions_match_clause,
 )
+from app.transfers.issue_service import resolve_issue_required
 from app.transfers.services import transfer_send
 
 router = APIRouter(prefix="/production-planning", tags=["execution-control"])
@@ -1356,12 +1357,14 @@ async def issue_source_preview(
             )
         product_id = effective_ids[0]
 
-    required = (
-        payload.release_quantity
-        if payload.release_quantity is not None
-        else position.quantity
+    # Потребность — вход этапа-адресата, а не сумма выходов позиции: после
+    # распила штук больше, чем сырья (#536).
+    required = await resolve_issue_required(
+        db,
+        position=position,
+        release_quantity=payload.release_quantity,
     )
-    if required is None or Decimal(str(required)) <= 0:
+    if required is None or required <= 0:
         raise HTTPException(status_code=422, detail="release_quantity must be > 0")
 
     try:
@@ -2144,10 +2147,19 @@ async def _process_position_take_to_work(
     # (savepoint вызывающего роута), а не превратиться в «failed» с уже
     # созданным релизом. Исключение уходит наружу русским текстом причины.
     if issue is not None and result.status == "success":
+        # Потребность выдачи — вход этапа-адресата (после выпуска строки плана
+        # уже созданы и посчитаны трансформ-осознанно), а не сумма выходов
+        # позиции: иначе распил раздувает выданное количество и план задания
+        # приёмника (#536).
+        required = await resolve_issue_required(
+            db,
+            position=pos,
+            release_quantity=release_quantity,
+        )
         result.issue = await _execute_take_to_work_issue(
             db,
             position=pos,
-            required=release_quantity if release_quantity is not None else pos.quantity,
+            required=required,
             selection=issue,
             actor_id=current_user_id,
         )

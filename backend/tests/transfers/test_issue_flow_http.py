@@ -40,7 +40,11 @@ from app.models.work_task import WorkTask, WorkTaskStatus
 from app.stock.models import QualityState, Reason, StockBalance, StockTransaction
 from sqlalchemy import func, select
 
-from tests.helpers.transfers import _make_dim_route_fixture, _seed_balance
+from tests.helpers.transfers import (
+    _make_dim_route_fixture,
+    _make_transform_route_fixture,
+    _seed_balance,
+)
 from tests.test_integrity_invariants import (
     _auth_headers,
     _make_user,
@@ -780,3 +784,60 @@ async def test_issue_cancel_without_executed_work_is_allowed_despite_auto_accept
     assert cancel.status_code == 200, cancel.text
     assert await _balance_qty(session, ctx["product_id"], ctx["whb_id"]) == Decimal(40)
     assert await _balance_qty(session, ctx["product_id"], ctx["raw_id"]) == Decimal(100)
+
+
+async def test_issue_takes_raw_input_not_sawed_output(client, session) -> None:
+    """#536: распил множит штуки — выдача берёт ВХОД, а не сумму выходов.
+
+    Позиция 5010 заготовок 2700 мм даёт 10044 штуки (900 + 1800), на складе
+    8486. «Взять в работу» без ``release_quantity`` обязано взять 5010 —
+    иначе вычерпывает склад до 8486 и раздувает план задания приёмника:
+    на проде задание Дробеструя стало 8486 вместо 5010, у соседнего
+    артикула 5074 вместо 1680.
+    """
+    user = await _make_user(session, "SAWIN@local")
+    headers = _auth_headers(user)
+    fx = await _make_transform_route_fixture(
+        session,
+        sku="SAWIN",
+        qty=Decimal(10044),
+        input_quantity=Decimal(5010),
+        input_dimensions={"length_mm": 2700},
+        outputs=[
+            {"quantity": "5010", "dimensions": {"length_mm": 900}},
+            {"quantity": "5010", "dimensions": {"length_mm": 1800}},
+        ],
+    )
+    product_id = fx["product"].id
+    position_id = fx["position"].id
+    wh_id = await _warehouse(session, "SAWIN-WH", name="Склад подготовки")
+    await _seed(
+        session,
+        product_id=product_id,
+        location_id=wh_id,
+        qty=Decimal(8486),
+        ops=RAW_OPS,
+        user_id=user.id,
+        dimensions={"length_mm": 2700},
+    )
+    await session.commit()
+
+    body = await _take(
+        client,
+        headers,
+        position_ids=[position_id],
+        issue={"shortage_strategy": "partial", "idempotency_key": "sawin-1"},
+    )
+    result = body["results"][0]
+    assert result["status"] == "success", result
+    summary = result["issue"]
+    assert summary["required"] == "5010", "потребность — вход этапа, а не выход после распила"
+    assert summary["collected"] == "5010"
+    assert [t["quantity"] for t in summary["transfers"]] == ["5010"]
+
+    assert await _balance_qty(session, product_id, wh_id) == Decimal(3476)
+    rows = await _transfers(session, summary["issue_no"])
+    task = await session.get(WorkTask, rows[0].to_task_id)
+    line = await session.get(SectionPlanLine, task.section_plan_line_id)
+    assert task.planned_quantity == line.planned_quantity, "план задания не раздувается выдачей"
+    await assert_no_stock_ledger_invariants_violations(session, context="raw input issue")
