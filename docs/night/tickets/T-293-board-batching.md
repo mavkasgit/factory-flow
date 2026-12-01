@@ -3,7 +3,7 @@
 - **Категория:** производительность (N+1 на поллимом экране)
 - **Статус:** DONE
 - **Дата:** 2026-10-03, ночная смена, срез D
-- **Тикет:** [#293](https://github.com/mavkasgit/ktm-2000/issues/293)
+- **Тикет:** [#293](https://github.com/mavkasgit/ktm2000/issues/293)
 - **Файлы:** `backend/app/services/shopfloor/task_status.py`,
   `backend/app/services/shopfloor/queries_sections.py`,
   `backend/app/services/plan_position_hanger.py`,
