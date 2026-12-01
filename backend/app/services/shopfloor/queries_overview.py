@@ -12,15 +12,21 @@
 У карточки две доли одного набора: `done_percent` — задания
 (`completed + skipped`), `quantity_done_percent` — штуки. Правило количества
 живёт в `.plan_progress` и продублировано в спеке и GLOSSARY.
+
+Задания вне дневных планов доли не двигают (ADR-0081), но видны отдельным
+срезом ``off_plan_*``: открытые задания производственного участка, у которых
+нет позиции ни в одном дневном плане. Срез считается тем же агрегатом доски,
+без второго запроса.
 """
 
 from __future__ import annotations
 
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.daily_plan import DailyPlanItem
 from app.models.internal_plan import SectionPlanLine
 from app.models.production_plan import PlanPosition
 from app.models.section import Section
@@ -82,6 +88,14 @@ async def get_plant_overview(db: AsyncSession) -> dict:
 
     # Счётчики доски — по всем открытым заданиям участка, как в
     # `get_sections_summary`: строки удалённых позиций не считаются.
+    # Внеплановое — подмножество той же выборки: открытое задание, у которого
+    # нет позиции ни в одном дневном плане. Доли оно не двигает (ADR-0081):
+    # это отдельный срез, а не знаменатель процента.
+    not_in_daily_plan = ~exists(
+        select(DailyPlanItem.work_task_id).where(
+            DailyPlanItem.work_task_id == WorkTask.id
+        )
+    )
     task_rows = (
         await db.execute(
             select(
@@ -92,6 +106,12 @@ async def get_plant_overview(db: AsyncSession) -> dict:
                 func.count()
                 .filter(WorkTask.status == WorkTaskStatus.waiting_previous)
                 .label("waiting_tasks"),
+                func.count()
+                .filter(not_in_daily_plan)
+                .label("off_plan_tasks"),
+                func.coalesce(
+                    func.sum(WorkTask.planned_quantity).filter(not_in_daily_plan), 0
+                ).label("off_plan_quantity"),
             )
             .outerjoin(
                 SectionPlanLine, WorkTask.section_plan_line_id == SectionPlanLine.id
@@ -147,9 +167,17 @@ async def get_plant_overview(db: AsyncSession) -> dict:
         ) + pair["transfers_count"]
 
     sections: list[dict] = []
+    off_plan_tasks_total = 0
+    off_plan_quantity_total = Decimal(0)
     for section in production_sections:
         plans = plan_totals[section.id]
         tasks = tasks_by_section.get(section.id)
+        off_plan_tasks = int(tasks.off_plan_tasks) if tasks else 0
+        off_plan_quantity = (
+            Decimal(str(tasks.off_plan_quantity)) if tasks else Decimal(0)
+        )
+        off_plan_tasks_total += off_plan_tasks
+        off_plan_quantity_total += off_plan_quantity
         sections.append(
             {
                 "section_id": section.id,
@@ -161,6 +189,8 @@ async def get_plant_overview(db: AsyncSession) -> dict:
                 **plans.as_api(),
                 "in_progress_tasks": int(tasks.in_progress_tasks) if tasks else 0,
                 "waiting_tasks": int(tasks.waiting_tasks) if tasks else 0,
+                "off_plan_tasks": off_plan_tasks,
+                "off_plan_quantity": format_quantity_json(off_plan_quantity),
                 "incoming_transfers": incoming_by_section.get(section.id, 0),
             }
         )
@@ -198,6 +228,8 @@ async def get_plant_overview(db: AsyncSession) -> dict:
                 section["in_progress_tasks"] for section in sections
             ),
             "waiting_tasks": sum(section["waiting_tasks"] for section in sections),
+            "off_plan_tasks": off_plan_tasks_total,
+            "off_plan_quantity": format_quantity_json(off_plan_quantity_total),
             "transfers_ready": sum(
                 pair["transfers_count"] for pair in transfer_pairs
             ),

@@ -24,9 +24,11 @@ function ProgressBar({ width, tone }: { width: number; tone: "blue" | "emerald" 
 /**
  * Карточка участка на «Обзоре»: две доли открытых планов на одной шкале.
  * Задания — синим, штуки — зелёным; числа отвечают на разные вопросы и могут
- * расходиться (ADR-0081). Под долями — «N открытых планов» и справа список
- * крупнейших позиций участка (артикул и `сделано/план`), ниже — загрузка доски.
- * Вся карточка — ссылка на доску участка.
+ * расходиться (ADR-0081). Янтарная плашка — открытые задания участка, которых
+ * нет ни в одном дневном плане: доли их не считают, но работа на участке идёт.
+ * Под плашкой — «N открытых планов» и справа список крупнейших позиций участка
+ * (артикул и `сделано/план`), ниже — загрузка доски. Вся карточка — ссылка на
+ * доску участка.
  */
 export function SectionLoadCard({ section }: SectionLoadCardProps) {
   const Icon = sectionIcon(section.icon);
@@ -85,6 +87,14 @@ export function SectionLoadCard({ section }: SectionLoadCardProps) {
         </div>
       </div>
 
+      {section.off_plan_tasks > 0 && (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 tabular-nums">
+          вне планов · {section.off_plan_tasks}{" "}
+          {pluralRu(section.off_plan_tasks, "задание", "задания", "заданий")} ·{" "}
+          {fmtQtyPrecise(section.off_plan_quantity)} шт.
+        </div>
+      )}
+
       <div className="flex items-end justify-between gap-2">
         <div className="text-xs font-medium">
           {section.open_plans} {pluralRu(section.open_plans, "открытый план", "открытых плана", "открытых планов")}
@@ -101,16 +111,12 @@ export function SectionLoadCard({ section }: SectionLoadCardProps) {
         )}
       </div>
 
-      {/* «На доске» — потому что это счётчики всех открытых заданий участка,
-          а не только попавших в дневные планы. */}
+      {/* Счётчики доски — всех открытых заданий участка. Внеплановые уже
+          названы плашкой выше, поэтому здесь только работа и ожидание. */}
       <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-        <span className="font-medium">на доске</span>
-        <span aria-hidden="true">·</span>
         <span>в работе {section.in_progress_tasks}</span>
         <span aria-hidden="true">·</span>
         <span>ждут {section.waiting_tasks}</span>
-        <span aria-hidden="true">·</span>
-        <span>входящие {section.incoming_transfers}</span>
       </div>
     </Link>
   );

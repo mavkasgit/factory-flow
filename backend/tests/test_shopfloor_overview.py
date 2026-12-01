@@ -367,6 +367,8 @@ async def test_percent_rounds_down_and_empty_section_is_zero(session) -> None:
     assert empty_card["quantity_total"] == "0"
     assert empty_card["quantity_done"] == "0"
     assert empty_card["quantity_done_percent"] == 0
+    assert empty_card["off_plan_tasks"] == 0
+    assert empty_card["off_plan_quantity"] == "0"
 
 
 async def test_plan_without_items_is_not_open(session) -> None:
@@ -410,6 +412,157 @@ async def test_tasks_outside_plans_count_as_workload_but_not_percent(session) ->
         card["in_progress_tasks"] == 2
     )  # in_progress из плана + in_progress из фикстуры
     assert card["waiting_tasks"] == 1
+
+
+async def test_off_plan_task_counts_only_in_off_plan_not_in_shares(session) -> None:
+    """Открытое задание без дневного плана — отдельный срез, доли не двигает."""
+    fx = await build_operation_route(
+        session, sku="OV-NP", stages=[("Участок НП", "production", ["NP_OP"])]
+    )
+    section = fx["sections"][0]
+    # Фикстура уже даёт открытое задание на 100 шт., которого нет в плане.
+
+    overview = await get_plant_overview(session)
+    card = _section_by_id(overview, section.id)
+
+    assert card["off_plan_tasks"] == 1
+    assert card["off_plan_quantity"] == "100"
+    # В доли внеплановое не входит: планов и позиций нет.
+    assert card["open_plans"] == 0
+    assert card["items_total"] == 0
+    assert card["done_percent"] == 0
+    assert card["quantity_total"] == "0"
+    assert overview["plant"]["off_plan_tasks"] == 1
+    assert overview["plant"]["off_plan_quantity"] == "100"
+
+
+async def test_task_in_open_plan_is_not_off_plan(session) -> None:
+    fx = await build_operation_route(
+        session, sku="OV-IP", stages=[("Участок ИП", "production", ["IP_OP"])]
+    )
+    section = fx["sections"][0]
+    plan_task = fx["tasks"][0]
+    await _add_plan(
+        session,
+        section_id=section.id,
+        user_id=fx["user"].id,
+        plan_date=datetime.now(UTC).date(),
+        tasks=[plan_task],
+    )
+
+    card = _section_by_id(await get_plant_overview(session), section.id)
+
+    assert card["items_total"] == 1
+    assert card["off_plan_tasks"] == 0
+    assert card["off_plan_quantity"] == "0"
+
+
+async def test_closed_off_plan_tasks_are_not_counted(session) -> None:
+    fx = await build_operation_route(
+        session, sku="OV-NC", stages=[("Участок НЗ", "production", ["NC_OP"])]
+    )
+    section = fx["sections"][0]
+    fx["tasks"][0].status = WorkTaskStatus.completed
+    await _add_task(session, fx, WorkTaskStatus.cancelled)
+    await _add_task(session, fx, WorkTaskStatus.skipped)
+    await session.flush()
+
+    card = _section_by_id(await get_plant_overview(session), section.id)
+
+    assert card["off_plan_tasks"] == 0
+    assert card["off_plan_quantity"] == "0"
+
+
+async def test_off_plan_task_of_deleted_position_is_not_counted(session) -> None:
+    fx = await build_operation_route(
+        session, sku="OV-ND", stages=[("Участок НД", "production", ["ND_OP"])]
+    )
+    section = fx["sections"][0]
+    fx["position"].deleted_at = datetime.now(UTC)
+    await session.flush()
+
+    card = _section_by_id(await get_plant_overview(session), section.id)
+
+    assert card["off_plan_tasks"] == 0
+    assert card["off_plan_quantity"] == "0"
+
+
+async def test_warehouse_is_not_off_plan_and_plant_equals_cards(
+    session,
+) -> None:
+    """Склад не входит в срез; плитка завода — ровно сумма производственных карточек."""
+    fx = await build_operation_route(
+        session, sku="OV-NW", stages=[("Участок НВ", "production", ["NW_OP"])]
+    )
+    section = fx["sections"][0]
+    warehouse = Section(
+        code="OV-NW-WH", name="Склад НВ", type="wip_stock", is_active=True, sort_order=0
+    )
+    session.add(warehouse)
+    await session.flush()
+    session.add(
+        WorkTask(
+            section_plan_line_id=fx["plan_lines"][0].id,
+            section_id=warehouse.id,
+            product_id=fx["product"].id,
+            route_stage_id=fx["plan_lines"][0].route_stage_id,
+            planned_quantity=Decimal(500),
+            status=WorkTaskStatus.in_progress,
+        )
+    )
+    await session.flush()
+
+    overview = await get_plant_overview(session)
+    card = _section_by_id(overview, section.id)
+
+    assert card["off_plan_tasks"] == 1
+    assert card["off_plan_quantity"] == "100"
+    assert overview["plant"]["off_plan_tasks"] == 1
+    assert overview["plant"]["off_plan_quantity"] == "100"
+    assert overview["plant"]["off_plan_tasks"] == sum(
+        item["off_plan_tasks"] for item in overview["sections"]
+    )
+    assert overview["plant"]["off_plan_quantity"] == "100"
+
+
+async def test_off_plan_does_not_change_share_numbers(session) -> None:
+    """Внеплановые штуки не попадают ни в знаменатель, ни в числитель доли."""
+    fx = await build_operation_route(
+        session, sku="OV-NS", stages=[("Участок НС", "production", ["NS_OP"])]
+    )
+    section = fx["sections"][0]
+    plan_open = fx["tasks"][0]
+    done = await _add_task(session, fx, WorkTaskStatus.completed)
+    await _add_task(
+        session, fx, WorkTaskStatus.in_progress, planned_quantity=Decimal(999)
+    )
+    await _add_good_fact(session, fx, done, "5")
+    await _add_plan(
+        session,
+        section_id=section.id,
+        user_id=fx["user"].id,
+        plan_date=datetime.now(UTC).date(),
+        tasks=[plan_open, done],
+    )
+
+    card = _section_by_id(await get_plant_overview(session), section.id)
+
+    assert card["items_total"] == 2
+    assert card["items_done"] == 1
+    assert card["done_percent"] == 50
+    # 100 плана + 10 закрытого задания; 999 вне плана — только в off_plan.
+    assert card["quantity_total"] == "110"
+    assert card["quantity_done"] == "5"
+    assert card["off_plan_tasks"] == 1
+    assert card["off_plan_quantity"] == "999"
+
+
+async def test_empty_overview_has_zero_off_plan(session) -> None:
+    overview = await get_plant_overview(session)
+
+    assert overview["sections"] == []
+    assert overview["plant"]["off_plan_tasks"] == 0
+    assert overview["plant"]["off_plan_quantity"] == "0"
 
 
 async def test_task_of_deleted_position_is_not_workload(session) -> None:
@@ -587,6 +740,8 @@ async def test_endpoint_serializes_overview_payload(client, session) -> None:
         "waiting_tasks",
         "transfers_ready",
         "transfer_pairs_count",
+        "off_plan_tasks",
+        "off_plan_quantity",
     }
     card = next(
         item for item in payload["sections"] if item["section_id"] == section.id
@@ -597,9 +752,14 @@ async def test_endpoint_serializes_overview_payload(client, session) -> None:
     assert card["quantity_total"] == "20"
     assert card["quantity_done"] == "4"
     assert card["quantity_done_percent"] == 20
+    # Задание фикстуры в план не входит — это отдельный срез карточки.
+    assert card["off_plan_tasks"] == 1
+    assert card["off_plan_quantity"] == "100"
     assert payload["plant"]["quantity_total"] == "20"
     assert payload["plant"]["quantity_done"] == "4"
     assert payload["plant"]["quantity_done_percent"] == 20
+    assert payload["plant"]["off_plan_tasks"] == 1
+    assert payload["plant"]["off_plan_quantity"] == "100"
     # Крупнейшие задания едут в карточке участка: артикул и штуки.
     assert len(card["top_tasks"]) == 2
     assert set(card["top_tasks"][0]) == {
