@@ -334,7 +334,23 @@ async def test_rows_expose_cut_layout_hanger_and_original_quantity(
     ручной override из payload; ``original_quantity`` — значение из payload.
     case 2 — позиция без габаритов: ``cut_layout is None``.
     """
-    product, route = await _make_route(session, "EXEC-CUT")
+    product, _base_route = await _make_route(session, "EXEC-CUT")
+    # Норма подвеса существует только у маршрута с анодированием (ADR-0085).
+    anodizing_section = Section(
+        code="ANODIZING", name="Anodizing", type="production", is_active=True
+    )
+    route = ProductionRoute(name="Route EXEC-CUT anodizing", is_active=True)
+    session.add_all([anodizing_section, route])
+    await session.flush()
+    session.add(
+        RouteStage(
+            route_id=route.id,
+            sequence=1,
+            section_id=anodizing_section.id,
+            is_final=True,
+        )
+    )
+    await session.flush()
     plan = ProductionPlan(
         plan_no="PLAN-EXEC-CUT",
         name="Plan EXEC CUT",

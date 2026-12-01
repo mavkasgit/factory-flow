@@ -186,11 +186,13 @@ async def test_after_migration_card_patch_keeps_norm_and_sheet_fallback_works(tm
             _transient("MIG218-LINEAR", ids["linear_attributes"]),
             length_mm=2700,
             payload_quantity_per_hanger=None,
+            has_anodizing=True,
         )
         auto_before = resolve_position_hanger(
             _transient("MIG218-AUTO", ids["auto_attributes"]),
             length_mm=2700,
             payload_quantity_per_hanger=None,
+            has_anodizing=True,
         )
         assert linear_before.quantity_per_hanger is None
         assert linear_before.source is None
@@ -206,11 +208,13 @@ async def test_after_migration_card_patch_keeps_norm_and_sheet_fallback_works(tm
                 await session.get(Product, ids["linear"]),
                 length_mm=2700,
                 payload_quantity_per_hanger=None,
+                has_anodizing=True,
             )
             auto_after = resolve_position_hanger(
                 await session.get(Product, ids["auto"]),
                 length_mm=2700,
                 payload_quantity_per_hanger=None,
+                has_anodizing=True,
             )
         # Норма наконец применяется: та же позиция plan-level даёт число подвесов.
         assert linear_after.quantity_per_hanger == 62

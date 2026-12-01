@@ -77,6 +77,7 @@ SPEC_WARNING_BASES = frozenset(
         "sku_dash_variant",  # #474: совпадение только без учёта дефиса
         "color_partial_match",  # #501: цвет найден с лишним текстом
         "output_kind_not_set",  # #501: пустой «Вид конечного продукта» — трактуем как ГП
+        "hangers_not_counted",  # #518 (ADR-0085): в маршруте нет анодирования
     }
 )
 

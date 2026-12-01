@@ -12,8 +12,8 @@ import { TransfersReady } from "../components/TransfersReady";
 function OverviewSkeleton() {
   return (
     <div className="space-y-4" aria-hidden="true">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-        {Array.from({ length: 5 }, (_, index) => (
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        {Array.from({ length: 6 }, (_, index) => (
           <div key={index} className="h-16 animate-pulse rounded-lg border bg-slate-100" />
         ))}
       </div>

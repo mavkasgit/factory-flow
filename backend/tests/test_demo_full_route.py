@@ -154,7 +154,7 @@ async def test_demo_full_route_run_and_replay(client, session) -> None:
         ("SHOT_BLAST", "SHOT", "Дробеструй", False),
         ("ANODIZING", "ANOD", "Анодирование", False),
         ("WIP", "MOVE_TO_WIP", "Перед. на склад п/ф", False),
-        ("SAWING", "SAW", "Резка на пиле", False),
+        ("SAWING", "SAW", "Торцовка", False),
         ("PACKING", "PACK", "Упаковка", False),
         ("FINISHED_STOCK", "ACCEPT_FINISHED", "Приемка ГП", True),
     ]
@@ -230,7 +230,7 @@ async def test_demo_full_route_forks_when_target_plan_released(client, session) 
         ("SHOT_BLAST", "SHOT", "Дробеструй", False),
         ("ANODIZING", "ANOD", "Анодирование", False),
         ("WIP", "MOVE_TO_WIP", "Перед. на склад п/ф", False),
-        ("SAWING", "SAW", "Резка на пиле", False),
+        ("SAWING", "SAW", "Торцовка", False),
         ("PACKING", "PACK", "Упаковка", False),
         ("FINISHED_STOCK", "ACCEPT_FINISHED", "Приемка ГП", True),
     ]
@@ -393,7 +393,7 @@ async def test_demo_stage_preset_after_release(client, session) -> None:
         ("SHOT_BLAST", "SHOT", "Дробеструй", False),
         ("ANODIZING", "ANOD", "Анодирование", False),
         ("WIP", "MOVE_TO_WIP", "Перед. на склад п/ф", False),
-        ("SAWING", "SAW", "Резка на пиле", False),
+        ("SAWING", "SAW", "Торцовка", False),
         ("PACKING", "PACK", "Упаковка", False),
         ("FINISHED_STOCK", "ACCEPT_FINISHED", "Приемка ГП", True),
     ]
@@ -435,7 +435,7 @@ async def test_demo_stage_preset_to_step_ready_first_step(client, session) -> No
         ("SHOT_BLAST", "SHOT", "Дробеструй", False),
         ("ANODIZING", "ANOD", "Анодирование", False),
         ("WIP", "MOVE_TO_WIP", "Перед. на склад п/ф", False),
-        ("SAWING", "SAW", "Резка на пиле", False),
+        ("SAWING", "SAW", "Торцовка", False),
         ("PACKING", "PACK", "Упаковка", False),
         ("FINISHED_STOCK", "ACCEPT_FINISHED", "Приемка ГП", True),
     ]
@@ -489,7 +489,7 @@ async def test_demo_stage_preset_to_step_ready_middle_step(client, session) -> N
         ("SHOT_BLAST", "SHOT", "Дробеструй", False),
         ("ANODIZING", "ANOD", "Анодирование", False),
         ("WIP", "MOVE_TO_WIP", "Перед. на склад п/ф", False),
-        ("SAWING", "SAW", "Резка на пиле", False),
+        ("SAWING", "SAW", "Торцовка", False),
         ("PACKING", "PACK", "Упаковка", False),
         ("FINISHED_STOCK", "ACCEPT_FINISHED", "Приемка ГП", True),
     ]
@@ -659,7 +659,7 @@ async def test_demo_picks_active_route_over_archived_with_smaller_id(client, ses
         ("SHOT_BLAST", "SHOT", "Дробеструй", False),
         ("ANODIZING", "ANOD", "Анодирование", False),
         ("WIP", "MOVE_TO_WIP", "Перед. на склад п/ф", False),
-        ("SAWING", "SAW", "Резка на пиле", False),
+        ("SAWING", "SAW", "Торцовка", False),
         ("PACKING", "PACK", "Упаковка", False),
         ("FINISHED_STOCK", "ACCEPT_FINISHED", "Приемка ГП", True),
     ]
@@ -715,7 +715,7 @@ async def test_demo_archived_only_route_still_answers_inactive(client, session) 
         ("SHOT_BLAST", "SHOT", "Дробеструй", False),
         ("ANODIZING", "ANOD", "Анодирование", False),
         ("WIP", "MOVE_TO_WIP", "Перед. на склад п/ф", False),
-        ("SAWING", "SAW", "Резка на пиле", False),
+        ("SAWING", "SAW", "Торцовка", False),
         ("PACKING", "PACK", "Упаковка", False),
         ("FINISHED_STOCK", "ACCEPT_FINISHED", "Приемка ГП", True),
     ]

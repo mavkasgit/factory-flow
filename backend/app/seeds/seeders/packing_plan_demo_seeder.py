@@ -3454,9 +3454,8 @@ async def seed_packing_plan_demo(
                 run_route=run_route,
                 start=progress_start,
                 scrap_policy=scrap_policy,
-                # Шаблон ламинации прячет тумблер подвесов (#502): количество
-                # из файла не округляется до нормы подвеса.
-                normalize_hanger_quantity=False,
+                # Подвесов на маршруте ламинации нет (ADR-0085): импорт сам
+                # считает количество в штуках, отдельный тумблер не нужен.
             )
         )
 

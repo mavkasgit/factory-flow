@@ -83,38 +83,6 @@ async def validate_plan_position(
     # Парная позиция резолвится из product_pairs (#148). Позиция с непустым
     # снапшотом (product_pair.resolved) — норматив позиции: пара и нормы
     # не ревалидируются (#142).
-    from app.services.plan_position_hanger import (
-        payload_quantity_per_hanger,
-        position_length_mm,
-        resolve_position_hanger,
-    )
-
-    if is_paired_profile:
-        if not product_pair_resolver.has_pair_snapshot(position):
-            resolved_pair = await product_pair_resolver.resolve_pair_by_component_skus(
-                db, paired_component_skus(position)
-            )
-            if resolved_pair is None:
-                errors.append("product_pair_not_found")
-            else:
-                n_value = await product_pair_resolver.resolve_pair_n(
-                    db, resolved_pair, length_mm=position_length_mm(position),
-                    manual_override=payload_quantity_per_hanger(position),
-                )
-                if n_value.calc_error:
-                    errors.append("hanger_calc_zero")
-    else:
-        # Авторасчёт «количество на подвес» (#66): невозможный расчёт
-        # (total <= 0 или несовместимые габариты) блокирует позицию от
-        # утверждения/релиза. Приоритет: ручной override из payload > авто;
-        # при ручном override ошибка не выставляется.
-        hanger_value = resolve_position_hanger(
-            product,
-            length_mm=position_length_mm(position),
-            payload_quantity_per_hanger=payload_quantity_per_hanger(position),
-        )
-        if hanger_value.calc_error:
-            errors.append("hanger_calc_zero")
 
     if route_resolve_cache is not None:
         from app.services.route_matcher import make_position_route_cache_key
@@ -127,9 +95,23 @@ async def validate_plan_position(
     else:
         route_info = await resolve_position_route(db, position, route_cache=route_cache)
 
+    # Подвес — оснастка ванны анодирования (ADR-0085): норма проверяется только
+    # у позиции, чей маршрут содержит участок ANODIZING. Маршрут неизвестен
+    # (None) — прежнее поведение: норма проверяется, ложного «нет
+    # анодирования» не выставляем.
+    from app.services.plan_position_hanger import (
+        payload_quantity_per_hanger,
+        position_length_mm,
+        resolve_position_hanger,
+    )
+    from app.services.route_anodizing import is_anodizing_section_code
+
+    route_has_anodizing: bool | None = None
+
     if route_info.route_id is None:
         errors.append(route_info.error or "route_not_found")
     else:
+        route_has_anodizing = False
         if route_stages_cache is not None and route_info.route_id in route_stages_cache:
             steps = route_stages_cache[route_info.route_id]
         else:
@@ -159,6 +141,37 @@ async def validate_plan_position(
             if section is None or not section.is_active:
                 errors.append("route_contains_inactive_section")
                 break
+            if is_anodizing_section_code(section.code):
+                route_has_anodizing = True
+
+    if route_has_anodizing is not False:
+        if is_paired_profile:
+            if not product_pair_resolver.has_pair_snapshot(position):
+                resolved_pair = await product_pair_resolver.resolve_pair_by_component_skus(
+                    db, paired_component_skus(position)
+                )
+                if resolved_pair is None:
+                    errors.append("product_pair_not_found")
+                else:
+                    n_value = await product_pair_resolver.resolve_pair_n(
+                        db, resolved_pair, length_mm=position_length_mm(position),
+                        manual_override=payload_quantity_per_hanger(position),
+                    )
+                    if n_value.calc_error:
+                        errors.append("hanger_calc_zero")
+        else:
+            # Авторасчёт «количество на подвес» (#66): невозможный расчёт
+            # (total <= 0 или несовместимые габариты) блокирует позицию от
+            # утверждения/релиза. Приоритет: ручной override из payload > авто;
+            # при ручном override ошибка не выставляется.
+            hanger_value = resolve_position_hanger(
+                product,
+                length_mm=position_length_mm(position),
+                payload_quantity_per_hanger=payload_quantity_per_hanger(position),
+                has_anodizing=route_has_anodizing,
+            )
+            if hanger_value.calc_error:
+                errors.append("hanger_calc_zero")
 
     # Проверка дубликатов
     is_duplicate = False

@@ -42,6 +42,7 @@ from app.services.plan_position_hanger import (
 from app.services.position_remainders import PositionStockFigures
 from app.services.position_route_batch import resolve_position_routes_batch
 from app.services.product_pair_resolver import PairResolutionCache
+from app.services.route_anodizing import is_anodizing_section_code
 from app.services.route_matcher import (
     ResolvedRouteInfo,
     resolve_position_route,
@@ -783,7 +784,13 @@ async def _build_planning_rows_for_positions(db: AsyncSession, positions: list[P
 
     # N на подвес — тем же батч-резолвером, что и страница плана (#127):
     # число подвесов на «Контроле выполнения» совпадает с планом.
-    hanger_values = await resolve_positions_hanger(db, positions)
+    hanger_values = await resolve_positions_hanger(
+        db,
+        positions,
+        route_ids_by_position={
+            pos.id: route_info_by_position[pos.id].route_id for pos in positions
+        },
+    )
 
     result: list[dict] = []
     for pos in positions:
@@ -1509,6 +1516,16 @@ async def get_production_planning_row_detail(db: AsyncSession, position_id: int)
         "is_released": bool(has_tasks or pos.status == PlanPositionStatus.released),
         "has_tasks": has_tasks,
         "not_started": not has_tasks,
+        # Подвес — оснастка анодирования (ADR-0085): вне такого маршрута нормы
+        # нет. Маршрут не назначен — неизвестно (None), а не «нет».
+        "route_has_anodizing": (
+            None
+            if route_info.route_id is None
+            else any(
+                is_anodizing_section_code(step.get("section_code"))
+                for step in steps_data
+            )
+        ),
         "route_snapshot": route_snapshot,
         "stages": steps_data,
         "current_stage_section_id": current_stage_info.get("current_stage_section_id") if current_stage_info else None,

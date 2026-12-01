@@ -186,6 +186,11 @@ export type PlanPositionOut = {
   // Авторасчёт «количество на подвес» (#66): расчёт на лету по длине позиции.
   quantity_per_hanger?: number | null;
   quantity_per_hanger_source?: "auto" | "manual" | null;
+  /**
+   * Норма подвеса существует только на маршруте с анодированием (ADR-0085).
+   * false — нормы нет; null/нет поля — маршрут неизвестен (прежнее поведение).
+   */
+  route_has_anodizing?: boolean | null;
   // Операция группы строк (ADR-0003): один вход, 1..N выходов.
   input_quantity?: string | null;
   input_dimensions?: Record<string, unknown> | null;
@@ -658,6 +663,11 @@ export type ProductionPlanningRowDetail = {
   is_released: boolean;
   has_tasks: boolean;
   not_started: boolean;
+  /**
+   * Норма подвеса есть только у маршрута с анодированием (ADR-0085).
+   * null/нет поля — маршрут неизвестен (прежнее поведение).
+   */
+  route_has_anodizing?: boolean | null;
   current_stage_section_id: number | null;
   current_stage_sequence: number | null;
   current_stage_operation: string | null;

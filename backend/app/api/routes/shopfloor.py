@@ -980,6 +980,8 @@ class PlantOverviewTotalsOut(SectionPlanProgressOut):
 
     in_progress_tasks: int
     waiting_tasks: int
+    off_plan_tasks: int
+    off_plan_quantity: str
     transfers_ready: int
     transfer_pairs_count: int
 
@@ -1004,6 +1006,8 @@ class PlantOverviewSectionOut(SectionPlanProgressOut):
     icon_color: str | None
     in_progress_tasks: int
     waiting_tasks: int
+    off_plan_tasks: int
+    off_plan_quantity: str
     incoming_transfers: int
     top_tasks: list[PlantOverviewTopTaskOut] = []
 

@@ -74,6 +74,7 @@ async def _create_linear_product(
 
 async def _seed_route(session: AsyncSession, sku: str) -> None:
     sections = [
+        Section(code="ANODIZING", name="Anodizing", type="production", is_active=True),
         Section(code=f"{sku}-CUT", name="Cut", type="production", is_active=True),
         Section(code=f"{sku}-PACK", name="Pack", type="production", is_active=True),
     ]

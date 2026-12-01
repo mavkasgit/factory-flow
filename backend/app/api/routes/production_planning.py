@@ -488,6 +488,9 @@ class PlanningRowDetailOut(BaseModel):
     is_released: bool
     has_tasks: bool
     not_started: bool
+    # Норма подвеса есть только у маршрута с анодированием (ADR-0085).
+    # None — маршрут не назначен: неизвестно, а не «нет».
+    route_has_anodizing: bool | None = None
     current_stage_section_id: int | None = None
     current_stage_sequence: int | None = None
     current_stage_operation: str | None = None

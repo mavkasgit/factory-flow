@@ -44,8 +44,8 @@ cp .env.example .env.dev
 npm run dev
 ```
 
-- Frontend: [http://localhost:5172](http://localhost:5172)
-- API (Swagger): [http://localhost:8012/docs](http://localhost:8012/docs)
+- Frontend: `http://localhost:5172`
+- API (Swagger): `http://localhost:8012/docs`
 
 > [!NOTE]
 > Пошаговая установка, seed и troubleshooting — [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).

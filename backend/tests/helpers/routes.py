@@ -1,20 +1,30 @@
-"""Обход маршрутов приложения и чтение объявленных на них ролей.
+"""Общие помощники маршрутов для тестов.
 
-Нужен тестам-матрицам («у каждого пути X есть гейт N»): они сверяют не только
-наблюдаемый статус на живых ручках, но и полноту таблицы — новый путь без
-записи или без гейта валит прогон.
+Две группы:
 
-FastAPI 0.142 отдаёт результат `include_router` обёрткой `_IncludedRouter` с
-полем `original_router` — публичного обхода с готовыми путями нет. При
-обновлении FastAPI это место проверяется первым: тест упадёт на расхождении
-таблицы со списком, а не промолчит.
+- обход маршрутов приложения и чтение объявленных на них ролей — тесты-матрицы
+  («у каждого пути X есть гейт N») сверяют не только наблюдаемый статус на
+  живых ручках, но и полноту таблицы: новый путь без записи или без гейта валит
+  прогон. FastAPI 0.142 отдаёт результат `include_router` обёрткой
+  `_IncludedRouter` с полем `original_router` — публичного обхода с готовыми
+  путями нет. При обновлении FastAPI это место проверяется первым: тест упадёт
+  на расхождении таблицы со списком, а не промолчит.
+- маршрут с участком ``ANODIZING`` — нужен нескольким зонам (подвесы #518,
+  валидация пар, импорт Excel). Один помощник держит форму одинаковой: участок
+  ищется по коду, маршрут — по имени, повторный вызов не плодит дубли.
 """
 from __future__ import annotations
 
 from collections.abc import Iterable
 
+from app.models.route import ProductionRoute, RouteStage
+from app.models.section import Section
 from app.models.user import UserRole
 from fastapi.routing import APIRoute
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+ANODIZING_SECTION_CODE = "ANODIZING"
 
 
 def iter_api_routes(
@@ -73,3 +83,30 @@ def collect_guards(
         for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
             guards[(method, path)] = declared_roles(route.dependant)
     return guards
+
+
+async def ensure_anodizing_route(
+    session: AsyncSession, *, name: str = "Anodizing"
+) -> ProductionRoute:
+    """Маршрут с одним этапом ``ANODIZING``; повторный вызов возвращает тот же."""
+    section = await session.scalar(
+        select(Section).where(Section.code == ANODIZING_SECTION_CODE)
+    )
+    if section is None:
+        section = Section(code=ANODIZING_SECTION_CODE, name="Anodizing")
+        session.add(section)
+        await session.flush()
+
+    route = await session.scalar(
+        select(ProductionRoute).where(ProductionRoute.name == name)
+    )
+    if route is not None:
+        return route
+    route = ProductionRoute(name=name, is_active=True)
+    session.add(route)
+    await session.flush()
+    session.add(
+        RouteStage(route_id=route.id, sequence=1, section_id=section.id, is_final=True)
+    )
+    await session.flush()
+    return route

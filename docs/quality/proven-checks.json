@@ -129,6 +129,11 @@
       "proven_at": "2026-11-20",
       "note": "новый Markdown с fence без языка: rumdl отдаёт MD040 и exit 1",
       "how": "npm run prove-checks -- --only=docs-lint,registry"
+    },
+    "typos": {
+      "proven_at": "2026-12-01",
+      "note": "новый файл с латинской опечаткой: typos печатает её и отдаёт exit 2 (#520)",
+      "how": "npm run prove-checks -- --only=typos"
     }
   },
   "exempt": {
@@ -151,5 +156,5 @@
       "expires": "2027-05-01"
     }
   },
-  "updated": "2026-11-20"
+  "updated": "2026-12-01"
 }

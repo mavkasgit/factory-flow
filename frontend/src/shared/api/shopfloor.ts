@@ -69,6 +69,10 @@ export type SectionBoardTask = {
   output_kind?: string | null;
   quantity_per_hanger?: number | null;
   hanger_count?: number | null;
+  // Есть ли в фактическом маршруте позиции анодирование (ADR-0085):
+  // false — подвесов нет, даже если в payload лежит норма; null/нет поля —
+  // маршрут неизвестен, прежнее поведение.
+  route_has_anodizing?: boolean | null;
   // Прямое членство в дневном плане (#301): `true` — задание уже занято
   // планом. Необязательное поле: ответ доски без него (старый кэш, чужая
   // фикстура) ведёт себя как прежде — задание считается свободным.
@@ -155,7 +159,8 @@ export type SectionBoardResponse = {
  * Две доли открытых дневных планов участка (ADR-0081).
  *
  * Общая часть карточки «Обзора» и доски: процент заданий и процент штук.
- * `quantity_*` — Decimal строками; UI печатает их без округления.
+ * `quantity_*` — Decimal строками; UI печатает их целыми штуками через
+ * `fmtQty` — это план и факт задания, а не дробный домен.
  */
 export type SectionPlanProgress = {
   open_plans: number;
@@ -240,6 +245,10 @@ export type SectionsSummaryResponse = {
 export type PlantOverviewTotals = SectionPlanProgress & {
   in_progress_tasks: number;
   waiting_tasks: number;
+  /** Открытые задания, которых нет ни в одном дневном плане. */
+  off_plan_tasks: number;
+  /** Плановое количество тех же заданий (Decimal строкой). */
+  off_plan_quantity: string;
   transfers_ready: number;
   transfer_pairs_count: number;
 };
@@ -262,6 +271,10 @@ export type PlantOverviewSection = SectionPlanProgress & {
   icon_color: string | null;
   in_progress_tasks: number;
   waiting_tasks: number;
+  /** Открытые задания участка вне дневных планов: доли их не считают. */
+  off_plan_tasks: number;
+  /** Плановое количество тех же заданий (Decimal строкой). */
+  off_plan_quantity: string;
   incoming_transfers: number;
   /** Крупнейшие позиции открытых планов участка, по плану в штуках. */
   top_tasks: PlantOverviewTopTask[];

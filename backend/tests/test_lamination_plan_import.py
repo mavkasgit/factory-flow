@@ -6,8 +6,8 @@
 1. ГП: ламинация → сверловка → пила по длине → упаковка;
 2. П/ф: без сверловки, пилы и упаковки;
 3. пустой ``output_kind`` трактуется как ГП (маршрут с пилой и упаковкой);
-4. ``normalize_hanger_quantity=False``: количество не округляется до подвеса
-   и предупреждения ``hanger_quantity_not_set`` нет;
+4. маршрут ламинации без ``ANODIZING``: подвесов нет (ADR-0085) — количество
+   в штуках, норма null, предупреждение ``hangers_not_counted``;
 5. строгий матчинг цвета (#501): exact/partial/ambiguous/missing, пустая
    колонка, коды строк и одинаковый результат обоих движков.
 
@@ -479,12 +479,17 @@ async def test_empty_output_kind_builds_gp_route(session) -> None:
     assert "SAWING" in sections and "PACKING" in sections
 
 
-# ─── 4. Подвесы отключены ────────────────────────────────────────────────────
+# ─── 4. Подвесы только на анодировании (ADR-0085) ────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_hanger_normalization_off_keeps_file_quantity(session) -> None:
-    """``normalize_hanger_quantity=False``: количество из файла не округляется."""
+async def test_lamination_route_has_no_hangers_and_keeps_file_quantity(session) -> None:
+    """Маршрут ламинации без ANODIZING: нормы нет, количество — в штуках.
+
+    Даже при включённом округлении (``normalize_hanger_quantity=True``) подвеса
+    в маршруте нет: количество из файла не меняется, норма — null, а строка
+    несёт предупреждение «подвесы не считаются» (ADR-0085).
+    """
     profile = await _seed_profile(session)
     await _make_product(session, quantity_per_hanger=7)
 
@@ -494,7 +499,7 @@ async def test_hanger_normalization_off_keeps_file_quantity(session) -> None:
         content=_workbook([_row(E="дуб", G=2.7, H="сверловка", K=0.9, L=100, O="ГП")]),
         column_mapping=_template_mapping(),
         rule_profile_id=profile.id,
-        normalize_hanger_quantity=False,
+        normalize_hanger_quantity=True,
     )
 
     item = next(
@@ -504,7 +509,9 @@ async def test_hanger_normalization_off_keeps_file_quantity(session) -> None:
     assert Decimal(after["quantity"]) == Decimal(100), (
         "количество не должно округляться до кратности подвеса"
     )
-    assert after["quantity_per_hanger"] == 7, "норма подвеса при этом известна"
+    assert after["quantity_per_hanger"] is None, "у маршрута без анодирования нормы нет"
+    assert after["hanger_count"] is None
+    assert "hangers_not_counted" in item["warnings"], item["warnings"]
     assert not any(
         str(warning).startswith("hanger_quantity_not_set")
         for warning in item["warnings"]
