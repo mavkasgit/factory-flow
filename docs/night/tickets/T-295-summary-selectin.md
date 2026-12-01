@@ -3,7 +3,7 @@
 - **Категория:** производительность (selectin-гигиена поллимого эндпоинта)
 - **Статус:** DONE (только пункт 1; пункт 2 — после сигнала оркестратора, `app/transfers/` занят срезом A)
 - **Дата:** 2026-10-03, ночная смена, срез D
-- **Тикет:** [#295](https://github.com/mavkasgit/ktm-2000/issues/295)
+- **Тикет:** [#295](https://github.com/mavkasgit/ktm2000/issues/295)
 - **Файл:** `backend/app/services/shopfloor/queries_sections.py` (выборка секций в `get_sections_summary`)
 
 ## Проблема и доказательство

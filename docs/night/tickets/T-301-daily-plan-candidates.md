@@ -3,7 +3,7 @@
 - **Категория:** продуктовый дефект (UI предлагает непринимаемые строки)
 - **Статус:** DONE
 - **Дата:** 2026-10-02, ночная смена, срез D
-- **Тикет:** [#301](https://github.com/mavkasgit/ktm-2000/issues/301)
+- **Тикет:** [#301](https://github.com/mavkasgit/ktm2000/issues/301)
 - **Файлы:** `backend/app/services/shopfloor/queries_sections.py`,
   `backend/app/services/daily_plan_service.py`,
   `frontend/src/features/sections/lib/dailyPlans.ts`,
