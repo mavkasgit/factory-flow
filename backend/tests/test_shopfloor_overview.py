@@ -475,7 +475,7 @@ async def test_closed_off_plan_tasks_are_not_counted(session) -> None:
 
 async def test_off_plan_task_of_deleted_position_is_not_counted(session) -> None:
     fx = await build_operation_route(
-        session, sku="OV-ND", stages=[("Участок НД", "production", ["ND_OP"])]
+        session, sku="OV-NODATA", stages=[("Участок НД", "production", ["NODATA_OP"])]
     )
     section = fx["sections"][0]
     fx["position"].deleted_at = datetime.now(UTC)
