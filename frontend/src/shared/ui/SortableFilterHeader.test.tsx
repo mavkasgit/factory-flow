@@ -215,6 +215,34 @@ describe("справочник значений с сервера", () => {
 
     expect(openEvents).toEqual([["sku", true]]);
   });
+
+  it("пока справочник грузится, попавер не пишет «Нет значений»", () => {
+    // Пустой список на 300 мс читается как «такого значения нет»: оператор
+    // успевает поверить, что фильтр ничего не нашёл.
+    mountFilterPopover({ values: [], valuesLoading: true });
+
+    expect(screen.getByText("загружаем значения…")).toBeTruthy();
+    expect(screen.queryByText("Нет значений")).toBeNull();
+  });
+
+  it("пустой загруженный справочник — это «Нет значений»", () => {
+    mountFilterPopover({ values: [], valuesLoading: false });
+
+    expect(screen.getByText("Нет значений")).toBeTruthy();
+    expect(screen.queryByText("загружаем значения…")).toBeNull();
+  });
+
+  it("загрузка не прячет уже показанный список", () => {
+    // Обновление справочника (смена соседнего фильтра) не должно мигать
+    // «загружаем значения…» поверх строк, которые уже есть.
+    mountFilterPopover({
+      values: ["CV-0001"],
+      valuesLoading: true,
+    });
+
+    expect(screen.getByText("CV-0001")).toBeTruthy();
+    expect(screen.queryByText("загружаем значения…")).toBeNull();
+  });
 });
 
 describe("выбор значения в поповере", () => {

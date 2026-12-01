@@ -45,6 +45,8 @@ export interface DataTableColumnHeaderProps<
   values?: string[];
   /** Сколько значений в домене до нарезки — попавер скажет об обрезке. */
   valuesTotal?: number;
+  /** Справочник ещё грузится: попавер пишет «загружаем значения…». */
+  valuesLoading?: boolean;
   /** Попавер открылся/закрылся: экран грузит справочник по этому сигналу. */
   onOpenChange?: (field: Field, open: boolean) => void;
   currentSorts?: SortConfig<SortField>[];
@@ -56,6 +58,7 @@ export function DataTableColumnHeader<Field extends string, SortField extends st
   bindColumn,
   values,
   valuesTotal,
+  valuesLoading,
   onOpenChange,
   currentSorts,
   onSortChange,
@@ -97,6 +100,7 @@ export function DataTableColumnHeader<Field extends string, SortField extends st
       values={values ?? []}
       valueLabel={valueLabel}
       valuesTotal={valuesTotal}
+      valuesLoading={valuesLoading}
       onOpenChange={onOpenChange}
       multiSelect={multiSelect}
       searchFiltersTable={searchFiltersTable}

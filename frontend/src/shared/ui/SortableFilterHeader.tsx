@@ -28,6 +28,11 @@ export interface SortableFilterHeaderProps<Field extends string, SortField exten
    */
   valuesTotal?: number;
   /**
+   * Справочник ещё едет. Пока он грузится, попавер не пишет «Нет значений»:
+   * пустой список на доли секунды читается как «такого значения нет».
+   */
+  valuesLoading?: boolean;
+  /**
    * Попавер открылся или закрылся. Экран по этому сигналу грузит справочник
    * значений: держать все колонки в запросе с открытия страницы незачем.
    */
@@ -100,6 +105,7 @@ export function SortableFilterHeader<Field extends string, SortField extends str
   onFilterChange = noopFilterChange,
   valueLabel,
   valuesTotal,
+  valuesLoading = false,
   onOpenChange,
   sortable = true,
   filterable = true,
@@ -280,9 +286,18 @@ export function SortableFilterHeader<Field extends string, SortField extends str
                   </div>
                 )}
                 <div className="max-h-52 overflow-y-auto rounded-sm border">
-                  {filteredValues.length === 0 && (
-                    <p className="text-xs text-muted-foreground px-2 py-2">Нет значений</p>
-                  )}
+                  {filteredValues.length === 0 &&
+                    (valuesLoading ? (
+                      // Пока справочник едет, «Нет значений» — неправда: пустой
+                      // список на доли секунды читается как «такого значения нет».
+                      <p className="text-xs text-muted-foreground px-2 py-2">
+                        загружаем значения…
+                      </p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground px-2 py-2">
+                        Нет значений
+                      </p>
+                    ))}
                   {filteredValues.map((value) => {
                     const isSelected = selectedValues.has(value);
                     return (

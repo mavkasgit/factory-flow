@@ -56,6 +56,11 @@ interface ExecutionTableProps {
    * «показаны первые N из M». Нет ключа — список не обрезан.
    */
   columnValuesTotalByField?: Partial<Record<ExecutionSortField, number>>;
+  /**
+   * Справочник колонки ещё грузится: попавер пишет «загружаем значения…»,
+   * а не «Нет значений». Нет ключа — загрузки нет.
+   */
+  columnValuesLoadingByField?: Partial<Record<ExecutionSortField, boolean>>;
   /** Попавер колонки открылся/закрылся: по этому сигналу грузится справочник. */
   onColumnOpenChange?: (field: ExecutionSortField, open: boolean) => void;
   // bulk
@@ -119,6 +124,7 @@ export function ExecutionTable({
   bindColumn,
   uniqueValuesByField,
   columnValuesTotalByField,
+  columnValuesLoadingByField,
   onColumnOpenChange,
   bulkSelection,
   bulkProgress,
@@ -321,6 +327,11 @@ export function ExecutionTable({
                         valuesTotal={
                           column.filterField
                             ? columnValuesTotalByField?.[column.filterField]
+                            : undefined
+                        }
+                        valuesLoading={
+                          column.filterField
+                            ? columnValuesLoadingByField?.[column.filterField]
                             : undefined
                         }
                         onOpenChange={onColumnOpenChange}

@@ -221,7 +221,7 @@ export function ExecutionPage() {
     debouncedSearchQuery,
   ]);
 
-  const { data: openColumnValues } = useColumnValues({
+  const { data: openColumnValues, isFetching: isColumnValuesLoading } = useColumnValues({
     queryKey: queryKeys.execution.columnValues(columnValuesParams ?? { column: "" }),
     queryFn: () => {
       if (!columnValuesParams) {
@@ -848,6 +848,16 @@ export function ExecutionPage() {
     [openColumnField, openColumnValues],
   );
 
+  const columnValuesLoadingByField = useMemo<
+    Partial<Record<ExecutionSortField, boolean>>
+  >(
+    () =>
+      openColumnField && isColumnValuesLoading
+        ? { [openColumnField]: true }
+        : {},
+    [openColumnField, isColumnValuesLoading],
+  );
+
   const handleColumnOpenChange = useCallback(
     (field: ExecutionSortField, open: boolean) => {
       // «План» попапера не имеет — открыться им неоткуда.
@@ -1120,6 +1130,7 @@ export function ExecutionPage() {
         bindColumn={bindColumn}
         uniqueValuesByField={uniqueValuesByField}
         columnValuesTotalByField={columnValuesTotalByField}
+        columnValuesLoadingByField={columnValuesLoadingByField}
         onColumnOpenChange={handleColumnOpenChange}
         bulkSelection={bulkSelection}
         bulkProgress={bulkProgress}
