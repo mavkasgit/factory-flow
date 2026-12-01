@@ -10,6 +10,7 @@ vi.mock("@/features/references/api", () => ({
 vi.mock("@/shared/api/products", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/shared/api/products")>()),
   listProductPairs: vi.fn().mockResolvedValue([]),
+  listSourceNames: vi.fn().mockResolvedValue([]),
   searchProductsForAlias: vi.fn().mockResolvedValue([]),
   uploadProductPhoto: vi.fn(),
 }));
