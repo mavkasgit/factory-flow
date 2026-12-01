@@ -54,6 +54,7 @@ from app.models.section import Section
 from app.models.transfer import Transfer
 from app.models.user import User
 from app.models.work_task import WorkTask
+from app.services.action_journal_service import action_journal_service
 from app.services.dimension_state import migrate_dimensions_for_state
 from app.services.hanger_quantity_calc import (
     DEFAULT_HANGER_SETTINGS,
@@ -70,8 +71,7 @@ from app.services.product_photo_version import (
 from app.services.route_selection import select_route_for_payload
 from app.services.source_names import (
     SourceNameConflictError,
-    normalize_source_name,
-    register_source_name,
+    ensure_source_name,
     suggest_products,
 )
 
@@ -1378,31 +1378,30 @@ async def create_product_source_name(
         raise HTTPException(status_code=404, detail="Артикул не найден")
 
     # Повтор того же написания — идемпотентен (200 с существующей строкой),
-    # создание нового ключа — 201. Ошибку решает сервис: одна нормализация на
-    # обе стороны сравнения (#523), ручка только переводит её в HTTP.
-    normalized = normalize_source_name(payload.name)
-    already = (
-        await db.scalar(
-            select(ProductSourceName.id).where(
-                ProductSourceName.name_norm == normalized
-            )
-        )
-        if normalized
-        else None
-    )
+    # создание нового ключа — 201. Признак создания отдаёт сервис: отдельный
+    # SELECT ради кода ответа повторял бы его проверку (#523).
     try:
-        row = await register_source_name(
-            db, product_id, payload.name, created_by=current_user.id
+        row, created = await ensure_source_name(
+            db,
+            product_id,
+            payload.name,
+            created_by=current_user.id,
         )
     except SourceNameConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    if already is not None:
+    if not created:
         response.status_code = status.HTTP_200_OK
         return SourceNameOut.model_validate(row)
 
+    await action_journal_service.log(
+        db,
+        action_type="product_source_name_added",
+        ref_id=product_id,
+        actor=current_user.username,
+    )
     await db.commit()
     await db.refresh(row)
     return SourceNameOut.model_validate(row)
@@ -1411,12 +1410,12 @@ async def create_product_source_name(
 @router.delete(
     "/{product_id}/source-names/{source_name_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_role(list(REFERENCES_WRITER_ROLES)))],
 )
 async def delete_product_source_name(
     product_id: int,
     source_name_id: int,
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role(list(REFERENCES_WRITER_ROLES))),
 ) -> Response:
     row = await db.scalar(
         select(ProductSourceName).where(
@@ -1426,6 +1425,14 @@ async def delete_product_source_name(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Внешнее наименование не найдено")
+    # Удаление привязки — тоже решение по справочнику: пишем узел до удаления,
+    # чтобы журнал называл id записи, которой уже нет в таблице.
+    await action_journal_service.log(
+        db,
+        action_type="product_source_name_removed",
+        ref_id=product_id,
+        actor=current_user.username,
+    )
     await db.delete(row)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

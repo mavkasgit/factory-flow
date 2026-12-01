@@ -26,12 +26,12 @@ const STAGE_POLICIES = {
 } as const;
 
 /**
- * Сопоставление строки импорта остатков (#527) — зеркало `WRITER_ROLES`
- * backend: те же роли, что применяют импорт, решают и судьбу нераспознанной
- * строки.
+ * Сопоставление строки импорта остатков (#527) — зеркало
+ * `REFERENCES_WRITER_ROLES` backend: решение пишет реестр внешних
+ * наименований, поэтому набор тот же, что у правки карточки артикула.
  */
 const IMPORT_POLICIES = {
-  resolveImportRow: ["admin", "section_manager", "operator"],
+  resolveImportRow: ["admin", "planner", "section_manager"],
 } as const;
 
 describe("stage policies", () => {

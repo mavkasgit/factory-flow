@@ -8,9 +8,10 @@
 
 from __future__ import annotations
 
-from app.models import Product, ProductType
+from app.models import Action, Product, ProductType
 from app.models.user import UserRole
 from app.services.source_names import register_source_name
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.helpers.auth import user_headers
@@ -92,6 +93,14 @@ async def test_create_normalizes_name_and_persists_it(
     listed = await client.get(f"/api/products/{product.id}/source-names")
     assert [row["name_raw"] for row in listed.json()] == ["Уголок 50×50 3,0"]
 
+    action = await session.scalar(
+        select(Action).where(
+            Action.action_type == "product_source_name_added",
+            Action.ref_id == product.id,
+        )
+    )
+    assert action is not None
+
 
 async def test_create_same_name_for_same_product_is_idempotent(
     client, session: AsyncSession
@@ -112,6 +121,13 @@ async def test_create_same_name_for_same_product_is_idempotent(
     assert again.json()["id"] == first.json()["id"]
     listed = await client.get(f"/api/products/{product.id}/source-names")
     assert len(listed.json()) == 1
+    # Повтор — не новое решение: узел журнала один, на создание.
+    actions = await session.scalar(
+        select(func.count())
+        .select_from(Action)
+        .where(Action.action_type == "product_source_name_added")
+    )
+    assert actions == 1
 
 
 async def test_create_conflicts_with_name_bound_to_another_product(
@@ -175,6 +191,13 @@ async def test_delete_removes_name_and_frees_the_key(
     assert response.content == b""
     listed = await client.get(f"/api/products/{first.id}/source-names")
     assert listed.json() == []
+    action = await session.scalar(
+        select(Action).where(
+            Action.action_type == "product_source_name_removed",
+            Action.ref_id == first.id,
+        )
+    )
+    assert action is not None
 
     # Ключ освобождён: то же написание можно зарегистрировать за другим артикулом.
     rebound = await client.post(

@@ -18,7 +18,12 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import READER_ROLES, WRITER_ROLES, get_current_user, require_role
+from app.api.deps import (
+    READER_ROLES,
+    REFERENCES_WRITER_ROLES,
+    get_current_user,
+    require_role,
+)
 from app.core.database import get_db
 from app.models.imports import ImportFile
 from app.models.user import User, UserRole
@@ -227,7 +232,7 @@ async def get_import_batch(
 @router.post(
     "/remainders/batches/{batch_id}/rows/{row_id}/resolve",
     response_model=ImportRowOut,
-    dependencies=[Depends(require_role(list(WRITER_ROLES)))],
+    dependencies=[Depends(require_role(list(REFERENCES_WRITER_ROLES)))],
 )
 async def resolve_import_batch_row(
     batch_id: int,
@@ -238,8 +243,10 @@ async def resolve_import_batch_row(
 ) -> ImportRowOut:
     """Сопоставить нераспознанную строку с артикулом (#525, ADR-0089).
 
-    Права — как у применения импорта: это решение по данным склада, а не
-    просмотр истории. Наименование источника регистрируется в
+    Права — как у правки карточки артикула (``REFERENCES_WRITER_ROLES``):
+    решение меняет реестр внешних наименований, то есть справочник. История
+    импорта при этом остаётся читаемой всем ролям раздела. Наименование
+    источника регистрируется в
     ``product_source_names``, строка переходит в ``valid``; при конфликте
     с привязкой кода 1С — ``409`` и оба SKU, без перепривязки.
     """

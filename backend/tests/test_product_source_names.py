@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import pytest
-from app.models import Product, ProductSourceName, ProductType
+from app.models import Product, ProductSourceName, ProductType, User, UserRole
 from app.services.source_names import (
     SourceNameConflictError,
     find_product_by_source_name,
@@ -133,7 +133,14 @@ async def test_deleting_product_cascades_its_source_names(session: AsyncSession)
 
 async def test_register_and_find_source_name(session: AsyncSession) -> None:
     product = _product("SRC-FIND")
-    session.add(product)
+    author = User(
+        username="source_names_author",
+        email="source_names_author@example.com",
+        full_name="Автор реестра",
+        role=UserRole.planner,
+        is_active=True,
+    )
+    session.add_all([product, author])
     await session.flush()
 
     row = await register_source_name(
@@ -141,14 +148,14 @@ async def test_register_and_find_source_name(session: AsyncSession) -> None:
         product.id,
         "  Круглая труба 20 мм  ",
         source="1c_osv",
-        created_by=1,
+        created_by=author.id,
     )
 
     assert row.id is not None
     assert row.name_raw == "Круглая труба 20 мм"
     assert row.name_norm == "круглая труба 20мм"
     assert row.source == "1c_osv"
-    assert row.created_by == 1
+    assert row.created_by == author.id
     assert row.created_at is not None
 
     assert (

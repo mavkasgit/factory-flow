@@ -29,8 +29,7 @@ from app.domain.dimensions import (
     format_dimensions,
     parse_length_m_to_mm,
 )
-from app.models.product import Product, Product1CCode, ProductSourceName
-from app.models.product_1c_skipped import Product1CSkipped
+from app.models.product import Product, Product1CCode
 from app.models.route import SectionOperation
 from app.models.section import Section
 from app.models.user import User
@@ -63,7 +62,11 @@ from app.services.route_storage_classifier import (
     is_production_section,
     is_terminal_section,
 )
-from app.services.source_names import is_service_row, normalize_source_name
+from app.services.source_names import (
+    EXACT_NAME_WARNING,
+    ExternalNameMatcher,
+    is_service_row,
+)
 from app.stock.import_models import (
     StockImportBatch,
     StockImportBatchStatus,
@@ -695,92 +698,6 @@ async def parse_remainders_excel(
 # ─── Внешние наименования и точное имя артикула (#524, ADR-0089) ──────────────
 
 
-def normalize_name_text(value: object) -> str:
-    """Текст для сравнения с ``Product.name`` и ``product_1c_skipped.name_norm``.
-
-    Та же форма, что у SQL-функции ниже и у ``_norm_cell`` разбора ОСВ: lower,
-    NBSP → пробел, схлопывание пробелов. Нормализация внешнего наименования
-    (``х``/``x`` → ``*``, запятая → точка) живёт в ``app.services.source_names``
-    и сюда не дублируется.
-    """
-    return " ".join(str(value or "").replace("\xa0", " ").lower().split())
-
-
-def normalized_product_name_sql():
-    """``Product.name`` в форме :func:`normalize_name_text` (для SQL-сравнения)."""
-    return func.trim(
-        func.regexp_replace(
-            func.lower(func.replace(Product.name, "\xa0", " ")),
-            r"\s+",
-            " ",
-            "g",
-        )
-    )
-
-
-async def load_products_by_exact_name(
-    db: AsyncSession,
-    names: set[str] | list[str],
-) -> dict[str, list[Product]]:
-    """Артикулы с точным (нормализованным) именем, сгруппированные по имени."""
-    normalized = {normalize_name_text(name) for name in names if normalize_name_text(name)}
-    if not normalized:
-        return {}
-    rows = (
-        await db.execute(select(Product).where(normalized_product_name_sql().in_(normalized)))
-    ).scalars()
-    by_name: dict[str, list[Product]] = {}
-    for product in rows:
-        by_name.setdefault(normalize_name_text(product.name), []).append(product)
-    return by_name
-
-
-async def _load_source_name_products(
-    db: AsyncSession,
-    names: list[str | None],
-) -> dict[str, int]:
-    """``name_norm`` из реестра внешних наименований → ``product_id``.
-
-    Ключ строится нормализацией T1 (``app.services.source_names``), а не
-    локальным правилом: одна функция — один результат на обе стороны.
-    """
-    normalized = {
-        norm
-        for name in names
-        if (norm := normalize_source_name(name or ""))
-    }
-    if not normalized:
-        return {}
-    rows = (
-        await db.execute(
-            select(ProductSourceName.name_norm, ProductSourceName.product_id).where(
-                ProductSourceName.name_norm.in_(normalized)
-            )
-        )
-    ).all()
-    return {name_norm: int(product_id) for name_norm, product_id in rows}
-
-
-async def _load_skipped_names(
-    db: AsyncSession,
-    names: list[str | None],
-) -> dict[str, Product1CSkipped]:
-    """Реестр исключений по нормализованному наименованию (форма ``_norm_cell``)."""
-    normalized = {
-        norm
-        for name in names
-        if (norm := normalize_name_text(name))
-    }
-    if not normalized:
-        return {}
-    rows = (
-        await db.scalars(
-            select(Product1CSkipped).where(Product1CSkipped.name_norm.in_(normalized))
-        )
-    ).all()
-    return {row.name_norm: row for row in rows if row.name_norm}
-
-
 def _mark_skipped(
     item: RemainderItem,
     reason: str,
@@ -878,6 +795,16 @@ def _attach_remainder_product(
         item.warnings.append(warning)
 
 
+async def _load_products_by_ids(
+    db: AsyncSession, product_ids: set[int]
+) -> dict[int, Product]:
+    """Загрузить артикулы пачкой: шаги каскада отдают id, не объекты."""
+    if not product_ids:
+        return {}
+    rows = await db.scalars(select(Product).where(Product.id.in_(product_ids)))
+    return {product.id: product for product in rows}
+
+
 def _attach_contained_product(item: RemainderItem, products: list[Product]) -> None:
     """Финальный fallback: SKU целиком встречается в тексте строки.
 
@@ -919,6 +846,10 @@ async def _lookup_products(db: AsyncSession, items: list[RemainderItem]) -> None
        без ведущих нулей → части составного артикула по «/» → вхождение SKU
        в текст строки.
 
+    Шаги 2–4 — общий с ОСВ :class:`ExternalNameMatcher`: нормализация §4,
+    реестр и точное имя живут в ``app.services.source_names``, а не в копии
+    внутри импорта.
+
     ``Product.aliases`` как написания не читаются: по ADR-0073 это
     эквивалентность пула, а соответствие «как называет источник → артикул»
     живёт в ``product_source_names``. Подсказки (вхождение имени артикула в
@@ -940,33 +871,37 @@ async def _lookup_products(db: AsyncSession, items: list[RemainderItem]) -> None
     if not candidates:
         return
 
-    # 2. Реестр исключений приоритетнее реестра внешних наименований.
-    skipped_names = await _load_skipped_names(db, [it.sku for it in candidates])
+    matcher = await ExternalNameMatcher.load(
+        db, names=[item.sku for item in candidates]
+    )
+
     remaining: list[RemainderItem] = []
     for item in candidates:
-        entry = skipped_names.get(normalize_name_text(item.sku))
+        entry = matcher.skipped_match(name=item.sku)
         if entry is not None:
             _mark_skipped(item, entry.reason, SKIP_LABEL_IN_REGISTRY, entry.note)
             continue
         remaining.append(item)
 
     # 3. Точное внешнее наименование из реестра.
-    source_products = await _load_source_name_products(
-        db, [it.sku for it in remaining]
+    registry_matches = [
+        (item, matcher.registry_match(name=item.sku)) for item in remaining
+    ]
+    products_by_id = await _load_products_by_ids(
+        db,
+        {
+            match.product_id
+            for _, match in registry_matches
+            if match is not None and match.product_id is not None
+        },
     )
-    source_ids = set(source_products.values())
-    products_by_id: dict[int, Product] = {}
-    if source_ids:
-        products_by_id = {
-            product.id: product
-            for product in (
-                await db.scalars(select(Product).where(Product.id.in_(source_ids)))
-            ).all()
-        }
     still: list[RemainderItem] = []
-    for item in remaining:
-        product_id = source_products.get(normalize_source_name(item.sku))
-        product = products_by_id.get(product_id) if product_id is not None else None
+    for item, match in registry_matches:
+        product = (
+            products_by_id.get(match.product_id)
+            if match is not None and match.product_id is not None
+            else None
+        )
         if product is None:
             still.append(item)
             continue
@@ -978,13 +913,18 @@ async def _lookup_products(db: AsyncSession, items: list[RemainderItem]) -> None
     # дословно совпадает с артикулом, уходит в SKU-каскад ниже: имя карточки
     # по умолчанию равно SKU, и «сопоставлено по наименованию» на точном
     # артикуле было бы ложной подсказкой.
-    by_name = await load_products_by_exact_name(db, [it.sku for it in remaining])
+    exact_by_item: dict[int, int] = {}
+    for item in remaining:
+        exact = await matcher.exact_match(item.sku)
+        if exact is not None and exact.product_id is not None:
+            exact_by_item[id(item)] = exact.product_id
+    exact_products = await _load_products_by_ids(db, set(exact_by_item.values()))
     still = []
     for item in remaining:
-        matches = by_name.get(normalize_name_text(item.sku), [])
-        if len(matches) == 1 and not _text_is_product_sku(item.sku, matches[0]):
+        product = exact_products.get(exact_by_item.get(id(item), -1))
+        if product is not None and not _text_is_product_sku(item.sku, product):
             _attach_remainder_product(
-                item, matches[0], warning="Сопоставлено по наименованию"
+                item, product, warning=EXACT_NAME_WARNING
             )
             continue
         still.append(item)

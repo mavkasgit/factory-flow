@@ -7,9 +7,9 @@
 данных сида есть только коды, но реестр допускает запись без кода, и такой
 случай тоже не должен задвоиться.
 
-Нормализация имени — ``_norm_cell`` из импорта ОСВ, а не вторая копия правила:
-иначе одна и та же строка 1С искалась бы в реестре только при совпадении
-пробелов, NBSP и регистра.
+Нормализация имени — ``normalize_source_name`` (спека §4), а не вторая копия
+правила: иначе одна и та же строка 1С искалась бы в реестре только при
+совпадении пробелов, NBSP и регистра.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from app.models.product_1c_skipped import (
     Product1CSkipped,
 )
 from app.seeds.product_1c_skipped import PRODUCT_1C_SKIPPED
-from app.stock.import_1c_osv import _norm_cell
+from app.services.source_names import normalize_source_name
 
 # Откуда решение и что оно значит — в ``note``, чтобы в БД было видно
 # основание, а не только код причины. Номера задач сюда не попадают: эта
@@ -50,7 +50,7 @@ async def seed_product_1c_skipped(db: AsyncSession) -> dict[str, int]:
 
     created = existing_count = 0
     for code, name, reason in PRODUCT_1C_SKIPPED:
-        name_norm = _norm_cell(name)
+        name_norm = normalize_source_name(name)
         if code in by_code or name_norm in by_name:
             existing_count += 1
             continue
