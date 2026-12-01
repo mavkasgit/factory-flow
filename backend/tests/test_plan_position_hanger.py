@@ -26,7 +26,8 @@ from app.services.plan_position_hanger import (
     resolve_positions_hanger,
 )
 from app.services.plan_validation import validate_plan_position
-from sqlalchemy import select
+
+from tests.helpers.routes import ensure_anodizing_route
 
 
 async def _make_ready_product(
@@ -649,19 +650,7 @@ async def _make_pair_components(
 
 async def _anodizing_route(session) -> ProductionRoute:
     """Активный маршрут с участком ANODIZING — подвес существует только там."""
-    section = await session.scalar(select(Section).where(Section.code == "ANODIZING"))
-    if section is None:
-        section = Section(code="ANODIZING", name="Anodizing")
-        session.add(section)
-        await session.flush()
-    route = ProductionRoute(name="Pair anodizing", is_active=True)
-    session.add(route)
-    await session.flush()
-    session.add(
-        RouteStage(route_id=route.id, sequence=1, section_id=section.id, is_final=True)
-    )
-    await session.flush()
-    return route
+    return await ensure_anodizing_route(session, name="Pair anodizing")
 
 
 async def _make_pair_position(

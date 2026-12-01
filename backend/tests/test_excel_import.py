@@ -9,6 +9,7 @@ from app.models.route import RouteRuleProfile
 from app.services.excel_import import parse_factory_plan_workbook, parse_row_selection
 from openpyxl import Workbook
 
+from tests.helpers.routes import ensure_anodizing_route
 from tests.helpers.sql_counter import SqlRecorder
 from tests.test_integrity_invariants import assert_no_invariants_violations
 
@@ -104,27 +105,7 @@ async def _create_template(session, *, name: str, code: str) -> ImportTemplate:
 
 async def _ensure_anodizing_route(session) -> None:
     """Маршрут с участком ANODIZING: подвес существует только там (ADR-0085)."""
-    from app.models.route import ProductionRoute, RouteStage
-    from app.models.section import Section
-    from sqlalchemy import select
-
-    section = await session.scalar(select(Section).where(Section.code == "ANODIZING"))
-    if section is None:
-        section = Section(code="ANODIZING", name="Anodizing")
-        session.add(section)
-        await session.flush()
-    route = await session.scalar(
-        select(ProductionRoute).where(ProductionRoute.name == "Anodizing")
-    )
-    if route is not None:
-        return
-    route = ProductionRoute(name="Anodizing", is_active=True)
-    session.add(route)
-    await session.flush()
-    session.add(
-        RouteStage(route_id=route.id, sequence=1, section_id=section.id, is_final=True)
-    )
-    await session.flush()
+    await ensure_anodizing_route(session)
 
 
 def test_factory_plan_parser_keeps_pair_rows_apart_and_groups_continuations() -> None:
