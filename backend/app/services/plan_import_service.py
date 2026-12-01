@@ -70,12 +70,11 @@ from app.services.import_normalization import (
 )
 from app.services.import_normalization import normalize_sku as _normalize_sku
 from app.services.plan_position_hanger import (
-    ANODIZING_SECTION_CODE,
     PositionHangerValue,
-    has_anodizing_sections,
     position_length_mm,
     resolve_position_hanger,
 )
+from app.services.route_anodizing import has_anodizing_sections
 from app.services.route_builder import (
     BuiltRoute,
     build_route_from_profile,
@@ -1149,7 +1148,9 @@ async def _make_change_items(
         # Подвес — оснастка ванны анодирования (ADR-0085). Маршрут строки
         # решает, существует ли норма: профиль даёт состав собираемого
         # маршрута (route_sections минус снятые правилами участки), а готовый
-        # маршрут — свой фактический состав. Нет маршрута — нет анодирования.
+        # маршрут — свой фактический состав. Маршрут неизвестен (None) —
+        # прежнее поведение: норма считается, ложного «нет анодирования» нет.
+        route_has_anodizing: bool | None
         if batch_profile is not None:
             excluded_codes = {
                 entry.get("code")
@@ -1161,16 +1162,16 @@ async def _make_change_items(
             )
         elif route is not None:
             route_stages = route_stages_cache.get(route.id) or []
-            route_has_anodizing = any(
-                section is not None
-                and getattr(section, "code", None) == ANODIZING_SECTION_CODE
-                for section in (
-                    sections_by_id_cache.get(stage.effective_section_id)
-                    for stage in route_stages
+            route_has_anodizing = has_anodizing_sections(
+                getattr(
+                    sections_by_id_cache.get(stage.effective_section_id),
+                    "code",
+                    None,
                 )
+                for stage in route_stages
             )
         else:
-            route_has_anodizing = False
+            route_has_anodizing = None
         # Артикул может входить в пару: после снятия склейки (#312) пара —
         # это две отдельные позиции, но на подвесе они едут вместе, поэтому
         # норму пары берёт та позиция, которая пришла в паре (см.
@@ -1180,7 +1181,7 @@ async def _make_change_items(
         # планировщик, доска и печать читают его, а не справочник пар.
         hanger_value = PositionHangerValue(None, None)
         pair_id: int | None = None
-        if route_has_anodizing and product is not None:
+        if route_has_anodizing is not False and product is not None:
             resolved_pair = await pair_resolver_cache.resolve_pair_by_product(db, product.id)
             pair_partner_adjacent = False
             if resolved_pair is not None:
@@ -1263,7 +1264,7 @@ async def _make_change_items(
             else:
                 # Округление отключено — считаем подвесы как дробное число
                 hanger_count = float(effective_quantity / product_hanger_qty)
-        elif not route_has_anodizing:
+        elif route_has_anodizing is False:
             # В маршруте нет анодирования — подвесов нет: количество в штуках,
             # округления нет (ADR-0085). Артикул не найден — прежний warning
             # точнее; иначе предупреждаем, когда норму есть чему игнорировать:

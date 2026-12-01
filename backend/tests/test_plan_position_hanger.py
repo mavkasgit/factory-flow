@@ -21,7 +21,10 @@ from app.models.production_plan import (
 )
 from app.models.route import ProductionRoute, RouteOperation, RouteStage
 from app.models.section import Section
-from app.services.plan_position_hanger import resolve_position_hanger
+from app.services.plan_position_hanger import (
+    resolve_position_hanger,
+    resolve_positions_hanger,
+)
 from app.services.plan_validation import validate_plan_position
 from sqlalchemy import select
 
@@ -489,6 +492,84 @@ async def test_validate_skips_hanger_error_without_anodizing(session) -> None:
 
     errors = await validate_plan_position(session, position)
     assert "hanger_calc_zero" not in errors
+
+
+def test_resolve_with_unknown_route_keeps_previous_norm() -> None:
+    """Маршрут неизвестен (None) — прежнее поведение: норма считается.
+
+    ``applicable`` в этом случае тоже неизвестен (None), а не False:
+    «нет маршрута» и «в маршруте нет анодирования» — разные факты.
+    """
+    product = _resolver_product(
+        "RES-UNKNOWN-ROUTE", hanger_mode="auto", perimeter_mm=60, mount_width_mm=15
+    )
+
+    resolved = resolve_position_hanger(
+        product,
+        length_mm=3000,
+        payload_quantity_per_hanger=None,
+        has_anodizing=None,
+    )
+
+    assert resolved.quantity_per_hanger == 72
+    assert resolved.source == "auto"
+    assert resolved.applicable is None
+
+
+@pytest.mark.asyncio
+async def test_batch_unknown_route_keeps_payload_override(session) -> None:
+    """Пачка без маршрута (доска): ручная норма остаётся, признак — None."""
+    product, _route = await _make_ready_product(session, "FG-UNKNOWN-BATCH")
+    _, position = await _make_plan_position(
+        session, product, route=None, payload_quantity_per_hanger=10
+    )
+    await session.flush()
+
+    values = await resolve_positions_hanger(
+        session, [position], route_ids_by_position={position.id: None}
+    )
+
+    value = values[position.id]
+    assert (value.quantity_per_hanger, value.source) == (10, "manual")
+    assert value.applicable is None
+
+
+@pytest.mark.asyncio
+async def test_serialize_unknown_route_keeps_hangers_and_reports_unknown(
+    client, session
+) -> None:
+    """Маршрут не разрешился — норма остаётся, ``route_has_anodizing`` = null."""
+    product, route = await _make_ready_product(session, "FG-UNKNOWN-ROUTE", auto=True)
+    # Архивный маршрут резолв отзывает: для позиции маршрут остаётся
+    # неизвестным, хотя сырой route_id записан.
+    route.is_active = False
+    await session.flush()
+    plan, _ = await _make_plan_position(
+        session, product, route=route, length_mm=2800
+    )
+    await session.flush()
+
+    resp = await client.get(f"/api/production-plans/{plan.id}/all-positions")
+    assert resp.status_code == 200, resp.text
+    position = resp.json()[0]
+    assert position["quantity_per_hanger"] is not None
+    assert position["route_has_anodizing"] is None
+
+
+@pytest.mark.asyncio
+async def test_validate_checks_hanger_when_route_unknown(session) -> None:
+    """Маршрут неизвестен — прежняя проверка нормы выполняется, ошибка не глохнет."""
+    product, route = await _make_ready_product(session, "FG-UNKNOWN-ZERO", auto=True)
+    route.is_active = False
+    await session.flush()
+    _, position = await _make_plan_position(
+        session, product, route=route, length_mm=500_000
+    )
+    await session.flush()
+
+    errors = await validate_plan_position(session, position)
+    assert "route_not_found" in errors
+    assert "hanger_calc_zero" in errors
 
 
 def test_position_dimensions_for_task_edges() -> None:

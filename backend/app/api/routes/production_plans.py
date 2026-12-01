@@ -1381,7 +1381,8 @@ class PlanPositionOut(BaseModel):
     quantity_per_hanger_source: str | None = None  # "auto" | "manual" | null
     # Норма подвеса существует только у маршрута с анодированием (ADR-0085):
     # false — UI показывает прочерк вместо нормы и не предлагает её вводить.
-    route_has_anodizing: bool = False
+    # None — маршрут не назначен: неизвестно, а не «нет».
+    route_has_anodizing: bool | None = None
     # Операция группы строк (ADR-0003): один вход, 1..N выходов.
     input_quantity: str | None = None
     input_dimensions: dict | None = None

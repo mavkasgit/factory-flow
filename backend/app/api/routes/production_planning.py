@@ -351,8 +351,6 @@ class PlanningRowOut(BaseModel):
     original_quantity: str | None = None
     # N на подвес (#127): тем же резолвером, что и страница плана.
     quantity_per_hanger: int | None = None
-    # Норма подвеса есть только у маршрута с анодированием (ADR-0085).
-    route_has_anodizing: bool = False
     position_status: str
     validation_status: str
     route_id: int | None
@@ -491,7 +489,8 @@ class PlanningRowDetailOut(BaseModel):
     has_tasks: bool
     not_started: bool
     # Норма подвеса есть только у маршрута с анодированием (ADR-0085).
-    route_has_anodizing: bool = False
+    # None — маршрут не назначен: неизвестно, а не «нет».
+    route_has_anodizing: bool | None = None
     current_stage_section_id: int | None = None
     current_stage_sequence: int | None = None
     current_stage_operation: str | None = None

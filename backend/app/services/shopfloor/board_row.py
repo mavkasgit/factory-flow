@@ -141,6 +141,9 @@ class SectionBoardTaskOut(SourceSignature):
     operation_codes: list[str | None]
     quantity_per_hanger: int | None
     hanger_count: int | None
+    #: Есть ли в фактическом маршруте позиции анодирование (ADR-0085).
+    #: False — подвесов нет вовсе; None — маршрут неизвестен.
+    route_has_anodizing: bool | None
     operation_names: list[str]
     transforms_dimensions: bool
     input_quantity: str | None
@@ -260,11 +263,14 @@ class BoardRowContext:
             .all()
         )
         position_by_id = {position.id: position for position in all_positions}
+        # Маршрут позиции берётся из самой позиции, а не из строк участка:
+        # строки одной позиции могут нести разные route_id, и «побеждает
+        # последняя прочитанная» — недетерминированный ответ (#518).
         hanger_values = await resolve_positions_hanger(
             db,
             all_positions,
             route_ids_by_position={
-                line.plan_position_id: line.route_id for line in all_lines
+                position.id: position.route_id for position in all_positions
             },
         )
 
@@ -697,6 +703,11 @@ def build_board_task_row(
             )
             if hanger_position
             and ctx.hanger_values[hanger_position.id].quantity_per_hanger
+            else None
+        ),
+        "route_has_anodizing": (
+            ctx.hanger_values[hanger_position.id].applicable
+            if hanger_position in ctx.hanger_values
             else None
         ),
         "operation_names": operation_names,
