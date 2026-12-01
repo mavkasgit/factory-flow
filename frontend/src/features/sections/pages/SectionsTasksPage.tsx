@@ -998,6 +998,24 @@ export function SectionsTasksPage() {
       : displayedTasks),
     [tasks, displayedTasks, selectedPlanIds, creatingDailyPlan],
   );
+  /**
+   * Задания листа печати. Кнопка одна на обе вкладки, но набор у них разный.
+   *
+   * «План» отдаёт `planBoardTasks`: там завершённые уже отрезаны, а в составе
+   * выбранного плана показываются осознанно.
+   *
+   * «Задания» печатают ровно то, что видит оператор. `displayedTasks` — это вся
+   * страница доски, а «Активные/Ожидают» и фильтры колонок живут внутри доски
+   * и публикуются её `visibleTaskIds`. Без этого среза на лист попадали
+   * завершённые задания с «Осталось 0»: экран их скрывал, бумага печатала —
+   * лист расходился со своим же экраном.
+   */
+  const printTasks = useMemo(
+    () => (sectionContentMode === "plan"
+      ? planBoardTasks
+      : displayedTasks.filter((task) => visibleTaskIds.has(task.id))),
+    [sectionContentMode, planBoardTasks, displayedTasks, visibleTaskIds],
+  );
   const selectedTasks = useMemo(
     () => tasks.filter((t) => bulkSelection.selectedIds.has(t.id)),
     [tasks, bulkSelection.selectedIds],
@@ -1529,7 +1547,7 @@ export function SectionsTasksPage() {
         sectionName={selectedSection?.name || "—"}
         sectionCode={selectedSection?.code || null}
         hasPackaging={selectedSection?.has_packaging}
-        tasks={sectionContentMode === "plan" ? planBoardTasks : displayedTasks}
+        tasks={printTasks}
         availableOperations={board?.available_operations || []}
       />
       {/* Daily plans are created inline in the plans panel. */}

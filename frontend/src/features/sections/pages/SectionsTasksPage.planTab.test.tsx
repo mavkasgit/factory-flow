@@ -48,18 +48,47 @@ vi.mock("@/shared/api/shopfloor", async (importOriginal) => ({
 // Доска подменена списком артикулов: тест про то, какой набор заданий страница
 // вообще отдаёт вкладке «План». Слот `toolbar` доска держит сама — мок обязан
 // его отрисовать, иначе кнопка печати не попадёт в дерево.
-vi.mock("../components/SectionTasksBoard", () => ({
-  SectionTasksBoard: (props: { tasks: { id: number; display_sku: string }[]; toolbar?: ReactNode }) => (
-    <div>
-      <div data-testid="board-toolbar">{props.toolbar}</div>
-      <ul data-testid="board">
-        {props.tasks.map((task) => (
-          <li key={task.id}>{task.display_sku}</li>
-        ))}
-      </ul>
-    </div>
-  ),
-}));
+//
+// Завершённые мок прячет и не сообщает о них в `onVisibleTaskIdsChange` — это
+// повторяет контракт живой доски: фильтр статусов живёт внутри неё, а страница
+// узнаёт видимые строки только из этого отчёта.
+vi.mock("../components/SectionTasksBoard", async () => {
+  const { useEffect } = await import("react");
+  type BoardTask = { id: number; display_sku: string; status: string };
+  type BoardMode = { completed?: boolean };
+  /** Уменьшенная копия `isTaskVisible`: завершённые видны только когда их включил режим. */
+  const visibleTasks = (tasks: BoardTask[], mode: BoardMode | undefined) =>
+    tasks.filter((task) => mode?.completed || task.status !== "completed");
+
+  return {
+    SectionTasksBoard: ({
+      tasks,
+      toolbar,
+      mode,
+      onVisibleTaskIdsChange,
+    }: {
+      tasks: BoardTask[];
+      toolbar?: ReactNode;
+      mode?: BoardMode;
+      onVisibleTaskIdsChange?: (ids: number[]) => void;
+    }) => {
+      useEffect(() => {
+        onVisibleTaskIdsChange?.(visibleTasks(tasks, mode).map((task) => task.id));
+      }, [tasks, mode, onVisibleTaskIdsChange]);
+
+      return (
+        <div>
+          <div data-testid="board-toolbar">{toolbar}</div>
+          <ul data-testid="board">
+            {visibleTasks(tasks, mode).map((task) => (
+              <li key={task.id}>{task.display_sku}</li>
+            ))}
+          </ul>
+        </div>
+      );
+    },
+  };
+});
 
 // Панель подменена списком планов: страница владеет выбором, панель только
 // сообщает о клике.
@@ -212,6 +241,12 @@ async function openPlanTab() {
   await waitFor(() => expect(screen.getAllByTestId("board").length).toBeGreaterThan(0));
 }
 
+async function openTasksTab() {
+  renderPage();
+  await waitFor(() => expect(getSectionBoard).toHaveBeenCalledWith(2, expect.anything(), undefined));
+  await waitFor(() => expect(screen.getAllByTestId("board").length).toBeGreaterThan(0));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(listSections).mockResolvedValue([section]);
@@ -266,5 +301,21 @@ describe("SectionsTasksPage: вкладка «План»", () => {
     const board = within(screen.getByTestId("board"));
     await waitFor(() => expect(board.getByText("SKU-COMPLETED")).toBeDefined());
     expect(board.queryByText("SKU-ACTUAL")).toBeNull();
+  });
+});
+
+describe("SectionsTasksPage: печать с вкладки «Задания»", () => {
+  /**
+   * Лист повторяет экранную выборку, а не всю страницу доски. Раньше печать
+   * брала `displayedTasks` целиком, и завершённые задания с «Осталось 0»
+   * попадали на бумагу, хотя фильтр статусов их на экране скрывал.
+   */
+  it("печатает только то, что видит оператор: завершённых строк нет", async () => {
+    await openTasksTab();
+    fireEvent.click(screen.getByRole("button", { name: "Печать плана" }));
+    const print = within(screen.getByTestId("print"));
+
+    await waitFor(() => expect(print.getByText("SKU-ACTUAL")).toBeDefined());
+    expect(print.queryByText("SKU-COMPLETED")).toBeNull();
   });
 });
