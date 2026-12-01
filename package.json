@@ -7,7 +7,7 @@
     "npm": ">=11"
   },
   "scripts": {
-    "setup": "npm install && npm install --prefix frontend && echo 'Не забудьте установить зависимости Python!'",
+    "setup": "node scripts/worktree-setup.mjs",
     "gate": "node scripts/gate.mjs",
     "gate:fast": "node scripts/gate.mjs --fast",
     "gate:e2e": "node scripts/gate.mjs --e2e",

@@ -11,12 +11,13 @@
 // В CI тот же вызов обязан идти с `--strict`: недоступный шаг красный.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildStepCommand } from "./gate-command-core.js";
 import { checkProofCoverage, summarize } from "./proof-coverage-core.mjs";
 import { resolvePython } from "./python-core.js";
+import { isInside } from "./worktree-deps-core.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 /**
@@ -493,6 +494,25 @@ function proofCoverage(names, strict) {
   return { status: "ok", detail };
 }
 
+/**
+ * Падение шага, у которого `cwd` смотрит на общий node_modules (junction на
+ * основное дерево), — чаще всего установка в соседнем worktree, а не дифф: на
+ * время установки из `.bin` пропадает `tsc`. Подсказка живёт в причине падения,
+ * где её прочтут, а не в шапке гейта (#530).
+ */
+function sharedDepsHint(step) {
+  if (!step.cwd) return "";
+  try {
+    const target = realpathSync(join(ROOT, step.cwd, "node_modules"));
+    if (!isInside(realpathSync(ROOT), target)) {
+      return `; node_modules общие с ${target} — идёт установка в соседнем worktree; свои: node scripts/worktree-setup.mjs`;
+    }
+  } catch {
+    /* node_modules нет — это не про общие зависимости */
+  }
+  return "";
+}
+
 function runStep(step, infraUp, strict) {  if (step.check) {
     const started = Date.now();
     const { ok, detail } = step.check();
@@ -521,7 +541,7 @@ function runStep(step, infraUp, strict) {  if (step.check) {
   if (error) return { status: "fail", seconds, reason: String(error.message), output: tail(out) };
   return code === 0
     ? { status: "ok", seconds }
-    : { status: "fail", seconds, reason: `код ${code}`, output: tail(out) };
+    : { status: "fail", seconds, reason: `код ${code}${sharedDepsHint(step)}`, output: tail(out) };
 }
 
 function ciPresence(step) {

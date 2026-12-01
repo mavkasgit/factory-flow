@@ -47,7 +47,16 @@ frontend стенд **не имеет** — [`frontend/scripts/run-e2e.mjs`](fro
 стека — `PW_REUSE_STACK=1` вместе с `E2E_API_URL`/`PLAYWRIGHT_TEST_BASE_URL`
 (тогда обёртка их не трогает).
 
-### Симлинкованные node_modules
+### Свои node_modules и codegraph-индекс в worktree
+
+`node_modules` в worktree — свой, не junction на основное дерево: общий каталог
+переписывается установкой из соседнего worktree, а гейт на время установки теряет
+`.bin/tsc` и краснеет на зелёном коде (#530). `node scripts/worktree-setup.mjs` —
+он же `npm run setup` и setup-хук Orca из [`orca.yaml`](orca.yaml) — снимает
+связь, ставит зависимости внутри worktree и строит локальный `.codegraph`.
+Индекс в git не идёт, поэтому в новом worktree его нет и `--strict` краснеет по
+делу (#359). До первого гейта — `npm run doctor`: он называет и общие
+зависимости, и отсутствующий индекс.
 
 Worktree с `node_modules`-junction (и pnpm) Vitest резолвит по реальному пути
 вне корня работы. `realpathSync` для этого уже включён в

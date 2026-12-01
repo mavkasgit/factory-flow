@@ -14,6 +14,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inspectDependency } from "./worktree-deps-core.mjs";
 
 const SELF = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -66,23 +67,41 @@ add(
 );
 
 // 2. node_modules / .venv и версии.
+//    node_modules, ставший junction'ом на основное дерево, — не «есть»: установка
+//    в соседнем worktree переписывает зависимости всем, а гейт на время установки
+//    теряет `.bin/tsc` и краснеет на зелёном коде (#530).
 const py = process.platform === "win32" ? "Scripts/python.exe" : "bin/python";
-for (const [label, path, versionCmd] of [
-  ["node_modules (корень)", "node_modules", null],
-  ["node_modules (frontend)", "frontend/node_modules", null],
-  ["backend/.venv", `backend/.venv/${py}`, `backend/.venv/${py} -V`],
+for (const [label, path] of [
+  ["node_modules (корень)", "node_modules"],
+  ["node_modules (frontend)", "frontend/node_modules"],
 ]) {
-  const present = existsSync(join(ROOT, path));
-  let version = "";
-  if (versionCmd && present) {
-    const r = spawnSync(versionCmd.split(" ")[0], versionCmd.split(" ").slice(1), {
-      cwd: ROOT,
-      encoding: "utf8",
-    });
-    version = r.status === 0 ? (r.stdout || r.stderr || "").trim() : "не читается";
+  const dependency = inspectDependency({ root: ROOT, dir: join(ROOT, path) });
+  if (dependency.state === "shared") {
+    add(
+      label,
+      "общие",
+      `${path} — junction на ${dependency.target}; установка в соседнем worktree переписывает зависимости всем — свои: node scripts/worktree-setup.mjs`,
+    );
+  } else {
+    add(
+      label,
+      dependency.state === "ok" ? "ок" : "нет",
+      dependency.state === "ok" ? "есть, внутри worktree" : `${path} отсутствует — node scripts/worktree-setup.mjs`,
+    );
   }
-  add(label, state(present, "ок", "нет"), present ? version || "есть" : `${path} отсутствует`);
 }
+
+const venvPresent = existsSync(join(ROOT, `backend/.venv/${py}`));
+let venvVersion = "";
+if (venvPresent) {
+  const r = spawnSync(join(ROOT, `backend/.venv/${py}`), ["-V"], { cwd: ROOT, encoding: "utf8" });
+  venvVersion = r.status === 0 ? (r.stdout || r.stderr || "").trim() : "не читается";
+}
+add(
+  "backend/.venv",
+  state(venvPresent, "ок", "нет"),
+  venvPresent ? venvVersion || "есть" : `backend/.venv/${py} отсутствует`,
+);
 
 // 3. Env-файлы: в свежем worktree их нет, и падение выглядит как баг продукта.
 for (const envFile of [".env.dev", ".env.test", ".env.e2e"]) {
@@ -170,7 +189,7 @@ try {
 }
 add("своё дерево (KTM_WORKTREE)", guardState, guardDetail);
 
-const blockers = checks.filter((c) => ["нет", "грязно"].includes(c.state));
+const blockers = checks.filter((c) => ["нет", "грязно", "общие"].includes(c.state));
 // Живой dev-стек, пустой каталог хуков и страж без объявленного дерева — не
 // нехватки: первое хорошо, второе лечится `npm run hooks:install` (#353), третье
 // означает «проверка неприменима», а не «проверка провалена».
@@ -196,7 +215,7 @@ if (args.includes("--json")) {
     ),
   );
 } else {
-  const mark = { ок: "✓", нет: "✗", старый: "⚠", грязно: "⚠", занят: "·", пусто: "·" };
+  const mark = { ок: "✓", нет: "✗", общие: "✗", старый: "⚠", грязно: "⚠", занят: "·", пусто: "·" };
   console.log(`doctor — ${ROOT}`);
   for (const c of checks) {
     console.log(`  ${mark[c.state] || "·"} ${c.name.padEnd(26)} ${String(c.state).padEnd(7)} ${c.detail}`);

@@ -13,7 +13,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
-const { mkdtempSync, writeFileSync, rmSync } = require("node:fs");
+const { mkdtempSync, writeFileSync, rmSync, symlinkSync, rmdirSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 
@@ -127,5 +127,33 @@ test("GIT_DIR из-под хука не помечает чужое дерево
     else process.env.GIT_WORK_TREE = saved.GIT_WORK_TREE;
     if (probe) rmSync(probe, { recursive: true, force: true });
     rmSync(victim, { recursive: true, force: true });
+  }
+});
+
+test("общие node_modules — красной строкой именно они, а не «есть» (#530)", () => {
+  const root = scratchRoot([".env.dev", ".env.test", ".env.e2e"]);
+  const shared = scratchRoot([]);
+  const link = join(root, "node_modules");
+  try {
+    symlinkSync(shared, link, process.platform === "win32" ? "junction" : "dir");
+    const out = run(root);
+    const line = out.checks.find((c) => c.name === "node_modules (корень)");
+    assert.ok(line, `строки про корень нет: ${out.checks.map((c) => c.name).join(", ")}`);
+    assert.equal(line.state, "общие");
+    assert.match(line.detail, /junction на/);
+    assert.match(line.detail, /worktree-setup\.mjs/);
+    assert.ok(
+      out.blockers.some((b) => b.startsWith("node_modules (корень):")),
+      "общий node_modules обязан быть блокером: иначе гейт краснеет без объяснения",
+    );
+  } finally {
+    // Ссылку снимаем до рекурсивной уборки: rmSync пошёл бы в цель ссылки.
+    try {
+      rmdirSync(link);
+    } catch {
+      /* ссылки уже нет */
+    }
+    rmSync(root, { recursive: true, force: true });
+    rmSync(shared, { recursive: true, force: true });
   }
 });
