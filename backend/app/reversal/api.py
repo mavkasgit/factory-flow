@@ -10,15 +10,17 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import READER_ROLES, WRITER_ROLES, get_current_user, require_role
 from app.core.database import get_db
+from app.core.sorting import SortClause, apply_sort, parse_sort
 from app.models.action_journal import Action, ActionStatus
 from app.models.user import User, UserRole
 from app.reversal import errors
 from app.reversal.schemas import (
+    ActionColumnValuesOut,
     ActionNodeOut,
     ActionOut,
     ActionsListOut,
@@ -38,9 +40,59 @@ from app.reversal.schemas import (
     WillReplayOut,
 )
 from app.reversal.service import reversal_service
+from app.services import column_values
 
 router = APIRouter(prefix="/actions", tags=["reversal"])
 
+
+#: Поля сортировки журнала: ровно те, у которых экран объявил `sortField`
+#: (`frontend/src/features/reversal/lib/actionColumns.ts`). Набор выводится из
+#: этой таблицы: поле вне её `apply_sort` отвергает с 400 (ADR-0034), молчаливой
+#: подмены нет.
+_ACTIONS_SORT_COLUMNS: dict[str, object] = {
+    "id": Action.id,
+    "action_type": Action.action_type,
+    "ref_id": Action.ref_id,
+    "actor": Action.actor,
+    "status": Action.status,
+    "created_at": Action.created_at,
+}
+
+#: Порядок без параметра — тот же, что был жёстко зашит до #541: свежие сверху.
+_ACTIONS_SORT_DEFAULT = SortClause("id", "desc")
+
+#: Пустые `ref_id`/`actor` уезжают в конец при любом направлении: `DESC` в
+#: Postgres по умолчанию ставит NULL первым, и «спустить» показывало бы пустые
+#: строки сверху.
+_ACTIONS_SORT_NULLS_LAST = ("ref_id", "actor")
+
+#: Колонки со справочником значений — ровно те, у которых на экране попапер.
+#: Значение — то, что печатает ячейка: тип и статус приходят кодами и кодом же
+#: фильтруют, подпись рисует `valueLabel` (ADR-0044).
+_ACTION_COLUMN_VALUE_EXPRESSIONS: dict[str, object] = {
+    "action_type": Action.action_type,
+    "status": cast(Action.status, String),
+}
+
+
+def _apply_action_filters(
+    stmt,
+    *,
+    action_type: str | None,
+    status: str | None,
+):
+    """Фильтры списка журнала — одни для строк, счётчика и справочника."""
+    if action_type:
+        stmt = stmt.where(Action.action_type == action_type)
+    if status:
+        try:
+            status_value = ActionStatus(status)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422, detail=f"Неизвестный статус: {status}"
+            ) from exc
+        stmt = stmt.where(Action.status == status_value)
+    return stmt
 
 
 #: Типы действий, откат которых — отдельное право, а не обычная писательская
@@ -98,32 +150,42 @@ async def list_actions(
     page_size: int = Query(50, ge=1, le=500),
     action_type: str | None = Query(None),
     status: str | None = Query(None),
+    sort: str | None = Query(
+        default=None,
+        description=(
+            "Comma-separated sort rules: field:asc|desc, "
+            "e.g. actor:asc,created_at:desc"
+        ),
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> ActionsListOut:
     """Список журнала действий (тикет #117): пагинация page/page_size,
-    фильтры action_type/status."""
-    stmt = select(Action)
-    count_stmt = select(func.count()).select_from(Action)
-    if action_type:
-        stmt = stmt.where(Action.action_type == action_type)
-        count_stmt = count_stmt.where(Action.action_type == action_type)
-    if status:
-        try:
-            status_value = ActionStatus(status)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=422, detail=f"Неизвестный статус: {status}"
-            ) from exc
-        stmt = stmt.where(Action.status == status_value)
-        count_stmt = count_stmt.where(Action.status == status_value)
+    фильтры action_type/status и общая сортировка `?sort=` (ADR-0034, #541)."""
+    stmt = _apply_action_filters(
+        select(Action), action_type=action_type, status=status
+    )
+    count_stmt = _apply_action_filters(
+        select(func.count()).select_from(Action),
+        action_type=action_type,
+        status=status,
+    )
+
+    # Сортировка разбирается до выполнения запроса: неизвестное поле — 400, а не
+    # пустая выборка. Порядок по умолчанию — прежний `id DESC`; tiebreaker по PK
+    # держит страницы стабильными при равных значениях.
+    stmt = apply_sort(
+        stmt,
+        parse_sort(sort, default=_ACTIONS_SORT_DEFAULT),
+        _ACTIONS_SORT_COLUMNS,
+        tiebreaker=Action.id,
+        nulls_last=_ACTIONS_SORT_NULLS_LAST,
+    )
 
     total = (await db.execute(count_stmt)).scalar_one()
     rows = (
         (
             await db.execute(
-                stmt.order_by(Action.id.desc())
-                .offset((page - 1) * page_size)
-                .limit(page_size)
+                stmt.offset((page - 1) * page_size).limit(page_size)
             )
         )
         .scalars()
@@ -181,6 +243,43 @@ async def list_actions(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get(
+    "/column-values",
+    response_model=ActionColumnValuesOut,
+    dependencies=[Depends(require_role(list(READER_ROLES)))],
+)
+async def list_action_column_values(
+    column: str = Query(description="Column field: action_type | status"),
+    action_type: str | None = Query(None),
+    status: str | None = Query(None),
+    limit: int = Query(default=1000, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+) -> ActionColumnValuesOut:
+    """Значения колонки попапера по всей выборке журнала, а не по странице.
+
+    Пагинация и сортировка не принимаются: они меняют страницу, а не домен.
+    Фильтр самой колонки снимается, чтобы список не схлопывался к уже
+    выбранному значению; соседний фильтр журнала действует.
+    """
+    expression = _ACTION_COLUMN_VALUE_EXPRESSIONS.get(column)
+    if expression is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"колонка {column!r} не отдаёт справочник значений",
+        )
+    filters = {"action_type": action_type, "status": status}
+    # Параметр фильтра колонки называется так же, как её поле: снимаем его.
+    filters[column] = None
+    stmt = _apply_action_filters(select(Action), **filters)
+    values = await column_values.get_column_values(
+        db,
+        stmt=stmt,
+        value_expr=expression,
+        limit=limit,
+    )
+    return ActionColumnValuesOut(**values)
 
 
 @router.get(
