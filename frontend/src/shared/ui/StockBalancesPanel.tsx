@@ -7,6 +7,7 @@ import {
   formatCompletedOperationsLabel,
   formatBalanceGroupLabel,
   getStockBalances,
+  getStockBalanceColumnValues,
   isStockBalanceArticle,
 } from "@/shared/api/stock";
 import type {
@@ -15,6 +16,7 @@ import type {
   StockBalanceItem,
   StockBalanceListEntry,
   StockBalancesListResponse,
+  StockBalanceColumnValuesParams,
 } from "@/shared/api/stock";
 import { isFirstRowsLoad, keepPreviousDataForScope } from "@/shared/lib/tableQueryPlaceholder";
 import { queryKeys } from "@/shared/api/queryKeys";
@@ -28,7 +30,8 @@ import { rowToneFill, type RowTone } from "@/shared/lib/rowTones";
 import { cn } from "@/shared/utils/cn";
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable";
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
-import { buildColumnApiParams, buildColumnFilterValues } from "@/shared/lib/columnSpecs";
+import { useColumnValues } from "@/shared/hooks/useColumnValues";
+import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
 import { getAriaSort } from "@/shared/lib/multiSort";
 import { RouteStepsDisplay } from "./RouteStepsDisplay";
 
@@ -186,6 +189,9 @@ export interface StockBalancesPanelProps {
  * добавлял бы к строке лишний пиксель вместе с `border-b`.
  */
 const BALANCE_CELL_CLASS = "px-2 py-0.5";
+
+/** Столько значений попапер рисует; дальше — «показаны первые N из M» (#539). */
+const BALANCE_COLUMN_VALUES_LIMIT = 1000;
 
 const headerCellClass = `${DATA_TABLE_STYLES.headerRow} ${DATA_TABLE_STYLES.headerCell} ${TABLE_ROW_DENSE.headerCell}`;
 
@@ -605,6 +611,11 @@ export function StockBalancesPanel({
   // захлопывает то, что оператор раскрыл. Ключи верхнего уровня (`article-`)
   // и складских строк (`row-`) не пересекаются.
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  // Какая колонка открыла попапер: справочник её значений грузится по этому
+  // сигналу, а не всем списком с открытием панели (#539).
+  const [openColumnField, setOpenColumnField] = useState<BalanceSortField | null>(
+    null,
+  );
   const displayItems = useMemo(
     () => buildBalanceDisplayItems(articles, expandedKeys),
     [articles, expandedKeys],
@@ -620,32 +631,87 @@ export function StockBalancesPanel({
   const total = data?.total ?? 0;
   const totalPages = getTotalPages(total);
 
-  // Складские строки — источник значений фильтра: у шапки артикула участка,
-  // размера и операций нет, у её строк есть. Ответ без `rows` (старый контракт)
-  // фильтруется по самому себе.
-  const filterRows = useMemo(
-    () =>
-      articles.flatMap((entry) =>
-        isStockBalanceArticle(entry) ? entry.rows : [entry],
-      ),
-    [articles],
-  );
+  // Справочник значений колонки (#539): запрос по открытию попапера, фильтр
+  // самой колонки снимается — иначе список схлопнулся бы к выбранному
+  // значению. Список зависит от `group_by`: в article-режиме «Количество» —
+  // сумма артикула, остальные колонки — значения складских строк.
+  const columnValuesParams = useMemo<StockBalanceColumnValuesParams | null>(() => {
+    if (!openColumnField) return null;
+    const filters = { ...columnFilters };
+    const searches = { ...debouncedColumnSearchQueries };
+    delete filters[openColumnField];
+    delete searches[openColumnField];
+    const apiParams = buildBalanceColumnApiParams(filters, searches);
+    return {
+      // Имя поля колонки совпадает с именем параметра фильтра списка.
+      column: openColumnField,
+      location_id: locationId,
+      location_ids: normalizedLocationIds,
+      search: debouncedSearch.trim() || undefined,
+      group_by: "article",
+      limit: BALANCE_COLUMN_VALUES_LIMIT,
+      sku: apiParams.sku,
+      quantity: apiParams.quantity,
+      quality: apiParams.quality,
+      location: apiParams.location,
+      operations: apiParams.operations,
+    };
+  }, [
+    openColumnField,
+    columnFilters,
+    debouncedColumnSearchQueries,
+    debouncedSearch,
+    locationId,
+    normalizedLocationIds,
+  ]);
 
-  // Список значений попапера — из описания колонок: читатель значения объявлен
-  // в самой колонке (`cellValue`/`filterValuesFrom`), поэтому список и фильтр
-  // берут одно значение (#322).
-  const uniqueValues: Partial<Record<BalanceSortField, string[]>> = useMemo(() => {
-    const rowValues = buildColumnFilterValues(filterRows, stockBalanceColumns);
-    // «Количество» у артикула — сумма, а не количество складской строки:
-    // список фильтра обязан совпадать с тем, что напечатано в шапке.
-    const articleValues = buildColumnFilterValues(
-      articles.filter(isStockBalanceArticle),
-      stockBalanceColumns,
-    );
-    return articleValues.quantity
-      ? { ...rowValues, quantity: articleValues.quantity }
-      : rowValues;
-  }, [articles, filterRows]);
+  const { data: openColumnValues, isFetching: isColumnValuesLoading } =
+    useColumnValues({
+      queryKey: queryKeys.stock.balanceColumnValues(
+        columnValuesParams ?? { column: "" },
+      ),
+      queryFn: () => {
+        if (!columnValuesParams) {
+          throw new Error("Справочник запрошен без открытой колонки");
+        }
+        return getStockBalanceColumnValues(columnValuesParams);
+      },
+      enabled: enabled && columnValuesParams !== null,
+    });
+
+  const uniqueValues: Partial<Record<BalanceSortField, string[]>> = useMemo(
+    () =>
+      openColumnField && openColumnValues
+        ? { [openColumnField]: openColumnValues.values }
+        : {},
+    [openColumnField, openColumnValues],
+  );
+  const columnValuesTotalByField = useMemo<
+    Partial<Record<BalanceSortField, number>>
+  >(
+    () =>
+      openColumnField && openColumnValues
+        ? { [openColumnField]: openColumnValues.total }
+        : {},
+    [openColumnField, openColumnValues],
+  );
+  const columnValuesLoadingByField = useMemo<
+    Partial<Record<BalanceSortField, boolean>>
+  >(
+    () =>
+      openColumnField && isColumnValuesLoading
+        ? { [openColumnField]: true }
+        : {},
+    [openColumnField, isColumnValuesLoading],
+  );
+  const handleColumnOpenChange = useCallback(
+    (field: BalanceSortField, open: boolean) => {
+      setOpenColumnField((current) =>
+        open ? field : current === field ? null : current,
+      );
+    },
+    [],
+  );
 
   const columnCount = hideLocationColumn ? 7 : 8;
 
@@ -694,6 +760,17 @@ export function StockBalancesPanel({
                               column={column}
                               bindColumn={bindColumn}
                               values={column.filterField ? uniqueValues[column.filterField] : undefined}
+                              valuesTotal={
+                                column.filterField
+                                  ? columnValuesTotalByField[column.filterField]
+                                  : undefined
+                              }
+                              valuesLoading={
+                                column.filterField
+                                  ? columnValuesLoadingByField[column.filterField]
+                                  : undefined
+                              }
+                              onOpenChange={handleColumnOpenChange}
                               currentSorts={sortConfigs}
                               onSortChange={handleSortChange}
                             />

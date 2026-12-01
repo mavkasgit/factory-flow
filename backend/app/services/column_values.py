@@ -51,6 +51,29 @@ def json_value(value: Any) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
+def rendered_values_payload(
+    values: list[str],
+    limit: int,
+    *,
+    numeric: bool = False,
+) -> dict:
+    """Домен уже отрисованных значений → ``{values, total, truncated}``.
+
+    Нужен спискам, которые считают домен в Python (склад группирует строки
+    на чтении): контракт и правило нарезки у них те же, что у SQL-справочника,
+    поэтому предел и признак обрезки живут здесь, а не в ручке.
+    """
+    limit = min(max(limit, 1), MAX_COLUMN_VALUES_LIMIT)
+    unique = set(values)
+    ordered = sorted(unique, key=Decimal) if numeric else sorted(unique)
+    total = len(ordered)
+    return {
+        "values": ordered[:limit],
+        "total": total,
+        "truncated": total > limit,
+    }
+
+
 async def get_column_values(
     db: AsyncSession,
     *,

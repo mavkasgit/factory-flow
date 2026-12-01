@@ -5,10 +5,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 vi.mock("@/shared/api/stock", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/shared/api/stock")>()),
   getStockBalances: vi.fn(),
+  getStockBalanceColumnValues: vi.fn(),
 }));
 
 import {
   getStockBalances,
+  getStockBalanceColumnValues,
   OPERATIONS_EMPTY_LABEL,
   OPERATIONS_NOT_RECORDED_LABEL,
   type ImportOperationStep,
@@ -121,6 +123,11 @@ beforeEach(() => {
     total: 120,
     limit: 50,
     offset: 0,
+  });
+  vi.mocked(getStockBalanceColumnValues).mockResolvedValue({
+    values: [],
+    total: 0,
+    truncated: false,
   });
 });
 
@@ -467,10 +474,19 @@ describe("StockBalancesPanel: подписи операций", () => {
 
     // Список фильтра — подписи, которые понимает сервер: двумя прочерками
     // выбрать разные группы нельзя, а `_balance_operations_filter` прочерка
-    // не знает (ADR-0055 п.5).
+    // не знает (ADR-0055 п.5). Список приходит с ручки справочника (#539),
+    // а не собирается из загруженной страницы.
+    vi.mocked(getStockBalanceColumnValues).mockResolvedValueOnce({
+      values: [OPERATIONS_NOT_RECORDED_LABEL, OPERATIONS_EMPTY_LABEL],
+      total: 2,
+      truncated: false,
+    });
     fireEvent.click(screen.getByText("Операции"));
     expect(await screen.findByText(OPERATIONS_EMPTY_LABEL)).toBeTruthy();
     expect(screen.getByText(OPERATIONS_NOT_RECORDED_LABEL)).toBeTruthy();
+    expect(vi.mocked(getStockBalanceColumnValues)).toHaveBeenCalledWith(
+      expect.objectContaining({ column: "operations", group_by: "article" }),
+    );
 
     expect(
       buildColumnApiParams(

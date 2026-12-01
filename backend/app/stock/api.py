@@ -36,7 +36,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import cast, func, or_, select, text
+from sqlalchemy import case, cast, func, or_, select, text
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -51,6 +51,9 @@ from app.models.product import Product
 from app.models.route import SectionOperation
 from app.models.section import Section
 from app.models.user import User
+from app.seeds.canon.dependencies import get_plant_config
+from app.seeds.canon.models import PlantConfig
+from app.services import column_values
 from app.services.action_journal_service import action_journal_service
 from app.services.material_operations import (
     OPERATIONS_EMPTY_LABEL,
@@ -438,6 +441,14 @@ class StockTransactionsListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class StockColumnValuesOut(BaseModel):
+    """Домен колонки попапера (#539): срез и сколько значений до нарезки."""
+
+    values: list[str]
+    total: int
+    truncated: bool
 
 
 class StockTransactionOut(BaseModel):
@@ -1092,6 +1103,79 @@ async def _serialize_balances_with_operations(
     return result
 
 
+async def _load_balance_views(
+    db: AsyncSession,
+    *,
+    product_id: int | None,
+    location_id: int | None,
+    location_ids: list[int] | None,
+    quality_state: QualityState | None,
+    search: str | None,
+    sku: str | None,
+    quantity: str | None,
+    quality: str | None,
+    location: str | None,
+    operations: str | None,
+    group_by: Literal["row", "article"],
+) -> tuple[list[_BalanceGroupView], list[_BalanceArticleView]]:
+    """Отфильтрованные группы остатков и (в article-режиме) артикулы.
+
+    Общий вход списка и справочника значений (#539): домен колонки обязан
+    считаться по той же выборке, что и таблица, иначе выбранное значение не
+    сузит список. Пагинация и сортировка сюда не входят — они меняют страницу,
+    а не домен.
+    """
+    stmt = _balance_rows_stmt()
+    # Оси ключа группы (участок, качество, размер, операции) можно резать в
+    # SQL: они не «задевают» одну строку кучи, оставляя соседнюю. Фильтры
+    # уровня члена (product_id, sku, quantity, search) — ниже, в Python.
+    stmt = _apply_balance_filters(
+        stmt,
+        product_id=None,
+        location_id=location_id,
+        location_ids=location_ids,
+        quality_state=quality_state,
+        search=None,
+        sku=None,
+        quantity=None,
+        quality=quality,
+        location=location,
+        operations=operations,
+    )
+    rows = (await db.execute(stmt)).all()
+
+    alias_groups = await load_alias_groups(db, cache=AliasGroupCache())
+    groups = _group_balance_rows(rows, alias_groups)
+    visible = [
+        group
+        for group in groups
+        if _balance_group_matches(
+            group,
+            product_id=product_id,
+            sku=sku,
+            # В article-режиме «Кол-во» — сумма артикула, а не сумма группы:
+            # фильтр применяется ниже, после свёртки.
+            quantity=None if group_by == "article" else quantity,
+            search=search,
+        )
+    ]
+    if not visible:
+        return [], []
+
+    ops_dict = await resolve_operations_dictionary(db)
+    views = [_build_balance_group_view(group, ops_dict) for group in visible]
+    articles: list[_BalanceArticleView] = []
+    if group_by == "article":
+        articles = _group_balance_articles(views)
+        if quantity is not None:
+            articles = [
+                article
+                for article in articles
+                if _quantity_matches(quantity, article.total_qty)
+            ]
+    return views, articles
+
+
 @router.get("/balance", response_model=StockBalancesListResponse)
 async def list_balances(
     product_id: int | None = Query(default=None),
@@ -1181,41 +1265,21 @@ async def list_balances(
             status_code=400, detail=f"Invalid sort field: {unknown_field}"
         )
 
-    stmt = _balance_rows_stmt()
-    # Оси ключа группы (участок, качество, размер, операции) можно резать в
-    # SQL: они не «задевают» одну строку кучи, оставляя соседнюю. Фильтры
-    # уровня члена (product_id, sku, quantity, search) — ниже, в Python.
-    stmt = _apply_balance_filters(
-        stmt,
-        product_id=None,
+    views, articles = await _load_balance_views(
+        db,
+        product_id=product_id,
         location_id=location_id,
         location_ids=location_ids,
         quality_state=quality_state,
-        search=None,
-        sku=None,
-        quantity=None,
+        search=search,
+        sku=sku,
+        quantity=quantity,
         quality=quality,
         location=location,
         operations=operations,
+        group_by=group_by,
     )
-    rows = (await db.execute(stmt)).all()
-
-    alias_groups = await load_alias_groups(db, cache=AliasGroupCache())
-    groups = _group_balance_rows(rows, alias_groups)
-    visible = [
-        group
-        for group in groups
-        if _balance_group_matches(
-            group,
-            product_id=product_id,
-            sku=sku,
-            # В article-режиме «Кол-во» — сумма артикула, а не сумма группы:
-            # фильтр применяется ниже, после свёртки.
-            quantity=None if group_by == "article" else quantity,
-            search=search,
-        )
-    ]
-    if not visible:
+    if not views:
         return StockBalancesListResponse(
             balances=[],
             total=0,
@@ -1223,16 +1287,7 @@ async def list_balances(
             offset=offset,
         )
 
-    ops_dict = await resolve_operations_dictionary(db)
-    views = [_build_balance_group_view(group, ops_dict) for group in visible]
     if group_by == "article":
-        articles = _group_balance_articles(views)
-        if quantity is not None:
-            articles = [
-                article
-                for article in articles
-                if _quantity_matches(quantity, article.total_qty)
-            ]
         ordered_articles = sort_items(
             articles,
             sort_clauses,
@@ -1262,6 +1317,144 @@ async def list_balances(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+#: Колонки остатков, для которых сервер отдаёт справочник значений (#539).
+#: Колонки без фильтра на экране сюда не входят: у них попапера нет.
+BALANCE_COLUMN_VALUE_FIELDS = frozenset(
+    {"sku", "quantity", "operations", "quality", "location"}
+)
+
+#: Параметр фильтра списка, снимаемый для своей колонки: список не должен
+#: схлопываться к уже выбранному значению. У остатков имена совпадают.
+_BALANCE_COLUMN_VALUE_OWN_FILTERS: dict[str, str] = {
+    field: field for field in BALANCE_COLUMN_VALUE_FIELDS
+}
+
+
+def _balance_operations_value(view: _BalanceGroupView) -> str:
+    """Подпись оси операций — та же, что у ячейки и фильтра (ADR-0055).
+
+    Оба пустых состояния печатаются своими подписями: двумя одинаковыми
+    прочерками в списке выбрать нельзя.
+    """
+    if view.operations_key is None:
+        return OPERATIONS_NOT_RECORDED_LABEL
+    if not view.operations_key:
+        return OPERATIONS_EMPTY_LABEL
+    return view.operations_label or ", ".join(view.operations_key)
+
+
+def _balance_column_value_values(
+    *,
+    column: str,
+    views: list[_BalanceGroupView],
+    articles: list[_BalanceArticleView],
+    group_by: Literal["row", "article"],
+    quality_labels: dict[str, str],
+) -> tuple[list[str], bool]:
+    """Домен колонки остатков и признак «числовая сортировка».
+
+    Уровень ``article`` показывает сумму артикула только в «Количестве»;
+    остальные колонки шапки артикула не печатают, и их список — значения
+    складских строк внутри артикула (как и в таблице).
+    """
+    if column == "sku":
+        # Значение списка — отдельные SKU группы, а не подпись «A, B
+        # (эквиваленты)»: фильтр ищет их по строкам кучи.
+        return [sku for view in views for sku in view.group.skus if sku], False
+    if column == "quantity":
+        totals = (
+            [article.total_qty for article in articles]
+            if group_by == "article"
+            else [view.total_qty for view in views]
+        )
+        rendered = [column_values.quantity_value(total) for total in totals]
+        return [value for value in rendered if value is not None], True
+    if column == "operations":
+        return [_balance_operations_value(view) for view in views], False
+    if column == "quality":
+        return [quality_labels.get(view.quality, view.quality) for view in views], False
+    if column == "location":
+        return [
+            view.representative.location_name
+            or f"#{view.representative.balance.location_id}"
+            for view in views
+        ], False
+    raise ValueError(f"колонка {column!r} не отдаёт справочник значений")
+
+
+@router.get("/balance/column-values", response_model=StockColumnValuesOut)
+async def balance_column_values(
+    column: str = Query(
+        description="Column field: sku | quantity | operations | quality | location"
+    ),
+    product_id: int | None = Query(default=None),
+    location_id: int | None = Query(default=None),
+    location_ids: list[int] | None = Query(default=None),
+    quality_state: QualityState | None = Query(default=None),
+    search: str | None = Query(
+        default=None,
+        description="Поиск по артикулу, product_id, названию участка",
+    ),
+    sku: str | None = Query(default=None, description="Column filter: ILIKE on product SKU"),
+    quantity: str | None = Query(
+        default=None, description="Column filter: matches group/article quantity"
+    ),
+    quality: str | None = Query(
+        default=None, description="Column filter: ILIKE on quality_state enum value"
+    ),
+    location: str | None = Query(
+        default=None, description="Column filter: ILIKE on section name or code"
+    ),
+    operations: str | None = Query(
+        default=None,
+        description=(
+            "Column filter: operation name, or the empty-state labels "
+            "«не зафиксировано» / «без операций» (ADR-0055)"
+        ),
+    ),
+    group_by: Literal["row", "article"] = Query(default="row"),
+    limit: int = Query(default=1000, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(require_role(READER_ROLES)),
+    plant_config: PlantConfig = Depends(get_plant_config),
+) -> StockColumnValuesOut:
+    """Значения колонки попапера остатков по всей выборке (#539).
+
+    Пагинация и сортировка списка не принимаются: они меняют страницу, а не
+    домен. Фильтр самой колонки снимается, чтобы список не схлопывался к уже
+    выбранному значению.
+    """
+    if column not in BALANCE_COLUMN_VALUE_FIELDS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"колонка {column!r} не отдаёт справочник значений",
+        )
+    filters = {
+        "product_id": product_id,
+        "location_id": location_id,
+        "location_ids": location_ids,
+        "quality_state": quality_state,
+        "search": search,
+        "sku": sku,
+        "quantity": quantity,
+        "quality": quality,
+        "location": location,
+        "operations": operations,
+    }
+    filters[_BALANCE_COLUMN_VALUE_OWN_FILTERS[column]] = None
+    views, articles = await _load_balance_views(db, group_by=group_by, **filters)
+    values, numeric = _balance_column_value_values(
+        column=column,
+        views=views,
+        articles=articles,
+        group_by=group_by,
+        quality_labels=plant_config.display.labels.quality_state_labels,
+    )
+    return StockColumnValuesOut(
+        **column_values.rendered_values_payload(values, limit, numeric=numeric)
     )
 
 
@@ -1398,66 +1591,31 @@ def _serialize_transaction(
     )
 
 
-@router.get("/transactions", response_model=StockTransactionsListResponse)
-async def list_transactions(
-    product_id: int | None = Query(default=None),
-    transfer_id: int | None = Query(default=None),
-    task_id: int | None = Query(default=None),
-    reason: str | None = Query(
-        default=None,
-        description="Column filter: ILIKE on reason enum value or label",
-    ),
-    from_location: str | None = Query(
-        default=None,
-        description="Column filter: ILIKE on from section name or code",
-    ),
-    to_location: str | None = Query(
-        default=None,
-        description="Column filter: ILIKE on to section name or code",
-    ),
-    quality_state: QualityState | None = Query(
-        default=None,
-        description="Column filter: exact match on from/to quality state",
-    ),
-    comment: str | None = Query(
-        default=None,
-        description="Column filter: ILIKE on comment",
-    ),
-    location_id: int | None = Query(
-        default=None,
-        description="Фильтр по участию локации (from или to)",
-    ),
-    compensating: bool | None = Query(
-        default=None,
-        description="True — только компенсации; False — только оригиналы",
-    ),
-    search: str | None = Query(
-        default=None,
-        description="Поиск по комментарию, причине, локациям, source_ref",
-    ),
-    date_from: date | None = Query(default=None),
-    date_to: date | None = Query(default=None),
-    sort: str = Query(
-        default="created_at:desc",
-        description="Сортировка через запятую: field:asc|desc, например quantity:desc,created_at:desc",
-    ),
-    limit: int = Query(default=50, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
-    db: AsyncSession = Depends(get_db),
-    _user: User = Depends(require_role(READER_ROLES)),
-) -> StockTransactionsListResponse:
-    """Лента StockTransaction (append-only аудит).
+def _apply_transaction_filters(
+    stmt,
+    *,
+    from_section,
+    to_section,
+    product_id: int | None,
+    transfer_id: int | None,
+    task_id: int | None,
+    reason: str | None,
+    from_location: str | None,
+    to_location: str | None,
+    quality_state: QualityState | None,
+    comment: str | None,
+    location_id: int | None,
+    compensating: bool | None,
+    search: str | None,
+    date_from: date | None,
+    date_to: date | None,
+):
+    """Фильтры ленты движений — общие для списка и справочника значений (#539).
 
-    Поддерживает комбинируемые фильтры и пагинацию. По умолчанию
-    последние 50 записей в порядке убывания ``id`` (т.е. новые сверху).
+    Справочник обязан считать домен по той же выборке, что и лента: иначе
+    выбранное значение не сузит список. Поэтому фильтры вынесены сюда, а не
+    перечислены в ручке ещё раз.
     """
-    from_section = aliased(Section)
-    to_section = aliased(Section)
-    stmt = (
-        select(StockTransaction, from_section.name, to_section.name)
-        .outerjoin(from_section, from_section.id == StockTransaction.from_location_id)
-        .outerjoin(to_section, to_section.id == StockTransaction.to_location_id)
-    )
     if product_id is not None:
         stmt = stmt.where(StockTransaction.product_id == product_id)
     if transfer_id is not None:
@@ -1518,6 +1676,87 @@ async def list_transactions(
                 to_section.name.ilike(search_like),
             )
         )
+    return stmt
+
+
+@router.get("/transactions", response_model=StockTransactionsListResponse)
+async def list_transactions(
+    product_id: int | None = Query(default=None),
+    transfer_id: int | None = Query(default=None),
+    task_id: int | None = Query(default=None),
+    reason: str | None = Query(
+        default=None,
+        description="Column filter: ILIKE on reason enum value or label",
+    ),
+    from_location: str | None = Query(
+        default=None,
+        description="Column filter: ILIKE on from section name or code",
+    ),
+    to_location: str | None = Query(
+        default=None,
+        description="Column filter: ILIKE on to section name or code",
+    ),
+    quality_state: QualityState | None = Query(
+        default=None,
+        description="Column filter: exact match on from/to quality state",
+    ),
+    comment: str | None = Query(
+        default=None,
+        description="Column filter: ILIKE on comment",
+    ),
+    location_id: int | None = Query(
+        default=None,
+        description="Фильтр по участию локации (from или to)",
+    ),
+    compensating: bool | None = Query(
+        default=None,
+        description="True — только компенсации; False — только оригиналы",
+    ),
+    search: str | None = Query(
+        default=None,
+        description="Поиск по комментарию, причине, локациям, source_ref",
+    ),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    sort: str = Query(
+        default="created_at:desc",
+        description="Сортировка через запятую: field:asc|desc, например quantity:desc,created_at:desc",
+    ),
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(require_role(READER_ROLES)),
+) -> StockTransactionsListResponse:
+    """Лента StockTransaction (append-only аудит).
+
+    Поддерживает комбинируемые фильтры и пагинацию. По умолчанию
+    последние 50 записей в порядке убывания ``id`` (т.е. новые сверху).
+    """
+    from_section = aliased(Section)
+    to_section = aliased(Section)
+    stmt = (
+        select(StockTransaction, from_section.name, to_section.name)
+        .outerjoin(from_section, from_section.id == StockTransaction.from_location_id)
+        .outerjoin(to_section, to_section.id == StockTransaction.to_location_id)
+    )
+    stmt = _apply_transaction_filters(
+        stmt,
+        from_section=from_section,
+        to_section=to_section,
+        product_id=product_id,
+        transfer_id=transfer_id,
+        task_id=task_id,
+        reason=reason,
+        from_location=from_location,
+        to_location=to_location,
+        quality_state=quality_state,
+        comment=comment,
+        location_id=location_id,
+        compensating=compensating,
+        search=search,
+        date_from=date_from,
+        date_to=date_to,
+    )
 
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total = (await db.execute(count_stmt)).scalar() or 0
@@ -1547,6 +1786,207 @@ async def list_transactions(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+#: Колонки ленты движений, для которых сервер отдаёт справочник значений
+#: (#539). Колонки без фильтра («Дата», «Кол-во») в набор не входят.
+TRANSACTION_COLUMN_VALUE_FIELDS = frozenset(
+    {"reason", "from_location", "to_location", "quality_state", "comment"}
+)
+
+#: Параметр фильтра ленты, снимаемый для своей колонки.
+_TRANSACTION_COLUMN_VALUE_OWN_FILTERS: dict[str, str] = {
+    field: field for field in TRANSACTION_COLUMN_VALUE_FIELDS
+}
+
+#: Подпись проводок импорта остатков в колонке «Причина» — та же строчка, что
+#: в `formatStockReasonLabel` на фронте. `source_ref` проводки импорта несёт
+#: префикс (`import_service.apply_remainders_import`), а причина — обычный
+#: `manual_in`: без этой ветки список печатал бы «Ручной приход».
+IMPORT_REMAINDERS_SOURCE_REF_PREFIX = "import_remainders:"
+IMPORT_REMAINDERS_REASON_LABEL = "Импорт остатков"
+
+
+def _transaction_reason_value_expr(labels: dict[str, str]):
+    """Причина движения подписью канона; импорт остатков — отдельной подписью."""
+    cases = [
+        (StockTransaction.reason == reason, label)
+        for reason in Reason
+        if (label := labels.get(reason.value) or labels.get(reason.name))
+    ]
+    return case(
+        (
+            StockTransaction.source_ref.startswith(IMPORT_REMAINDERS_SOURCE_REF_PREFIX),
+            IMPORT_REMAINDERS_REASON_LABEL,
+        ),
+        else_=case(*cases, else_=cast(StockTransaction.reason, String)),
+    )
+
+
+def _transaction_quality_label_expr(column, labels: dict[str, str]):
+    cases = [
+        (column == state, label)
+        for state in QualityState
+        if (label := labels.get(state.value) or labels.get(state.name))
+    ]
+    return case(*cases, else_=cast(column, String))
+
+
+def _transaction_quality_value_expr(labels: dict[str, str]):
+    """Качество печатается переходом, когда состояние изменилось (как ячейка)."""
+    from_label = _transaction_quality_label_expr(
+        StockTransaction.from_quality_state, labels
+    )
+    to_label = _transaction_quality_label_expr(
+        StockTransaction.to_quality_state, labels
+    )
+    return case(
+        (
+            StockTransaction.from_quality_state
+            == StockTransaction.to_quality_state,
+            from_label,
+        ),
+        else_=func.concat(from_label, " → ", to_label),
+    )
+
+
+def _transaction_location_value_expr(section, location_column):
+    """Участок подписью; отсутствие — прочерком, безымянный — «#id»."""
+    missing_name = or_(section.name.is_(None), section.name == "")
+    return case(
+        (location_column.is_(None), "—"),
+        (missing_name, func.concat("#", cast(location_column, String))),
+        else_=section.name,
+    )
+
+
+def _transaction_column_value_expr(
+    column: str,
+    *,
+    from_section,
+    to_section,
+    quality_labels: dict[str, str],
+    reason_labels: dict[str, str],
+):
+    if column == "reason":
+        return _transaction_reason_value_expr(reason_labels)
+    if column == "from_location":
+        return _transaction_location_value_expr(
+            from_section, StockTransaction.from_location_id
+        )
+    if column == "to_location":
+        return _transaction_location_value_expr(
+            to_section, StockTransaction.to_location_id
+        )
+    if column == "quality_state":
+        return _transaction_quality_value_expr(quality_labels)
+    if column == "comment":
+        return func.coalesce(StockTransaction.comment, "—")
+    raise ValueError(f"колонка {column!r} не отдаёт справочник значений")
+
+
+@router.get("/transactions/column-values", response_model=StockColumnValuesOut)
+async def transaction_column_values(
+    column: str = Query(
+        description=(
+            "Column field: reason | from_location | to_location | "
+            "quality_state | comment"
+        )
+    ),
+    product_id: int | None = Query(default=None),
+    transfer_id: int | None = Query(default=None),
+    task_id: int | None = Query(default=None),
+    reason: str | None = Query(
+        default=None,
+        description="Column filter: ILIKE on reason enum value or label",
+    ),
+    from_location: str | None = Query(
+        default=None,
+        description="Column filter: ILIKE on from section name or code",
+    ),
+    to_location: str | None = Query(
+        default=None,
+        description="Column filter: ILIKE on to section name or code",
+    ),
+    quality_state: QualityState | None = Query(
+        default=None,
+        description="Column filter: exact match on from/to quality state",
+    ),
+    comment: str | None = Query(
+        default=None, description="Column filter: ILIKE on comment"
+    ),
+    location_id: int | None = Query(
+        default=None, description="Фильтр по участию локации (from или to)"
+    ),
+    compensating: bool | None = Query(
+        default=None,
+        description="True — только компенсации; False — только оригиналы",
+    ),
+    search: str | None = Query(
+        default=None,
+        description="Поиск по комментарию, причине, локациям, source_ref",
+    ),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    limit: int = Query(default=1000, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(require_role(READER_ROLES)),
+    plant_config: PlantConfig = Depends(get_plant_config),
+) -> StockColumnValuesOut:
+    """Значения колонки попапера ленты по всей выборке (#539).
+
+    Пагинация и сортировка ленты не принимаются: они меняют страницу, а не
+    домен. Фильтр самой колонки снимается, чтобы список не схлопывался к уже
+    выбранному значению.
+    """
+    if column not in TRANSACTION_COLUMN_VALUE_FIELDS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"колонка {column!r} не отдаёт справочник значений",
+        )
+    filters = {
+        "product_id": product_id,
+        "transfer_id": transfer_id,
+        "task_id": task_id,
+        "reason": reason,
+        "from_location": from_location,
+        "to_location": to_location,
+        "quality_state": quality_state,
+        "comment": comment,
+        "location_id": location_id,
+        "compensating": compensating,
+        "search": search,
+        "date_from": date_from,
+        "date_to": date_to,
+    }
+    filters[_TRANSACTION_COLUMN_VALUE_OWN_FILTERS[column]] = None
+
+    from_section = aliased(Section)
+    to_section = aliased(Section)
+    stmt = (
+        select(StockTransaction, from_section.name, to_section.name)
+        .outerjoin(from_section, from_section.id == StockTransaction.from_location_id)
+        .outerjoin(to_section, to_section.id == StockTransaction.to_location_id)
+    )
+    stmt = _apply_transaction_filters(
+        stmt,
+        from_section=from_section,
+        to_section=to_section,
+        **filters,
+    )
+    labels = plant_config.display.labels
+    return await column_values.get_column_values(
+        db,
+        stmt=stmt,
+        value_expr=_transaction_column_value_expr(
+            column,
+            from_section=from_section,
+            to_section=to_section,
+            quality_labels=labels.quality_state_labels,
+            reason_labels=labels.stock_reason_labels,
+        ),
+        limit=limit,
     )
 
 
