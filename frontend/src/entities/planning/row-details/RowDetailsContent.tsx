@@ -79,22 +79,27 @@ export function RowDetailsContent({
     },
   })
 
+  const hangersApplicable = data.routeHasAnodizing !== false
+
   const hangerCount = useMemo(() => {
     // Считаем каноническим countHangers, а не своей копией округления вверх:
     // правило округления подвесов живёт в одном месте (@/shared/lib/hangerCount),
     // и «значения нет» здесь — это null, а не «0», иначе предпросмотр врал бы
     // оператору, показав ноль подвесов там, где количество ещё не введено.
+    if (!hangersApplicable) return null
     const count = countHangers(editQuantity, Number(editQuantityPerHanger));
     return count === null ? null : String(count);
-  }, [editQuantity, editQuantityPerHanger])
+  }, [editQuantity, editQuantityPerHanger, hangersApplicable])
 
-  const hangerSourceHint = data.quantityPerHangerOverridden
-    ? "переопределено для позиции"
-    : data.quantityPerHanger != null
-      ? data.quantityPerHangerSource === "auto"
-        ? `из справочника (авто): ${data.quantityPerHanger}`
-        : `из справочника: ${data.quantityPerHanger}`
-      : null
+  const hangerSourceHint = !hangersApplicable
+    ? null
+    : data.quantityPerHangerOverridden
+      ? "переопределено для позиции"
+      : data.quantityPerHanger != null
+        ? data.quantityPerHangerSource === "auto"
+          ? `из справочника (авто): ${data.quantityPerHanger}`
+          : `из справочника: ${data.quantityPerHanger}`
+        : null
 
   const handleSave = () => {
     const qty = Number(editQuantity)
@@ -229,16 +234,22 @@ export function RowDetailsContent({
                 <label className="text-xs text-muted-foreground">
                   Кол-во на подвес{hangerSourceHint ? ` (${hangerSourceHint})` : ""}
                 </label>
-                <Input
-                  type="number"
-                  value={editQuantityPerHanger}
-                  onChange={(e) => setEditQuantityPerHanger(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  min="1"
-                  step="1"
-                  placeholder={data.quantityPerHanger ? String(data.quantityPerHanger) : "—"}
-                  className="mt-1 w-[200px]"
-                />
+                {hangersApplicable ? (
+                  <Input
+                    type="number"
+                    value={editQuantityPerHanger}
+                    onChange={(e) => setEditQuantityPerHanger(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    min="1"
+                    step="1"
+                    placeholder={data.quantityPerHanger ? String(data.quantityPerHanger) : "—"}
+                    className="mt-1 w-[200px]"
+                  />
+                ) : (
+                  <div className="mt-1 h-9 flex items-center text-sm text-muted-foreground">
+                    — <span className="ml-1 text-xs">в маршруте нет анодирования</span>
+                  </div>
+                )}
               </div>
               {hangerCount !== null && (
                 <div className="text-sm text-muted-foreground whitespace-nowrap pb-2">

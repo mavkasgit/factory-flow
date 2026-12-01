@@ -102,6 +102,31 @@ async def _create_template(session, *, name: str, code: str) -> ImportTemplate:
     return template
 
 
+async def _ensure_anodizing_route(session) -> None:
+    """Маршрут с участком ANODIZING: подвес существует только там (ADR-0085)."""
+    from app.models.route import ProductionRoute, RouteStage
+    from app.models.section import Section
+    from sqlalchemy import select
+
+    section = await session.scalar(select(Section).where(Section.code == "ANODIZING"))
+    if section is None:
+        section = Section(code="ANODIZING", name="Anodizing")
+        session.add(section)
+        await session.flush()
+    route = await session.scalar(
+        select(ProductionRoute).where(ProductionRoute.name == "Anodizing")
+    )
+    if route is not None:
+        return
+    route = ProductionRoute(name="Anodizing", is_active=True)
+    session.add(route)
+    await session.flush()
+    session.add(
+        RouteStage(route_id=route.id, sequence=1, section_id=section.id, is_final=True)
+    )
+    await session.flush()
+
+
 def test_factory_plan_parser_keeps_pair_rows_apart_and_groups_continuations() -> None:
     parsed = parse_factory_plan_workbook(_workbook_bytes(), "plan.xlsx")
 
@@ -1086,7 +1111,7 @@ async def test_import_with_normalize_hanger_quantity_rounds_up(
 
     product = Product(sku="FG-TEST", name="Test Product", type=ProductType.finished_good, unit="pcs", quantity_per_hanger=5, hanger_mode="manual")
     component = Product(sku="FG-TEST-RAW", name="Test Raw", type=ProductType.component, unit="pcs")
-    sections = [Section(code="CUT", name="Cut"), Section(code="PACKING", name="Pack")]
+    sections = [Section(code="CUT", name="Cut"), Section(code="ANODIZING", name="Anodizing"), Section(code="PACKING", name="Pack")]
     session.add_all([product, component, *sections])
     await session.flush()
 
@@ -1157,7 +1182,7 @@ async def test_import_without_normalize_hanger_quantity_keeps_original(
 
     product = Product(sku="FG-TEST", name="Test Product", type=ProductType.finished_good, unit="pcs", quantity_per_hanger=5, hanger_mode="manual")
     component = Product(sku="FG-TEST-RAW", name="Test Raw", type=ProductType.component, unit="pcs")
-    sections = [Section(code="CUT", name="Cut"), Section(code="PACKING", name="Pack")]
+    sections = [Section(code="CUT", name="Cut"), Section(code="ANODIZING", name="Anodizing"), Section(code="PACKING", name="Pack")]
     session.add_all([product, component, *sections])
     await session.flush()
 
@@ -1219,7 +1244,7 @@ async def test_import_product_without_quantity_per_hanger_shows_warning(
     # Продукт БЕЗ quantity_per_hanger
     product = Product(sku="FG-TEST", name="Test Product", type=ProductType.finished_good, unit="pcs")
     component = Product(sku="FG-TEST-RAW", name="Test Raw", type=ProductType.component, unit="pcs")
-    sections = [Section(code="CUT", name="Cut"), Section(code="PACKING", name="Pack")]
+    sections = [Section(code="CUT", name="Cut"), Section(code="ANODIZING", name="Anodizing"), Section(code="PACKING", name="Pack")]
     session.add_all([product, component, *sections])
     await session.flush()
 
@@ -1280,7 +1305,7 @@ async def test_import_already_multiple_no_warning(
 
     product = Product(sku="FG-TEST", name="Test Product", type=ProductType.finished_good, unit="pcs", quantity_per_hanger=5, hanger_mode="manual")
     component = Product(sku="FG-TEST-RAW", name="Test Raw", type=ProductType.component, unit="pcs")
-    sections = [Section(code="CUT", name="Cut"), Section(code="PACKING", name="Pack")]
+    sections = [Section(code="CUT", name="Cut"), Section(code="ANODIZING", name="Anodizing"), Section(code="PACKING", name="Pack")]
     session.add_all([product, component, *sections])
     await session.flush()
 
@@ -1354,6 +1379,7 @@ async def _add_single_hanger_product(
         ProductLength(product_id=product.id, **length)
         for length in (lengths or [])
     )
+    await _ensure_anodizing_route(session)
     await session.commit()
 
 
@@ -1623,6 +1649,7 @@ async def _make_product_pair(
         quantity_per_hanger=quantity,
     ))
     await session.flush()
+    await _ensure_anodizing_route(session)
 
 
 @pytest.mark.asyncio
@@ -1976,6 +2003,7 @@ async def test_preview_single_hanger_source_matches_product_mode(
         attributes=attributes,
     )
     session.add(product)
+    await _ensure_anodizing_route(session)
     await session.commit()
 
     template = await _create_template(

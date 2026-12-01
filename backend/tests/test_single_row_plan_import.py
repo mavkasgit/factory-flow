@@ -90,6 +90,7 @@ async def test_single_row_import_yup_2630_passes_when_product_and_route_exist(cl
 
     section_specs = [
         ("WH-RAW-2630", "Склад сырья", "raw_stock"),
+        ("ANODIZING", "Анодирование", "production"),
         ("PACK-2630", "Упаковка", "production"),
         ("WH-FG-2630", "Склад ГП", "finished_stock"),
     ]
