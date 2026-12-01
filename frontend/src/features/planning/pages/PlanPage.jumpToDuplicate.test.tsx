@@ -179,6 +179,8 @@ describe("PlanPage: переход к позиции по дублю", () => {
     fireEvent.click(screen.getByRole("button", { name: /Групповые операции/ }));
     fireEvent.click(screen.getByRole("button", { name: /Выделить все/ }));
     await waitFor(() => expect(screen.getAllByText("Выбрано: 2")).toHaveLength(2));
+    // Выделен весь видимый набор — кнопка переключается в снятие.
+    expect(screen.getByRole("button", { name: "Снять выделение" })).toBeTruthy();
 
     const selectedInActions = screen
       .getAllByText("Выбрано: 2")

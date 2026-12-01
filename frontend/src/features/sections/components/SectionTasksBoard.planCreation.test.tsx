@@ -129,8 +129,9 @@ describe("SectionTasksBoard: отбор режима создания плана
     render(<Harness tasks={[FREE_TASK]} />);
 
     fireEvent.click(screen.getByRole("button", { name: /Выделить все/ }));
-
     expect(screen.getByTestId("selected").textContent).toBe(String(FREE_TASK.id));
+    // Весь нарисованный набор выбран — кнопка переключается в снятие.
+    expect(screen.getByRole("button", { name: "Снять выделение" })).toBeTruthy();
   });
 
   it("клик по строке выбирает именно её", () => {

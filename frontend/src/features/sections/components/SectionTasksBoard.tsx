@@ -1597,6 +1597,8 @@ export function SectionTasksBoard({
           onSelectAllVisible(selectableTaskIds);
         } : undefined}
         totalRowCount={selectableTaskIds.length}
+        allSelected={bulkSelection != null && bulkSelection.isAllSelected(selectableTaskIds)}
+        onClearSelection={() => bulkSelection?.clear()}
         actions={
           revokeSelection && revokeSelection.selectedCount > 0 ? (
             <div className="flex items-center gap-2">

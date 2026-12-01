@@ -1720,6 +1720,8 @@ export function TransfersPage() {
               bulkSelection.selectAll(readySelectableIds);
             }}
             totalRowCount={readySelectableIds.length}
+            allSelected={bulkSelection.isAllSelected(readySelectableIds)}
+            onClearSelection={bulkSelection.clear}
           />
         </CardHeader>
         <CardContent className="max-md:px-0">

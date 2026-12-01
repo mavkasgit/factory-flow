@@ -200,12 +200,11 @@ export function PlanPage() {
     bulkSelection.selectOne(id)
   }, [bulkSelection.selectOne])
 
+  // Клик по кнопке «Выделить все» берёт видимый набор целиком; снятие —
+  // отдельный обработчик панели (`onClearSelection`), поэтому переключателя
+  // здесь нет: он прятал бы, что именно делает кнопка.
   const selectAll = () => {
-    if (bulkSelection.isAllSelected(filteredPositionIds)) {
-      bulkSelection.clear()
-    } else {
-      bulkSelection.selectAllFiltered(filteredPositionIds)
-    }
+    bulkSelection.selectAllFiltered(filteredPositionIds)
   }
 
   const resetAllFilters = () => {
@@ -848,7 +847,9 @@ export function PlanPage() {
                 setBulkMode(true);
                 selectAll();
               }}
-              totalRowCount={positionsTotal}
+              totalRowCount={filteredPositionIds.length}
+              allSelected={bulkSelection.isAllSelected(filteredPositionIds)}
+              onClearSelection={bulkSelection.clear}
             />
 
 

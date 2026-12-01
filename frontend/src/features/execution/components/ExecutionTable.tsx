@@ -184,6 +184,11 @@ export function ExecutionTable({
     return "Отменить";
   }, [bulkSelection.selectedIds, rowById]);
 
+  // «Выделить все» берёт строки страницы, а не серверный итог: массовые
+  // действия ищут строку среди загруженных (`rowById`). Поэтому и число в
+  // кнопке, и признак «выделено всё» считаются по этой же странице.
+  const pageSelectableIds = useMemo(() => rows.map((row) => row.plan_position_id), [rows]);
+
   const bulkActions = useMemo(() => {
     const running = Boolean(bulkProgress?.running);
 
@@ -267,7 +272,9 @@ export function ExecutionTable({
               onEnterBulkMode();
               onSelectAll();
             }}
-            totalRowCount={total}
+            totalRowCount={pageSelectableIds.length}
+            allSelected={bulkSelection.isAllSelected(pageSelectableIds)}
+            onClearSelection={bulkSelection.clear}
           />
 
           <div
