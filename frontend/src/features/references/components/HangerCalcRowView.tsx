@@ -5,10 +5,11 @@ import { TableCornerResetCell } from "@/shared/ui";
 import { cn } from "@/shared/utils/cn";
 import type { Product } from "@/shared/api/products";
 import { fmtQtyPrecise } from "@/shared/lib/quantityFormat";
-import { LIMITER_LABELS, type HangerCalcRow, type HangerLengthLine } from "../lib/hangerCalcRows";
+import { LIMITER_LABELS, visibleLengthLines, type HangerCalcRow, type HangerLengthLine } from "../lib/hangerCalcRows";
 import { DashCell } from "./DashCell";
 import { HangerFieldCell } from "./HangerFieldCell";
 import { HangerLineCell } from "./HangerLineCell";
+import { HangerLengthsToggle } from "./HangerLengthsToggle";
 
 export type RowSaveState = { status: "saving" } | { status: "saved" } | { status: "error"; message: string };
 
@@ -38,15 +39,25 @@ export function HangerCalcRowView({
   readOnly,
   onEdit,
   onCommit,
+  expanded = false,
+  onToggleExpanded,
 }: {
   row: HangerCalcRow;
   saveState: RowSaveState | undefined;
   readOnly: boolean;
   onEdit: (product: Product) => void;
   onCommit: (product: Product, field: "perimeter_mm" | "mount_width_mm", value: number | null) => Promise<void>;
+  /** Раскрыты ли дополнительные длины строки (ADR-0050, поправка #532). */
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
 }) {
   const { product } = row;
   const rowInvalid = row.incompatibleReason != null;
+  const shown = visibleLengthLines(row.lines, expanded);
+  const showToggle = onToggleExpanded != null && shown.hidden > 0;
+  // Бейдж «основная» нужен только там, где видно несколько длин: в свёрнутой
+  // строке других длин нет, и пометка повторяет то, что и так единственное.
+  const showPrimaryMark = expanded;
 
   const totalCell = (line: HangerLengthLine) => {
     if (line.total === 0) return <DashCell reason={ZERO_TOTAL_REASON} danger />;
@@ -61,9 +72,13 @@ export function HangerCalcRowView({
     line.result && line.total !== 0 && line.result.limiter
       ? LIMITER_LABELS[line.result.limiter]
       : <DashCell reason={line.breakdownReason} danger={rowInvalid} />;
+  // Занятая площадь подвеса: площадь одной штуки × итог этой длины, то есть
+  // сколько из лимита 13 м² подвес реально несёт. Площадь одной штуки —
+  // делитель лимита, а не ответ: 0,518 м² рядом с «Итог 25» читались как
+  // «подвес занят на 0,5 м²», хотя он занят на 12,96.
   const areaCell = (line: HangerLengthLine) =>
-    line.result && line.total !== 0 && line.result.area_m2 != null
-      ? line.result.area_m2.toFixed(3)
+    line.result && line.total != null && line.total !== 0 && line.result.area_m2 != null
+      ? (line.total * line.result.area_m2).toFixed(3)
       : <DashCell reason={line.breakdownReason} danger={rowInvalid} />;
 
   return (
@@ -99,6 +114,14 @@ export function HangerCalcRowView({
             ошибка: {saveState.message}
           </span>
         )}
+        {product.name && (
+          <span
+            className="mt-0.5 block max-w-56 truncate text-xs text-muted-foreground"
+            title={product.name}
+          >
+            {product.name}
+          </span>
+        )}
       </td>
       <td className="px-4 py-1 align-top">
         <HangerFieldCell
@@ -121,14 +144,26 @@ export function HangerCalcRowView({
         />
       </td>
       <HangerLineCell
-        lines={row.lines}
-        render={(line) => <span className="whitespace-nowrap">{line.lengthLabel}<PrimaryMark isPrimary={line.isPrimary} /></span>}
+        lines={shown.lines}
+        render={(line, index) => (
+          <span className="whitespace-nowrap">
+            {line.lengthLabel}
+            {showPrimaryMark && <PrimaryMark isPrimary={line.isPrimary} />}
+            {index === 0 && showToggle && (
+              <HangerLengthsToggle
+                hidden={shown.hidden}
+                expanded={expanded}
+                onToggle={onToggleExpanded!}
+              />
+            )}
+          </span>
+        )}
       />
-      <HangerLineCell lines={row.lines} render={(line) => breakdownCell(line, line.result?.by_area)} />
-      <HangerLineCell lines={row.lines} render={(line) => breakdownCell(line, line.result?.by_size)} />
-      <HangerLineCell lines={row.lines} render={totalCell} />
-      <HangerLineCell lines={row.lines} render={limiterCell} />
-      <HangerLineCell lines={row.lines} render={areaCell} />
+      <HangerLineCell lines={shown.lines} render={(line) => breakdownCell(line, line.result?.by_area)} />
+      <HangerLineCell lines={shown.lines} render={(line) => breakdownCell(line, line.result?.by_size)} />
+      <HangerLineCell lines={shown.lines} render={totalCell} />
+      <HangerLineCell lines={shown.lines} render={limiterCell} />
+      <HangerLineCell lines={shown.lines} render={areaCell} />
       <TableCornerResetCell />
     </tr>
   );

@@ -255,6 +255,36 @@ export function buildLengthLines(input: BuildLengthLinesInput): HangerLengthLine
   });
 }
 
+/**
+ * Что печатается в строке при текущем раскрытии (ADR-0050, поправка #532).
+ *
+ * Свёрнутая строка — только основная длина: её итог и лимитер и так
+ * сортируются и фильтруются, поэтому видимая цифра совпадает с ключом
+ * сортировки. Порядок — **основная первой**, дальше остальные по возрастанию:
+ * реестр отсортирован по возрастанию, и основная часто последняя, а печать её
+ * на своём месте сдвигала бы вниз подпись и переключатель при каждом
+ * раскрытии.
+ */
+export type VisibleLengthLines = {
+  /** Подстроки, которые печатаются в колонках. */
+  lines: readonly HangerLengthLine[];
+  /** Сколько длин спрятано (0 — раскрывать нечего). */
+  hidden: number;
+};
+
+export function visibleLengthLines(
+  lines: readonly HangerLengthLine[],
+  expanded: boolean,
+): VisibleLengthLines {
+  const hidden = Math.max(lines.length - 1, 0);
+  if (hidden === 0) return { lines, hidden };
+  const primaryIndex = Math.max(lines.findIndex((line) => line.isPrimary), 0);
+  const primary = lines[primaryIndex];
+  const rest = lines.filter((_, index) => index !== primaryIndex);
+  const ordered = primary ? [primary, ...rest] : [...lines];
+  return { lines: expanded ? ordered : [ordered[0]], hidden };
+}
+
 export type HangerCalcRow = {
   kind: "single";
   product: Product;
