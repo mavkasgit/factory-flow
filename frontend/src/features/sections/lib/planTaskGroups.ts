@@ -2,6 +2,7 @@ import type { RouteHistoryOp, SectionBoardTask } from "@/shared/api/shopfloor";
 import type { ProductPairCatalogEntry } from "@/shared/api/products";
 import { formatDimensionsLabel } from "@/shared/api/stock";
 import { clusterByArticle } from "@/shared/lib/clusterByArticle";
+import { countHangers } from "@/shared/lib/hangerCount";
 import { lengthKey } from "@/shared/lib/hangerQuantity";
 import { outputKindLabels } from "@/shared/lib/generated-labels";
 import { taskGroupingDimensions } from "./groupTasksByProfile";
@@ -111,6 +112,15 @@ export type PlanTaskRow = {
   doneQty: number;
   transferredQty: number;
   balanceQty: number;
+  /**
+   * Подвесы строки, посчитанные от парного остатка (#521). Строка пары (и
+   * строка излишка) показывает только свой кусок, поэтому подвесы задания
+   * (они считаются от полного плана) брать нельзя. `undefined` — строка
+   * обычная, `null` — нормы нет, подвесы не выдумываются.
+   */
+  hangerCountOverride?: number | null;
+  /** Норма на подвес строки пары/излишка: одна на обе стороны (#521). */
+  hangerNormOverride?: number | null;
 };
 
 export type PlanTaskGroup = {
@@ -121,8 +131,12 @@ export type PlanTaskGroup = {
   totalQtyDone: number;
   totalQtyIssued: number;
   totalQtyTransferred: number;
-  /** Сумма остатков строк (план − годные). */
+  /** Сумма остатков строк (план − годные); для пары — только парные куски. */
   totalQtyRemaining: number;
+  /** Сумма остатков строк излишка пары (#521); в итоги группы не входит. */
+  totalQtyExcess: number;
+  /** Строки излишка пары: печатаются сразу после группы (#521). */
+  pairExcessRows: PlanTaskRow[];
   /** Пара, если группа собрана из двух позиций одного подвеса (#312). */
   pair: PlanTaskGroupPair | null;
 };
@@ -137,6 +151,11 @@ export type PlanTaskGroupPair = {
   skus: string[];
   /** Норма пары на длине группы; `null` — норма не задана. */
   quantityPerHanger: number | null;
+  /**
+   * Парное количество каждой стороны (#521): минимум остатков двух сторон.
+   * Подвесы группы считаются от него, а не от большей стороны плана.
+   */
+  pairedQuantity: number;
 };
 
 function toNumber(value: string | number | null | undefined): number {
@@ -357,49 +376,173 @@ export function buildPlanTaskGroups(
   }
 
   // Итоги группы — сумма по строкам: слитые задания уже учтены в своих строках.
-  const sorted = Array.from(groups.values())
-    .map((group): PlanTaskGroup => ({
-      key: group.key,
-      label: group.label,
-      rows: group.rows,
-      totalQtyPlan: sumRows(group.rows, "planQty"),
-      totalQtyDone: sumRows(group.rows, "doneQty"),
-      totalQtyIssued: sumRows(group.rows, "issuedQty"),
-      totalQtyTransferred: sumRows(group.rows, "transferredQty"),
-      totalQtyRemaining: sumRows(group.rows, "balanceQty"),
-      // Подвес пары — один на обе позиции, поэтому группа помечается парой
-      // только когда обе строки на листе действительно есть. Норму берём у
-      // импорта (снапшот ``product_pair`` — он решил пару на этой длине), а
-      // справочник оставляем запасным путём для планов до этого правила.
-      pair:
-        group.pair && (pairSkus.get(group.key)?.size ?? 0) > 1
-          ? {
-              id: group.pair.id,
-              skus: Array.from(pairSkus.get(group.key) ?? []).sort(),
-              quantityPerHanger:
-                group.rows
-                  .flatMap((row) => row.tasks)
-                  .map(importPairNorm)
-                  .find((value) => value !== null) ??
-                pairQuantityPerHanger(
-                  group.pair,
-                  group.rows[0] ? taskLengthMm(group.rows[0].tasks[0]) : null,
-                ),
-            }
-          : null,
-    }))
-    .sort((a, b) => {
-      if (b.totalQtyRemaining !== a.totalQtyRemaining) {
-        return b.totalQtyRemaining - a.totalQtyRemaining;
+  const normalized: PlanTaskGroup[] = [];
+
+  for (const group of groups.values()) {
+    const skus = Array.from(pairSkus.get(group.key) ?? []).sort();
+    const pairEntry = group.pair && skus.length > 1 ? group.pair : null;
+    // Подвес пары — один на обе позиции, поэтому группа помечается парой
+    // только когда обе строки на листе действительно есть. Норму берём у
+    // импорта (снапшот ``product_pair`` — он решил пару на этой длине), а
+    // справочник оставляем запасным путём для планов до этого правила.
+    const perHanger = pairEntry
+      ? group.rows
+          .flatMap((row) => row.tasks)
+          .map(importPairNorm)
+          .find((value) => value !== null) ??
+        pairQuantityPerHanger(
+          pairEntry,
+          group.rows[0] ? taskLengthMm(group.rows[0].tasks[0]) : null,
+        )
+      : null;
+
+    const rowsBySku = new Map<string, PlanTaskRow[]>();
+    for (const row of group.rows) {
+      const side = rowsBySku.get(row.productSku) ?? [];
+      side.push(row);
+      rowsBySku.set(row.productSku, side);
+    }
+    const balanceBySku = new Map<string, number>();
+    for (const sku of skus) {
+      balanceBySku.set(sku, sumRows(rowsBySku.get(sku) ?? [], "balanceQty"));
+    }
+    // Пара группируется по меньшей стороне остатка (#521): на подвес едет
+    // столько штук каждого артикула, сколько есть у более короткой стороны.
+    const pairedQuantity = skus.length > 0
+      ? Math.min(...skus.map((sku) => balanceBySku.get(sku) ?? 0))
+      : 0;
+
+    if (pairEntry && pairedQuantity > 0) {
+      const excessRows: PlanTaskRow[] = [];
+      for (const sku of skus) {
+        let budget = pairedQuantity;
+        for (const row of rowsBySku.get(sku) ?? []) {
+          const take = Math.max(0, Math.min(row.balanceQty, budget));
+          if (take < row.balanceQty) {
+            excessRows.push(
+              makePairExcessRow(row, row.balanceQty - take, perHanger, excessRows.length),
+            );
+          }
+          row.balanceQty = take;
+          row.hangerCountOverride = countHangers(take, perHanger);
+          row.hangerNormOverride = perHanger;
+          budget -= take;
+        }
       }
-      return a.label.localeCompare(b.label, "ru");
-    });
+      // Стороны идут в порядке состава пары (SKU), внутри — по остатку убыв.
+      const sideOrder = new Map(skus.map((sku, index) => [sku, index]));
+      group.rows.sort(
+        (a, b) =>
+          (sideOrder.get(a.productSku) ?? 0) - (sideOrder.get(b.productSku) ?? 0) ||
+          b.balanceQty - a.balanceQty,
+      );
+      excessRows.sort((a, b) => b.balanceQty - a.balanceQty);
+      normalized.push(
+        makePlanTaskGroup(
+          group,
+          {
+            id: pairEntry.id,
+            skus,
+            quantityPerHanger: perHanger,
+            pairedQuantity,
+          },
+          excessRows,
+        ),
+      );
+      continue;
+    }
+
+    // Пара есть, но парного остатка не осталось: подвеса на двоих нет, значит
+    // каждая сторона печатается своей строкой со своими подвесами (#521).
+    if (pairEntry) {
+      const split = new Map<string, PlanTaskRow[]>();
+      for (const row of group.rows) {
+        const side = split.get(row.productSku) ?? [];
+        side.push(row);
+        split.set(row.productSku, side);
+      }
+      for (const sku of skus) {
+        const rows = split.get(sku) ?? [];
+        if (rows.length === 0) continue;
+        normalized.push(
+          makePlanTaskGroup(
+            {
+              key: `${group.key}__${sku}`,
+              label: `${sku} · ${formatDimensionsLabel(rows[0].dimensions)}`,
+              rows,
+            },
+            null,
+            [],
+          ),
+        );
+      }
+      continue;
+    }
+
+    // Одна сторона отсутствует: группа уже собрана по её артикулу — остаток
+    // идёт обычной строкой со своими подвесами, без деления.
+    normalized.push(makePlanTaskGroup(group, null, []));
+  }
+
+  const sorted = normalized.sort((a, b) => {
+    // Излишек пары стоит сразу после своей группы, поэтому в порядке блоков
+    // он расширяет её остаток, но в шапку группы не попадает.
+    const aQty = a.totalQtyRemaining + a.totalQtyExcess;
+    const bQty = b.totalQtyRemaining + b.totalQtyExcess;
+    if (bQty !== aQty) return bQty - aQty;
+    return a.label.localeCompare(b.label, "ru");
+  });
 
   // Артикул читается одним куском: группа собирается по артикулу И размеру,
   // поэтому два размера одного артикула иначе разделяли бы чужие артикулы.
   return clusterByArticle(sorted, {
     articleOf: (group) => group.rows[0]?.productSku ?? "—",
-    quantityOf: (group) => group.totalQtyRemaining,
+    quantityOf: (group) => group.totalQtyRemaining + group.totalQtyExcess,
     compareArticles: (a, b) => a.localeCompare(b, "ru"),
   });
+}
+
+/**
+ * Строка излишка пары (#521): те же метаданные, что у исходной строки, но
+ * прогресс не дублируется — излишек ещё не начат. Подвесы считаются от
+ * собственного куска и общей нормы пары.
+ */
+function makePairExcessRow(
+  source: PlanTaskRow,
+  excess: number,
+  perHanger: number | null,
+  index: number,
+): PlanTaskRow {
+  return {
+    ...source,
+    key: `${source.key}__pair_excess_${index}`,
+    planQty: excess,
+    issuedQty: 0,
+    doneQty: 0,
+    transferredQty: 0,
+    balanceQty: excess,
+    hangerCountOverride: countHangers(excess, perHanger),
+    hangerNormOverride: perHanger,
+  };
+}
+
+/** Собирает группу из уже посчитанных строк и явной пары. */
+function makePlanTaskGroup(
+  base: { key: string; label: string; rows: PlanTaskRow[] },
+  pair: PlanTaskGroupPair | null,
+  pairExcessRows: PlanTaskRow[],
+): PlanTaskGroup {
+  return {
+    key: base.key,
+    label: base.label,
+    rows: base.rows,
+    totalQtyPlan: sumRows(base.rows, "planQty"),
+    totalQtyDone: sumRows(base.rows, "doneQty"),
+    totalQtyIssued: sumRows(base.rows, "issuedQty"),
+    totalQtyTransferred: sumRows(base.rows, "transferredQty"),
+    totalQtyRemaining: sumRows(base.rows, "balanceQty"),
+    totalQtyExcess: sumRows(pairExcessRows, "balanceQty"),
+    pairExcessRows,
+    pair,
+  };
 }

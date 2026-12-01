@@ -43,6 +43,9 @@ function hangersForTask(task: SectionBoardTask): number | null {
  * неизвестна, иначе в печати вышел бы заниженный итог как настоящий.
  */
 function hangersForRow(row: PlanTaskRow): number | null {
+  // Строка пары/излишка показывает только свой кусок остатка (#521): подвесы
+  // задания считаются от полного плана и здесь были бы завышены.
+  if (row.hangerCountOverride !== undefined) return row.hangerCountOverride;
   if (row.tasks.length === 0) return null;
   let total = 0;
   for (const task of row.tasks) {
@@ -72,6 +75,9 @@ function perHangerForRows(rows: PlanTaskRow[]): string {
 }
 
 function perHangerForRow(row: PlanTaskRow): string {
+  // Строка пары/излишка несёт норму самой пары: у её заданий своего поля
+  // может не быть, а на подвес едут оба артикула по одной норме (#521).
+  if (row.hangerNormOverride != null) return fmtQtyPrecise(row.hangerNormOverride);
   return perHangerForRows([row]);
 }
 
@@ -176,10 +182,9 @@ function groupHangers(group: PlanTaskGroup): number | null {
   if (group.pair) {
     const perHanger = group.pair.quantityPerHanger;
     if (perHanger != null && perHanger > 0) {
-      // Подвес заполняется парой целиком, поэтому количество берётся по
-      // большей из позиций: лишнее место второй позиции подвес не занимает.
-      const quantity = Math.max(...group.rows.map((row) => row.planQty), 0);
-      if (quantity > 0) return Math.ceil(quantity / perHanger);
+      // Подвес пары собирается по меньшей стороне остатка (#521): больше
+      // штук, чем есть у короткой стороны, на него не встанет.
+      return countHangers(group.pair.pairedQuantity, perHanger);
     }
     return null;
   }
@@ -326,7 +331,9 @@ function PlanGroupRows({
                 case "transferred":
                   return aggregateCell(column.key, group.totalQtyTransferred, false);
                 case "balance":
-                  return aggregateCell(column.key, group.totalQtyPlan - group.totalQtyDone, true);
+                  // Остаток группы — сумма остатков её строк: у пары это
+                  // только парные куски, излишек печатается отдельно (#521).
+                  return aggregateCell(column.key, group.totalQtyRemaining, true);
                 case "actions":
                   return (
                     <td key={column.key} className={cn(cellBase, "px-1 py-2 text-center no-print-col")}>
@@ -340,6 +347,13 @@ function PlanGroupRows({
       {group.rows.map((row) => (
         <tr key={row.key} className="border-b hover:bg-gray-50">
           {active.map((column) => rowCell(row, column.key, single))}
+        </tr>
+      ))}
+      {/* Излишек пары — сразу после группы, без отметки «↳» и шапки; верхняя
+          граница отделяет его от парных строк, но отдельной подписи нет. */}
+      {group.pairExcessRows.map((row) => (
+        <tr key={row.key} className="border-b border-t-2 border-slate-300 hover:bg-gray-50">
+          {active.map((column) => rowCell(row, column.key, true))}
         </tr>
       ))}
     </>
