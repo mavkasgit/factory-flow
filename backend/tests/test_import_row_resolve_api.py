@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from app.models import (
+    Action,
     Product,
     Product1CCode,
     Product1CSkipped,
@@ -97,7 +98,9 @@ async def test_resolve_manual_row_binds_product_and_registers_name(
     client, session: AsyncSession
 ) -> None:
     """Ручная строка: артикул выбран оператором, исходное имя — ячейка sku."""
-    writer, headers = await user_headers(session, UserRole.operator, "resolve_manual")
+    writer, headers = await user_headers(
+        session, UserRole.section_manager, "resolve_manual"
+    )
     product = _product("RES-MAN", name="Уголок 50х50")
     section = _section("RES-MAN-LOC")
     session.add_all([product, section])
@@ -135,12 +138,55 @@ async def test_resolve_manual_row_binds_product_and_registers_name(
     assert registered[0].source == "manual"
     assert registered[0].created_by == writer.id
 
+    action = await session.scalar(
+        select(Action).where(
+            Action.action_type == "import_row_resolved",
+            Action.ref_id == row.id,
+        )
+    )
+    assert action is not None
+    assert action.actor == writer.username
+
+
+async def test_resolve_service_row_is_rejected_without_side_effects(
+    client, session: AsyncSession
+) -> None:
+    """«Итого» не сопоставляется: 422, реестр и строка целы (спека §5.1)."""
+    product = _product("RES-SERVICE")
+    section = _section("RES-SERVICE-LOC")
+    session.add_all([product, section])
+    await session.flush()
+    b, row = await _invalid_row(
+        session,
+        section,
+        sku="Итого",
+        raw_values=["Итого", "17"],
+        errors=["SKU 'Итого' not found in database"],
+    )
+
+    response = await client.post(
+        _resolve_url(b, row), json={"product_id": product.id}
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "service_row"
+    assert await session.scalar(
+        select(func.count()).select_from(ProductSourceName)
+    ) == 0
+    kept = await session.get(StockImportRow, row.id)
+    await session.refresh(kept)
+    assert kept.status == StockImportRowStatus.INVALID.value
+    assert kept.product_id is None
+    assert kept.errors == ["SKU 'Итого' not found in database"]
+
 
 async def test_resolve_osv_row_takes_name_from_raw_values(
     client, session: AsyncSession
 ) -> None:
     """ОСВ: имя берётся из raw_values (ячейка за кодом), источник — ``1c_osv``."""
-    writer, headers = await user_headers(session, UserRole.operator, "resolve_osv")
+    writer, headers = await user_headers(
+        session, UserRole.section_manager, "resolve_osv"
+    )
     product = _product("RES-OSV")
     section = _section("RES-OSV-LOC")
     session.add_all([product, section])
@@ -388,7 +434,7 @@ async def test_resolve_unknown_row_or_product_is_404(
 
 
 async def test_viewer_cannot_resolve_row(client, session: AsyncSession) -> None:
-    """Сопоставление — изменение данных склада: viewer получает 403."""
+    """Сопоставление — правка справочника: viewer получает 403."""
     product = _product("RES-RIGHTS")
     section = _section("RES-RIGHTS-LOC")
     session.add_all([product, section])
@@ -406,6 +452,27 @@ async def test_viewer_cannot_resolve_row(client, session: AsyncSession) -> None:
     kept = await session.get(StockImportRow, row.id)
     await session.refresh(kept)
     assert kept.status == StockImportRowStatus.INVALID.value
+
+
+async def test_operator_cannot_resolve_row(client, session: AsyncSession) -> None:
+    """Права — как у правки карточки (``REFERENCES_WRITER_ROLES``), не WRITER."""
+    product = _product("RES-OPERATOR-RIGHTS")
+    section = _section("RES-OPERATOR-RIGHTS-LOC")
+    session.add_all([product, section])
+    await session.flush()
+    b, row = await _invalid_row(
+        session, section, sku="Уголок 50*50", raw_values=["Уголок 50*50", "2"]
+    )
+    _, headers = await user_headers(session, UserRole.operator, "resolve_operator")
+
+    response = await client.post(
+        _resolve_url(b, row), json={"product_id": product.id}, headers=headers
+    )
+
+    assert response.status_code == 403, response.text
+    assert await session.scalar(
+        select(func.count()).select_from(ProductSourceName)
+    ) == 0
 
 
 # ─── Подсказки оператору (спека §6) ──────────────────────────────────────────

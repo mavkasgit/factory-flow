@@ -15,27 +15,33 @@
 """
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
+
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.product import Product, Product1CCode
 from app.models.product_1c_skipped import Product1CSkipped
 from app.models.user import User
+from app.services.action_journal_service import action_journal_service
 from app.services.import_normalization import (
     canonicalize_1c_code,
     canonicalize_1c_code_sql,
 )
 from app.services.product_alias_groups import load_alias_groups
 from app.services.source_names import (
+    SOURCE_1C_OSV,
+    SOURCE_MANUAL,
     SourceNameConflictError,
     find_product_by_source_name,
+    is_service_row,
     normalize_source_name,
+    normalize_source_name_sql,
     register_source_name,
     source_name_from_row,
 )
 from app.stock.import_history import ImportHistoryError, get_batch
 from app.stock.import_models import StockImportRow, StockImportRowStatus
-from app.stock.import_service import normalize_name_text
 
 #: Реестр исключений приоритетнее соответствия (ADR-0089 п.5): явное
 #: сопоставление снимает запись, и повторный импорт уже не пропускает строку.
@@ -49,6 +55,22 @@ NAME_CONFLICT = "source_name_conflict"
 ROW_NOT_FOUND = "row_not_found"
 PRODUCT_NOT_FOUND = "product_not_found"
 SOURCE_NAME_MISSING = "source_name_missing"
+SERVICE_ROW = "service_row"
+
+#: Тип узла журнала, которым фиксируется решение оператора по строке.
+RESOLVE_ACTION_TYPE = "import_row_resolved"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceConflictDetails:
+    """Оба SKU конфликта привязок — тело ответа без разбора текста клиентом."""
+
+    product_sku: str
+    conflicting_sku: str
+
+    def as_dict(self) -> dict[str, str]:
+        """Плоские поля ``detail`` API: клиент читает их, а не сообщение."""
+        return asdict(self)
 
 
 async def resolve_import_row(
@@ -99,6 +121,15 @@ async def resolve_import_row(
             code=SOURCE_NAME_MISSING,
             status_code=422,
         )
+    if row.status == "skipped" or is_service_row(name):
+        # Служебная строка («Итого», «Всего») — не позиция номенклатуры:
+        # записывать её написание за артикулом нельзя, иначе следующий импорт
+        # привяжет итог к карточке (спека §5.1).
+        raise ImportHistoryError(
+            "Служебная строка источника: сопоставлять нечего",
+            code=SERVICE_ROW,
+            status_code=422,
+        )
 
     groups = await load_alias_groups(db)
     code_product = await _product_bound_to_code(db, row.source_code)
@@ -114,10 +145,10 @@ async def resolve_import_row(
             f"выбран {product.sku}: перепривязка кода — отдельное действие",
             code=CODE_CONFLICT,
             status_code=409,
-            details={
-                "product_sku": product.sku,
-                "conflicting_sku": code_product.sku,
-            },
+            details=SourceConflictDetails(
+                product_sku=product.sku,
+                conflicting_sku=code_product.sku,
+            ).as_dict(),
         )
 
     bound_product_id = await find_product_by_source_name(db, name)
@@ -129,10 +160,10 @@ async def resolve_import_row(
             f"выбран {product.sku}: перепривязка — отдельное действие",
             code=NAME_CONFLICT,
             status_code=409,
-            details={
-                "product_sku": product.sku,
-                "conflicting_sku": bound_sku,
-            },
+            details=SourceConflictDetails(
+                product_sku=product.sku,
+                conflicting_sku=bound_sku,
+            ).as_dict(),
         )
 
     # Мутации — только после всех проверок: 409 не оставляет следов.
@@ -141,7 +172,9 @@ async def resolve_import_row(
             db,
             product.id,
             name,
-            source="1c_osv" if row.source_code is not None else "manual",
+            source=(
+                SOURCE_1C_OSV if row.source_code is not None else SOURCE_MANUAL
+            ),
             created_by=user.id if user is not None else None,
         )
     except SourceNameConflictError as exc:  # гонка с параллельным resolve
@@ -162,6 +195,16 @@ async def resolve_import_row(
     row.errors = []
     if skipped_removed:
         row.warnings = list(row.warnings or []) + [WARNING_SKIPPED_REMOVED]
+
+    # Решение оператора — доменное действие: узел журнала фиксирует, кто и по
+    # какой строке его принял. Каталог собственного журнала не ведёт, поэтому
+    # тип узла один на resolve, а не второй «для каталога».
+    await action_journal_service.log(
+        db,
+        action_type=RESOLVE_ACTION_TYPE,
+        ref_id=row.id,
+        actor=user.username if user is not None else None,
+    )
 
     await db.commit()
     return row
@@ -189,15 +232,17 @@ async def _remove_skipped_entries(
 ) -> bool:
     """Снять записи реестра исключений по наименованию или коду строки.
 
-    ``name_norm`` реестра — форма импорта (``normalize_name_text``), а не ключ
-    реестра внешних наименований: иначе запись, которую импорт нашёл по имени,
-    здесь не нашлась бы. Код сравнивается канонической формой: в реестре он
-    мог остаться с ведущими нулями.
+    ``name_norm`` реестра нормализуется SQL-двойником §4, а не сравнением по
+    форме записи: исторические записи лежат без правил «х → *» и «20 мм →
+    20мм», и точное равенство пропустило бы их. Код сравнивается канонической
+    формой: в реестре он мог остаться с ведущими нулями.
     """
     conditions = []
-    name_norm = normalize_name_text(name)
+    name_norm = normalize_source_name(name)
     if name_norm:
-        conditions.append(Product1CSkipped.name_norm == name_norm)
+        conditions.append(
+            normalize_source_name_sql(Product1CSkipped.name_norm) == name_norm
+        )
     canonical = canonicalize_1c_code(source_code)
     if canonical is not None:
         conditions.append(
