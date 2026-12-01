@@ -67,6 +67,7 @@ export function adaptPlanPositionOut(pos: PlanPositionOut): RowDetailsData {
     quantityPerHanger: pos.quantity_per_hanger ?? null,
     quantityPerHangerSource: pos.quantity_per_hanger_source ?? null,
     quantityPerHangerOverridden: payload.quantity_per_hanger != null,
+    routeHasAnodizing: pos.route_has_anodizing ?? false,
     productId: pos.product_id,
     originalQuantity: (payload.original_quantity as string | undefined) ?? null,
   }
@@ -93,6 +94,7 @@ export function adaptExecutionDetail(detail: ProductionPlanningRowDetail): RowDe
     productionPlanId: detail.production_plan_id,
     stages: detail.stages,
     statusHistory: detail.status_history ?? [],
+    routeHasAnodizing: detail.route_has_anodizing ?? false,
     rawExcelRows: buildRawExcelRows(detail.raw_excel_row, detail.payload),
     currentStageSectionId: (detail as any).current_stage_section_id,
     currentStageSectionName: (detail as any).current_stage_section_name,

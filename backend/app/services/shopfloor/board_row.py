@@ -260,7 +260,13 @@ class BoardRowContext:
             .all()
         )
         position_by_id = {position.id: position for position in all_positions}
-        hanger_values = await resolve_positions_hanger(db, all_positions)
+        hanger_values = await resolve_positions_hanger(
+            db,
+            all_positions,
+            route_ids_by_position={
+                line.plan_position_id: line.route_id for line in all_lines
+            },
+        )
 
         # Задания всех строк — для next_task_id/статуса и имени операции
         # следующей строки; на строку берётся последнее задание (старший id).

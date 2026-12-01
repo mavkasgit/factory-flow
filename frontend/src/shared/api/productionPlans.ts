@@ -186,6 +186,8 @@ export type PlanPositionOut = {
   // Авторасчёт «количество на подвес» (#66): расчёт на лету по длине позиции.
   quantity_per_hanger?: number | null;
   quantity_per_hanger_source?: "auto" | "manual" | null;
+  /** Норма подвеса существует только на маршруте с анодированием (ADR-0085). */
+  route_has_anodizing?: boolean;
   // Операция группы строк (ADR-0003): один вход, 1..N выходов.
   input_quantity?: string | null;
   input_dimensions?: Record<string, unknown> | null;
@@ -539,6 +541,8 @@ export type ProductionPlanningRow = {
   cut_layout?: CutLayout | null;
   /** Норма «количество на подвес» (штук), как на странице плана. */
   quantity_per_hanger?: number | null;
+  /** Норма подвеса есть только у маршрута с анодированием (ADR-0085). */
+  route_has_anodizing?: boolean;
   /** Количество из плана (Excel) — левое число ячейки «Кол-во», показывается без сырья. */
   original_quantity?: string | null;
   position_status: string;
@@ -658,6 +662,8 @@ export type ProductionPlanningRowDetail = {
   is_released: boolean;
   has_tasks: boolean;
   not_started: boolean;
+  /** Норма подвеса есть только у маршрута с анодированием (ADR-0085). */
+  route_has_anodizing?: boolean;
   current_stage_section_id: number | null;
   current_stage_sequence: number | null;
   current_stage_operation: string | null;

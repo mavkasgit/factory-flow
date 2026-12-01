@@ -284,12 +284,26 @@ def _paired_payload(*, with_snapshot: bool = False) -> dict:
 
 
 async def _make_paired_position(session, sku: str, payload: dict) -> tuple[ProductionPlan, PlanPosition]:
+    section = Section(code="ANODIZING", name="Anodizing", type="production", is_active=True)
+    route = ProductionRoute(name="Pair anodizing", is_active=True)
+    session.add_all([section, route])
+    await session.flush()
+    session.add(
+        RouteStage(
+            route_id=route.id,
+            sequence=1,
+            section_id=section.id,
+            is_final=True,
+        )
+    )
+    await session.flush()
     plan = ProductionPlan(plan_no=f"PLAN-{sku}", name=f"Plan {sku}")
     session.add(plan)
     await session.flush()
     position = PlanPosition(
         production_plan_id=plan.id,
         product_id=None,
+        route_id=route.id,
         source_type=PlanSourceType.excel_import,
         source_sku=sku,
         source_name=None,

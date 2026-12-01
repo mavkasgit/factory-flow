@@ -61,6 +61,7 @@ export const errorLabels: Record<string, string> = {
 export const warningLabels: Record<string, string> = {
   "color_partial_match": "Цвет распознан частично — в значении есть лишний текст, проверьте цвет",
   "hanger_quantity_not_set": "Не задано количество на подвес — количество не округлено",
+  "hangers_not_counted": "Подвесы не считаются: в маршруте нет анодирования",
   "input_dimensions_unresolved": "Габарит входа не распознан — проверьте размер",
   "invalid_input_length": "Некорректная длина входа",
   "invalid_output_length": "Некорректная длина выхода",

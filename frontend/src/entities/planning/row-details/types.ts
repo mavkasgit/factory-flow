@@ -31,6 +31,8 @@ export type RowDetailsData = {
   quantityPerHanger?: number | null
   quantityPerHangerSource?: "auto" | "manual" | null
   quantityPerHangerOverridden?: boolean
+  /** Подвес — оснастка анодирования (ADR-0085): false — нормы нет вовсе. */
+  routeHasAnodizing?: boolean
   productId?: number | null
   originalQuantity?: string | number | null
 }

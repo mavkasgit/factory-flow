@@ -22,10 +22,15 @@ manual → ручное значение per-length dict, auto → расчёт 
 приоритет ручной override из payload → снапшот ``product_pair`` →
 резолв пары (``product_pair_resolver``); позиция без ``product_id`` и без
 ``paired_profile`` фолбэчится на payload-значение.
+
+Подвес — оснастка ванны анодирования (ADR-0085): норма существует только у
+задания, в маршруте которого есть участок ``ANODIZING``. Нет анодирования —
+``quantity_per_hanger = None``, ручное значение payload игнорируется.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -36,6 +41,8 @@ from sqlalchemy.orm.attributes import NO_VALUE
 
 from app.domain.dimensions import LENGTH_MM
 from app.models.product import HANGER_MODE_MANUAL, Product, _length_key
+from app.models.route import RouteStage
+from app.models.section import Section
 from app.services import product_pair_resolver
 from app.services.hanger_quantity_calc import (
     HangerConfigError,
@@ -43,6 +50,36 @@ from app.services.hanger_quantity_calc import (
 )
 
 QuantityPerHangerSource = Literal["auto", "manual"] | None
+
+#: Код участка ванны анодирования — единственного места, где нужен подвес.
+ANODIZING_SECTION_CODE = "ANODIZING"
+
+
+def has_anodizing_sections(section_codes: Iterable[str]) -> bool:
+    """Есть ли в составе маршрута участок анодирования (ADR-0085)."""
+    return ANODIZING_SECTION_CODE in set(section_codes)
+
+
+async def routes_with_anodizing(
+    db: AsyncSession, route_ids: Iterable[int | None]
+) -> set[int]:
+    """Идентификаторы маршрутов, в этапах которых есть ``ANODIZING``.
+
+    Один запрос на пачку маршрутов: норма подвеса решается составом маршрута,
+    поэтому проверка нужна и на чтении плана, и на импорте, и в валидации.
+    """
+    ids = {route_id for route_id in route_ids if route_id is not None}
+    if not ids:
+        return set()
+    rows = await db.execute(
+        select(RouteStage.route_id)
+        .join(Section, Section.id == RouteStage.section_id)
+        .where(
+            RouteStage.route_id.in_(ids),
+            Section.code == ANODIZING_SECTION_CODE,
+        )
+    )
+    return set(rows.scalars().all())
 
 
 def _position_input_length_mm(position) -> float | None:
@@ -140,6 +177,9 @@ class PositionHangerValue:
     quantity_per_hanger: int | None
     source: QuantityPerHangerSource
     calc_error: bool = False
+    #: Есть ли в маршруте позиции анодирование: false — подвесов нет вовсе,
+    #: и UI показывает прочерк вместо нормы (ADR-0085).
+    applicable: bool = True
 
 
 def _manual_value_for_length(product: Product, length_mm: float) -> int | None:
@@ -167,8 +207,14 @@ def resolve_position_hanger(
     *,
     length_mm: float | None,
     payload_quantity_per_hanger: int | None,
+    has_anodizing: bool,
 ) -> PositionHangerValue:
     """Разрешить (quantity_per_hanger, source) для позиции плана.
+
+    ``has_anodizing`` — в маршруте позиции есть участок ``ANODIZING``
+    (ADR-0085). Нет анодирования → нормы нет: null, даже если артикул умеет
+    считать N, а в payload лежит ручное значение. Подвес — оснастка ванны
+    анодирования, и вне неё его не существует.
 
     Приоритет (#127): ручной override из payload > режим артикула
     (``hanger_mode``). source соответствует режиму, а не наличию данных.
@@ -185,6 +231,9 @@ def resolve_position_hanger(
       (значение null, вызывающий ставит ``hanger_calc_zero``);
     - иначе (нет длины / нет значения выбранного режима) → null.
     """
+    if not has_anodizing:
+        return PositionHangerValue(None, None, applicable=False)
+
     if payload_quantity_per_hanger is not None and payload_quantity_per_hanger > 0:
         return PositionHangerValue(payload_quantity_per_hanger, "manual")
 
@@ -223,8 +272,15 @@ def resolve_position_hanger(
 async def resolve_positions_hanger(
     db: AsyncSession,
     positions,
+    *,
+    route_ids_by_position: Mapping[int, int | None] | None = None,
 ) -> dict[int, PositionHangerValue]:
     """Batch-резолв значений для списка позиций.
+
+    ``route_ids_by_position`` — маршрут, разрешённый для позиции вызывающим
+    кодом (``resolve_position_routes_batch`` или строки участка); без него
+    берётся ``position.route_id``. Подвес считается только для маршрута с
+    ``ANODIZING`` (ADR-0085): остальным — null, ручной override не действует.
 
     Позиция-компонент пары (собственный ``product_id``, но артикул входит в
     ``product_pairs``): норма — парная, на подвесе едут оба компонента
@@ -250,6 +306,20 @@ async def resolve_positions_hanger(
         ).scalars().all()
         products = {p.id: p for p in rows}
 
+    # Подвес — оснастка анодирования: маршрут без участка ANODIZING нормы не
+    # имеет вовсе (ADR-0085). Проверяем пачкой, одной выборкой.
+    route_id_by_position = {
+        position.id: (
+            route_ids_by_position.get(position.id, position.route_id)
+            if route_ids_by_position is not None
+            else position.route_id
+        )
+        for position in positions
+    }
+    anodizing_route_ids = await routes_with_anodizing(
+        db, route_id_by_position.values()
+    )
+
     result: dict[int, PositionHangerValue] = {}
     # Позиции-компоненты пары: позиция несёт один артикул, но норма
     # «количество на подвес» — парная, ведь на подвесе едут оба компонента
@@ -262,6 +332,11 @@ async def resolve_positions_hanger(
     # он остаётся валидным для планов, импортированных до #312.
     pending: list[tuple[object, list[str]]] = []
     for position in positions:
+        if route_id_by_position[position.id] not in anodizing_route_ids:
+            result[position.id] = PositionHangerValue(
+                None, None, applicable=False
+            )
+            continue
         if not (position.source_payload or {}).get("paired_profile"):
             product = products.get(position.product_id) if position.product_id is not None else None
             override = payload_quantity_per_hanger(position)
@@ -270,6 +345,7 @@ async def resolve_positions_hanger(
                     product,
                     length_mm=position_length_mm(position),
                     payload_quantity_per_hanger=override,
+                    has_anodizing=True,
                 )
                 continue
             # Признак пары от импорта: пара — не свойство артикула, а факт плана
@@ -286,6 +362,7 @@ async def resolve_positions_hanger(
                     product,
                     length_mm=position_length_mm(position),
                     payload_quantity_per_hanger=None,
+                    has_anodizing=True,
                 )
                 continue
             pair_component_positions.append((position, product))
@@ -318,6 +395,7 @@ async def resolve_positions_hanger(
                     product,
                     length_mm=position_length_mm(position),
                     payload_quantity_per_hanger=None,
+                    has_anodizing=True,
                 )
                 continue
             pair_n = await product_pair_resolver.resolve_pair_n(
@@ -334,6 +412,7 @@ async def resolve_positions_hanger(
                     product,
                     length_mm=position_length_mm(position),
                     payload_quantity_per_hanger=None,
+                    has_anodizing=True,
                 )
             else:
                 result[position.id] = PositionHangerValue(
