@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal, NamedTuple
@@ -35,6 +36,8 @@ from app.models.release_batch import ReleaseBatchType
 from app.models.route import ProductionRoute, RouteRuleProfile, RouteStage
 from app.models.section import Section
 from app.models.user import User, UserRole
+from app.services import column_values
+from app.services.column_values import UnknownColumnValueField
 from app.services.import_batch_force_delete import (
     BatchForceDeleteBlocked,
     force_delete_import_batch,
@@ -1610,6 +1613,14 @@ class AllPlanPositionsListResponse(BaseModel):
     offset: int
 
 
+class AllPlanPositionsColumnValuesResponse(BaseModel):
+    """Домен колонки попапера (#539): срез и сколько значений до нарезки."""
+
+    values: list[str]
+    total: int
+    truncated: bool
+
+
 def _apply_all_positions_filters(
     stmt,
     *,
@@ -1698,6 +1709,142 @@ def _apply_all_positions_filters(
     return stmt
 
 
+
+
+def _plan_position_column_value_sources() -> dict[
+    str, tuple[object, Callable[[Any], str | None], bool]
+]:
+    """Таблица «колонка попапера → выражение SQL, подпись, skipEmptyValues».
+
+    Значение обязано совпадать с тем, что печатает ``ColumnSpec.cellValue``
+    (``features/planning/lib/planColumns.ts``), иначе выбранное в поповере
+    значение не сузит таблицу. Колонки, которые фильтрует сам экран
+    (``clientOnly``: «Id», «Строка», «Кол-во»), сюда не входят — у них
+    остаётся локальный список по загруженной странице.
+    """
+    return {
+        # «Строка» на экране считается по `source_row_numbers` (клиентская
+        # колонка), но контракт ручки перечисляет поле списка — отдаём его.
+        "source_row_number": (
+            PlanPosition.source_row_number,
+            column_values.empty_text_value,
+            False,
+        ),
+        "source_sku": (PlanPosition.source_sku, column_values.text_value, False),
+        # Пустое наименование в список не попадает (`skipEmptyValues`).
+        "source_name": (
+            PlanPosition.source_name,
+            column_values.text_value,
+            True,
+        ),
+        "route": (
+            # Сохранённое назначение позиции — тот же join, что у сортировки
+            # `route` (#544). Динамически подобранный резолвом маршрут в SQL не
+            # выразить; в планируемых статусах назначение приходит из импорта.
+            sa_func.coalesce(ProductionRoute.name, "Не назначен"),
+            column_values.text_value,
+            False,
+        ),
+        "status": (cast(PlanPosition.status, String), column_values.text_value, False),
+        "validation_status": (
+            cast(PlanPosition.validation_status, String),
+            column_values.text_value,
+            False,
+        ),
+        # Счётчик ошибок — тот же, что фильтр `has_errors` и сортировка.
+        "errors": (
+            sa_func.coalesce(
+                sa_func.jsonb_array_length(PlanPosition.validation_errors), 0
+            ),
+            column_values.text_value,
+            False,
+        ),
+        # Счётчик предупреждений — `positionWarnings(row).length` на фронте.
+        "warnings": (
+            sa_func.coalesce(
+                sa_func.jsonb_array_length(PlanPosition.validation_warnings), 0
+            ),
+            column_values.text_value,
+            False,
+        ),
+        "dimensions": (
+            _position_task_dimensions_expr(),
+            column_values.json_value,
+            False,
+        ),
+    }
+
+
+#: Колонки, для которых сервер отдаёт справочник значений. Выводится из
+#: таблицы выше: объявить колонку и не резолвить её нельзя.
+PLAN_POSITION_COLUMN_VALUE_FIELDS = frozenset(
+    _plan_position_column_value_sources()
+)
+
+#: Параметр фильтра списка, который снимается для своей колонки: список не
+#: должен схлопываться к уже выбранному значению. «Маршрут» фильтруется
+#: `has_route`, а значение колонки — имя маршрута.
+_PLAN_COLUMN_VALUE_OWN_FILTERS: dict[str, str] = {
+    "source_sku": "source_sku",
+    "source_name": "source_name",
+    "route": "has_route",
+    "status": "status",
+    "validation_status": "validation_status",
+    "errors": "has_errors",
+    "warnings": "has_warnings",
+    "dimensions": "dimensions",
+}
+
+
+async def _all_plan_positions_column_values(
+    db: AsyncSession,
+    *,
+    column: str,
+    limit: int,
+    search: str | None,
+    status: str | None,
+    validation_status: str | None,
+    source_sku: str | None,
+    source_name: str | None,
+    has_route: str | None,
+    has_errors: str | None,
+    has_warnings: str | None,
+    dimensions: str | None,
+) -> dict:
+    """Справочник значений колонки «Планирования» под фильтрами списка."""
+    if column not in PLAN_POSITION_COLUMN_VALUE_FIELDS:
+        raise UnknownColumnValueField(
+            f"колонка {column!r} не отдаёт справочник значений"
+        )
+    filters = {
+        "search": search,
+        "status": status,
+        "validation_status": validation_status,
+        "source_sku": source_sku,
+        "source_name": source_name,
+        "has_route": has_route,
+        "has_errors": has_errors,
+        "has_warnings": has_warnings,
+        "dimensions": dimensions,
+    }
+    own_filter = _PLAN_COLUMN_VALUE_OWN_FILTERS.get(column)
+    if own_filter is not None:
+        filters[own_filter] = None
+    # Фильтры списка не исключают позицию без маршрута — outerjoin тем более:
+    # связь 1:1 по PK не размножает строки.
+    stmt = select(PlanPosition).outerjoin(
+        ProductionRoute, ProductionRoute.id == PlanPosition.route_id
+    )
+    stmt = _apply_all_positions_filters(stmt, **filters)
+    expression, render, skip_empty = _plan_position_column_value_sources()[column]
+    return await column_values.get_column_values(
+        db,
+        stmt=stmt,
+        value_expr=expression,
+        limit=limit,
+        render=render,
+        skip_empty=skip_empty,
+    )
 
 
 def _build_plan_position_out(
@@ -1879,6 +2026,64 @@ async def all_plan_positions(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get(
+    "/all-positions/column-values",
+    response_model=AllPlanPositionsColumnValuesResponse,
+    dependencies=[Depends(require_role(list(READER_ROLES)))],
+)
+async def all_plan_positions_column_values(
+    column: str = Query(
+        description=(
+            "Column field: source_row_number | source_sku | source_name | route | "
+            "status | validation_status | errors | warnings | dimensions"
+        )
+    ),
+    search: str | None = Query(default=None, description="Поиск по source_sku, source_name, product sku/name"),
+    status: str | None = Query(default=None, description="Фильтр статуса: draft, valid, invalid"),
+    validation_status: str | None = Query(default=None, description="Фильтр validation_status"),
+    source_sku: str | None = Query(default=None, description="Column filter: ILIKE по source_sku"),
+    source_name: str | None = Query(default=None, description="Column filter: ILIKE по source_name"),
+    has_route: str | None = Query(default=None, description="Фильтр маршрута: yes | no"),
+    has_errors: str | None = Query(default=None, description="Фильтр ошибок валидации: yes | no"),
+    has_warnings: str | None = Query(default=None, description="Фильтр предупреждений импорта: yes | no"),
+    dimensions: str | None = Query(
+        default=None,
+        description='Column filter: exact JSON match on position task dimensions, e.g. {"length_mm":2700} or null',
+    ),
+    limit: int = Query(default=1000, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+) -> AllPlanPositionsColumnValuesResponse:
+    """Значения колонки попапера по всей выборке, а не по загруженной странице.
+
+    Пагинация и сортировка списка сюда не принимаются: они меняют страницу, а
+    не домен значений. Фильтр самой колонки отбрасывает сервис — иначе список
+    схлопнулся бы к уже выбранному значению.
+    """
+    from app.domain.dimensions import DimensionsValidationError, parse_dimensions_filter
+
+    try:
+        parse_dimensions_filter(dimensions)
+    except DimensionsValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        return await _all_plan_positions_column_values(
+            db,
+            column=column,
+            limit=limit,
+            search=search,
+            status=status,
+            validation_status=validation_status,
+            source_sku=source_sku,
+            source_name=source_name,
+            has_route=has_route,
+            has_errors=has_errors,
+            has_warnings=has_warnings,
+            dimensions=dimensions,
+        )
+    except UnknownColumnValueField as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(

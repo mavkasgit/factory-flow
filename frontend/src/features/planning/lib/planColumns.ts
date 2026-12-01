@@ -9,7 +9,7 @@
  * и `dimensions` среди них не было. Фильтр был виден и не работал.
  */
 import { formatDimensionsFilterValue, formatDimensionsLabel } from "@/shared/api/stock";
-import type { PlanPositionOut } from "@/shared/api/productionPlans";
+import type { AllPlanPositionsColumnValueField, PlanPositionOut } from "@/shared/api/productionPlans";
 import type { ColumnSpec } from "@/shared/lib/columnSpecs";
 
 import type { PlanSortField } from "./plan-labels";
@@ -36,6 +36,12 @@ export type PlanColumn = ColumnSpec<PlanSortField, PlanSortField, PlanPositionOu
    * нуля), поэтому доли остатка задаются `fr`, а остальные — в пикселях.
    */
   width: string;
+  /**
+   * Поле колонки на ручке справочника значений (#539). Объявлено только у
+   * колонок, чьё значение сервер считает по всей выборке; у `clientOnly`
+   * («Id», «Строка», «Кол-во») его нет — там список из загруженной страницы.
+   */
+  serverValueField?: AllPlanPositionsColumnValueField;
 };
 
 /**
@@ -57,7 +63,7 @@ const toYesNo = (empty: string) => (value: string) =>
 export const planColumns: PlanColumn[] = [
   { id: "id", label: "Id", filterField: "id", sortField: "id", clientOnly: true, width: "64px", cellValue: (row) => String(row.id) },
   { id: "rowNum", label: "Строка", filterField: "rowNum", sortField: "rowNum", clientOnly: true, width: "72px", cellValue: (row) => String(sourceRowNumber(row)) },
-  { id: "sku", label: "Артикул", filterField: "sku", sortField: "sku", apiParam: "source_sku", width: "200px", cellValue: (row) => row.source_sku },
+  { id: "sku", label: "Артикул", filterField: "sku", sortField: "sku", apiParam: "source_sku", serverValueField: "source_sku", width: "200px", cellValue: (row) => row.source_sku },
   { id: "qty", label: "Кол-во", filterField: "qty", sortField: "qty", clientOnly: true, width: "160px", cellValue: (row) => String(Number(row.quantity || 0)) },
   {
     id: "dimensions",
@@ -67,6 +73,7 @@ export const planColumns: PlanColumn[] = [
     // Оператор выбирает габарит из списка, а не ищет подстроку в подписи.
     exactMatch: true,
     valueLabel: formatDimensionsFilterValue,
+    serverValueField: "dimensions",
     // Раскрой печатается в несколько строк (вход, стрелка, каждый распил), и
     // это осознанный перенос, а не обрезок: резать список распилов нельзя.
     width: "120px",
@@ -76,7 +83,7 @@ export const planColumns: PlanColumn[] = [
     cellValue: (row) => JSON.stringify(row.dimensions ?? null),
     sortValues: (a, b) => formatDimensionsFilterValue(a).localeCompare(formatDimensionsFilterValue(b), "ru"),
   },
-  { id: "name", label: "Наименование", filterField: "name", sortField: "name", apiParam: "source_name", width: "320px", cellValue: (row) => row.source_name ?? "", skipEmptyValues: true },
+  { id: "name", label: "Наименование", filterField: "name", sortField: "name", apiParam: "source_name", serverValueField: "source_name", width: "320px", cellValue: (row) => row.source_name ?? "", skipEmptyValues: true },
   {
     id: "route",
     label: "Маршрут",
@@ -86,6 +93,7 @@ export const planColumns: PlanColumn[] = [
     sortField: "route",
     apiParam: "has_route",
     mapValue: toYesNo("Не назначен"),
+    serverValueField: "route",
     width: "260px",
     cellValue: (row) => row.route_name ?? "Не назначен",
     // Фильтр у этой колонки двойной. Сервер понимает только «назначен или
@@ -104,6 +112,7 @@ export const planColumns: PlanColumn[] = [
     sortField: "errors",
     apiParam: "has_errors",
     mapValue: toYesNo("0"),
+    serverValueField: "errors",
     width: "220px",
     cellValue: (row) => String(row.errors?.length ?? 0),
   },
@@ -116,6 +125,7 @@ export const planColumns: PlanColumn[] = [
     sortField: "warnings",
     apiParam: "has_warnings",
     mapValue: toYesNo("0"),
+    serverValueField: "warnings",
     width: "180px",
     // Счётчик берётся из персистированных предупреждений позиции (#328):
     // это единственный источник, legacy-фолбэка на PlanChangeItem нет (#334),
@@ -150,6 +160,18 @@ export const planColumnLabels: Record<string, string> = Object.fromEntries(
 export const PLAN_CLIENT_FILTER_FIELDS: PlanSortField[] = planColumns
   .filter((column) => column.clientOnly)
   .map((column) => column.filterField);
+
+/**
+ * Поле ручки справочника значений для колонки (#539).
+ *
+ * `undefined` — сервер такой колонки не отдаёт: значение считает экран
+ * (`clientOnly`), и список попапера строится по загруженной странице.
+ */
+export function planServerValueField(
+  field: PlanSortField,
+): AllPlanPositionsColumnValueField | undefined {
+  return planColumns.find((column) => column.filterField === field)?.serverValueField;
+}
 
 /**
  * Уходит ли фильтр колонки «Маршрут» на клиент.

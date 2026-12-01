@@ -12,12 +12,13 @@ import { buildColumnFilterPredicate, buildColumnFilterValues } from "@/shared/li
 import { getAriaSort } from "@/shared/lib/multiSort"
 import { toast } from "@/shared/ui"
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { allPlanPositions, PlanPositionOut, listPlans, batchAssignRouteGlobal, approveProductionPlanPosition, getPlanDuplicates, bulkApprovePositions, bulkDeletePositions } from "@/shared/api/productionPlans"
+import { allPlanPositions, PlanPositionOut, listPlans, batchAssignRouteGlobal, approveProductionPlanPosition, getPlanDuplicates, bulkApprovePositions, bulkDeletePositions, getAllPlanPositionsColumnValues, type AllPlanPositionsColumnValuesParams } from "@/shared/api/productionPlans"
 import { listRoutes } from "@/shared/api/routes"
 import { listAllImportTemplates } from "@/shared/api/importTemplates"
 import { apiClient, getErrorMessage } from "@/shared/api/client"
 import { queryKeys } from "@/shared/api/queryKeys"
 import { invalidateAfter } from "@/shared/api/cacheInvalidation"
+import { useColumnValues } from "@/shared/hooks/useColumnValues"
 import { RowDetailsSidePanel, adaptPlanPositionOut } from "@/entities/planning"
 import {
   BulkResultsDialog,
@@ -35,7 +36,7 @@ import {
   validationFilterOptions,
 } from "../lib/plan-labels"
 import { buildPlanColumnApiParams, buildPlanPositionsQuery, buildPlanSortParam } from "../lib/planApiParams"
-import { planColumnLabels, planColumns, PLAN_ACTIONS_COLUMN_WIDTH, PLAN_TABLE_MIN_WIDTH, PLAN_CLIENT_FILTER_FIELDS, isRouteFilterClientSide } from "../lib/planColumns"
+import { planColumnLabels, planColumns, planServerValueField, PLAN_ACTIONS_COLUMN_WIDTH, PLAN_TABLE_MIN_WIDTH, PLAN_CLIENT_FILTER_FIELDS, isRouteFilterClientSide } from "../lib/planColumns"
 import { planRowLinks } from "../lib/planRowLinks"
 import { useDebouncedValue } from "@/shared/lib/useDebouncedValue";
 import { TABLE_ROW_COMPACT } from "@/shared/lib/dataTableStyles"
@@ -44,6 +45,9 @@ import { TABLE_ROW_COMPACT } from "@/shared/lib/dataTableStyles"
  * Ячейка шапки: стили таблицы данных плюс высота строки (ADR-0030).
  */
 const headerCellClass = `${DATA_TABLE_STYLES.headerRow} ${DATA_TABLE_STYLES.headerCell} ${TABLE_ROW_COMPACT.headerCell}`
+
+/** Столько значений попапер рисует; дальше — «показаны первые N из M» (#539). */
+const PLAN_COLUMN_VALUES_LIMIT = 1000
 
 /**
  * Контейнер прокрутки таблицы плана.
@@ -83,6 +87,9 @@ export function PlanPage() {
   const [detailOpen, setDetailOpen] = useState(false)
   const [wipStatsSku, setWipStatsSku] = useState<string | null>(null)
   const [pendingScrollId, setPendingScrollId] = useState<number | null>(null)
+  // Какая колонка открыла попапер: по этому сигналу грузится её справочник
+  // значений, а не все девять запросов с открытием страницы (#539).
+  const [openColumnField, setOpenColumnField] = useState<PlanSortField | null>(null)
   const tableScrollRef = useRef<HTMLDivElement>(null)
   const ringTimerRef = useRef<number | null>(null)
   const pairRingTimerRef = useRef<number | null>(null)
@@ -152,6 +159,73 @@ export function PlanPage() {
     () => buildPlanColumnApiParams(columnFilters, debouncedColumnSearchQueries),
     [columnFilters, debouncedColumnSearchQueries],
   )
+
+  // Значения панельного фильтра в контракте запроса: один объект на список и
+  // на справочник значений, чтобы домен колонки считался по той же выборке.
+  const panelQueryFilters = useMemo(
+    () => ({
+      status: filters.status,
+      validationStatus: filters.validation_status,
+      hasRoute: filters.has_route,
+      hasErrors: filters.has_errors,
+      hasWarnings: filters.has_warnings,
+    }),
+    [filters],
+  )
+
+  // Справочник значений колонки (#539): запрос уходит по открытию попапера.
+  // Фильтр самой колонки снимается — иначе список схлопнулся бы к уже
+  // выбранному значению; пагинация, сортировка и `plan_position_id` не
+  // передаются: они меняют страницу, а не домен.
+  const columnValuesParams = useMemo<AllPlanPositionsColumnValuesParams | null>(() => {
+    if (!openColumnField) return null
+    const column = planServerValueField(openColumnField)
+    // Колонку считает экран (`clientOnly`): у неё остаётся локальный список.
+    if (!column) return null
+    const columnFiltersWithoutOwn = { ...columnFilters }
+    const columnSearchesWithoutOwn = { ...debouncedColumnSearchQueries }
+    delete columnFiltersWithoutOwn[openColumnField]
+    delete columnSearchesWithoutOwn[openColumnField]
+    const query = buildPlanPositionsQuery(
+      buildPlanColumnApiParams(columnFiltersWithoutOwn, columnSearchesWithoutOwn),
+      {
+        limit: PLAN_COLUMN_VALUES_LIMIT,
+        offset: 0,
+        search: debouncedSearchQuery,
+        panel: panelQueryFilters,
+      },
+    )
+    return {
+      column,
+      search: query.search,
+      status: query.status,
+      validation_status: query.validation_status,
+      has_route: query.has_route,
+      has_errors: query.has_errors,
+      has_warnings: query.has_warnings,
+      source_sku: query.source_sku,
+      source_name: query.source_name,
+      dimensions: query.dimensions,
+      limit: PLAN_COLUMN_VALUES_LIMIT,
+    }
+  }, [
+    openColumnField,
+    columnFilters,
+    debouncedColumnSearchQueries,
+    debouncedSearchQuery,
+    panelQueryFilters,
+  ])
+
+  const { data: openColumnValues, isFetching: isColumnValuesLoading } = useColumnValues({
+    queryKey: queryKeys.plan.allPositionsColumnValues(columnValuesParams ?? { column: "" }),
+    queryFn: () => {
+      if (!columnValuesParams) {
+        throw new Error("Справочник запрошен без открытой колонки")
+      }
+      return getAllPlanPositionsColumnValues(columnValuesParams)
+    },
+    enabled: columnValuesParams !== null,
+  })
 
   const pagination = usePaginatedTableQuery({
     resetPageDeps: [
@@ -428,15 +502,9 @@ export function PlanPage() {
         offset: pagination.offset,
         search: debouncedSearchQuery,
         sort: planSort,
-        panel: {
-          status: filters.status,
-          validationStatus: filters.validation_status,
-          hasRoute: filters.has_route,
-          hasErrors: filters.has_errors,
-          hasWarnings: filters.has_warnings,
-        },
+        panel: panelQueryFilters,
       }),
-    [pagination.limit, pagination.offset, planSort, filters, columnApiParams, debouncedSearchQuery],
+    [pagination.limit, pagination.offset, planSort, panelQueryFilters, columnApiParams, debouncedSearchQuery],
   )
 
   // `placeholderData: keepPreviousData` держит дерево на смене параметров
@@ -582,11 +650,47 @@ export function PlanPage() {
     [filters, searchQuery, sortConfigs.length, columnFilters, columnSearchQueries],
   )
 
-  // Список значений попапера — из описания колонок: тот же `cellValue`, что и у
-  // клиентского предиката, поэтому список и фильтр не расходятся (#322).
-  const uniqueValuesByField = useMemo(
-    () => buildColumnFilterValues(positions, planColumns),
+  // Список значений попапера (#539): серверные колонки берут домен по всей
+  // выборке, клиентские (`clientOnly`) — по загруженной странице тем же
+  // `cellValue`, что и клиентский предикат, иначе список и фильтр разойдутся.
+  const localUniqueValuesByField = useMemo(
+    () =>
+      buildColumnFilterValues(
+        positions,
+        planColumns.filter((column) => column.clientOnly),
+      ),
     [positions],
+  )
+  const uniqueValuesByField = useMemo<Partial<Record<PlanSortField, string[]>>>(
+    () =>
+      openColumnField && openColumnValues
+        ? { ...localUniqueValuesByField, [openColumnField]: openColumnValues.values }
+        : localUniqueValuesByField,
+    [localUniqueValuesByField, openColumnField, openColumnValues],
+  )
+  const columnValuesTotalByField = useMemo<Partial<Record<PlanSortField, number>>>(
+    () =>
+      openColumnField && openColumnValues
+        ? { [openColumnField]: openColumnValues.total }
+        : {},
+    [openColumnField, openColumnValues],
+  )
+  const columnValuesLoadingByField = useMemo<
+    Partial<Record<PlanSortField, boolean>>
+  >(
+    () =>
+      openColumnField && isColumnValuesLoading
+        ? { [openColumnField]: true }
+        : {},
+    [openColumnField, isColumnValuesLoading],
+  )
+  const handleColumnOpenChange = useCallback(
+    (field: PlanSortField, open: boolean) => {
+      setOpenColumnField((current) =>
+        open ? field : current === field ? null : current,
+      )
+    },
+    [],
   )
   const filterFields = useMemo<FiltersPanelField[]>(
     () => [
@@ -886,6 +990,17 @@ export function PlanPage() {
                             column={column}
                             bindColumn={bindColumn}
                             values={uniqueValuesByField[column.filterField] ?? []}
+                            valuesTotal={
+                              column.filterField
+                                ? columnValuesTotalByField[column.filterField]
+                                : undefined
+                            }
+                            valuesLoading={
+                              column.filterField
+                                ? columnValuesLoadingByField[column.filterField]
+                                : undefined
+                            }
+                            onOpenChange={handleColumnOpenChange}
                             currentSorts={sortConfigs}
                             onSortChange={handleSortChange}
                           />

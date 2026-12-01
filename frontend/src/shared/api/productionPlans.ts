@@ -270,6 +270,47 @@ export async function allPlanPositions(params?: AllPlanPositionsParams) {
   return data;
 }
 
+/** Поля колонок «Планирования», для которых сервер отдаёт справочник (#539). */
+export type AllPlanPositionsColumnValueField =
+  | "source_row_number"
+  | "source_sku"
+  | "source_name"
+  | "route"
+  | "status"
+  | "validation_status"
+  | "errors"
+  | "warnings"
+  | "dimensions";
+
+/**
+ * Параметры справочника значений: те же фильтры списка, но без пагинации,
+ * сортировки и `plan_position_id` — они меняют страницу, а не домен.
+ */
+export type AllPlanPositionsColumnValuesParams = Omit<
+  AllPlanPositionsParams,
+  "limit" | "offset" | "sort" | "plan_position_id"
+> & {
+  column: AllPlanPositionsColumnValueField;
+  limit?: number;
+};
+
+export type AllPlanPositionsColumnValuesResponse = {
+  values: string[];
+  /** Сколько различных значений в выборке — до нарезки `values` лимитом. */
+  total: number;
+  truncated: boolean;
+};
+
+export async function getAllPlanPositionsColumnValues(
+  params: AllPlanPositionsColumnValuesParams,
+) {
+  const { data } = await apiClient.get<AllPlanPositionsColumnValuesResponse>(
+    "/production-plans/all-positions/column-values",
+    { params },
+  );
+  return data;
+}
+
 export async function cancelledPositions() {
   const { data } = await apiClient.get<PlanPositionOut[]>("/production-plans/cancelled-positions");
   return data;

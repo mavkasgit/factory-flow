@@ -100,3 +100,23 @@ describe("колонка «Маршрут» сортируется по имен
     expect(column("route")?.sortField).toBe("route");
   });
 });
+
+describe("справочник значений колонки (#539)", () => {
+  it("у каждой серверной колонки объявлено поле ручки, у клиентской — нет", () => {
+    for (const spec of planColumns) {
+      if (spec.clientOnly) {
+        // Значение считает экран: список попапера остаётся локальным.
+        expect(spec.serverValueField, spec.label).toBeUndefined();
+      } else {
+        expect(spec.serverValueField, spec.label).toBeTruthy();
+      }
+    }
+  });
+
+  it("«Маршрут» отдаёт справочник по route, а фильтрует has_route", () => {
+    // Значение колонки — имя маршрута, а серверный фильтр умеет только
+    // «назначен/не назначен»: это разные поля контракта.
+    expect(column("route")?.serverValueField).toBe("route");
+    expect(column("route")?.apiParam).toBe("has_route");
+  });
+});

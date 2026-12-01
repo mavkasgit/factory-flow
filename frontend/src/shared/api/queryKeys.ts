@@ -94,6 +94,53 @@ type AllPlanPositionsQueryKeyParams = {
   plan_position_id?: number;
 };
 
+/** Справочник значений колонки «Планирования» (#539). */
+type AllPlanPositionsColumnValuesQueryKeyParams = {
+  column: string;
+  search?: string;
+  status?: string;
+  validation_status?: string;
+  source_sku?: string;
+  source_name?: string;
+  has_route?: string;
+  has_errors?: string;
+  has_warnings?: string;
+  dimensions?: string;
+};
+
+/** Справочник значений колонки остатков и ленты движений (#539). */
+type StockBalanceColumnValuesQueryKeyParams = {
+  column: string;
+  product_id?: number;
+  location_id?: number;
+  location_ids?: number[];
+  quality_state?: string;
+  search?: string;
+  sku?: string;
+  quantity?: string;
+  quality?: string;
+  location?: string;
+  operations?: string;
+  group_by?: "row" | "article";
+};
+
+type StockTransactionColumnValuesQueryKeyParams = {
+  column: string;
+  product_id?: number;
+  transfer_id?: number;
+  task_id?: number;
+  reason?: string;
+  from_location?: string;
+  to_location?: string;
+  quality_state?: string;
+  comment?: string;
+  location_id?: number;
+  compensating?: boolean;
+  search?: string;
+  date_from?: string;
+  date_to?: string;
+};
+
 type UsersListQueryKeyParams = {
   limit?: number;
   offset?: number;
@@ -197,8 +244,17 @@ export const queryKeys = {
     balances: (params?: StockBalancesQueryKeyParams) =>
       ["stock-balances", params ?? {}] as const,
     balancesAll: () => ["stock-balances"] as const,
+    /**
+     * Справочник значений колонки остатков (#539). Живёт под префиксом
+     * `stock-balances`: инвалидация списка накрывает и его.
+     */
+    balanceColumnValues: (params: StockBalanceColumnValuesQueryKeyParams) =>
+      ["stock-balances", "column-values", params] as const,
     transactions: (params?: StockTransactionsQueryKeyParams) =>
       ["stock-transactions", params ?? {}] as const,
+    /** Справочник значений колонки ленты движений (#539). */
+    transactionColumnValues: (params: StockTransactionColumnValuesQueryKeyParams) =>
+      ["stock-transactions", "column-values", params] as const,
     productBalance: (productId: number) => ["stock-product-balance", productId] as const,
     remainderImportOperations: () => ["stock-remainder-import-operations"] as const,
     importBatches: () => ["stock-import-batches"] as const,
@@ -278,6 +334,13 @@ export const queryKeys = {
   plan: {
     allPositions: (params?: AllPlanPositionsQueryKeyParams) =>
       ["all-plan-positions", params ?? {}] as const,
+    /**
+     * Справочник значений колонки «Планирования» (#539). Живёт под префиксом
+     * `all-plan-positions`: инвалидация списка накрывает и его.
+     */
+    allPositionsColumnValues: (
+      params: AllPlanPositionsColumnValuesQueryKeyParams,
+    ) => ["all-plan-positions", "column-values", params] as const,
     /** Флаг `include_hidden` в ключе, а не в URL: он меняет состав списка
         (ADR-0056), поэтому два варианта — два разных кэша. */
     allFiles: (includeHidden = false) => ["all-plan-files", includeHidden] as const,
