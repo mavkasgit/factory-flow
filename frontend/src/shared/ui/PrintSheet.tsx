@@ -28,6 +28,12 @@
  *
  * Колонтитул `@page` рисуют Chromium/Edge 131+ и новее; Firefox и Safari его
  * не поддерживают — там лист печатается как раньше, без номеров страниц.
+ *
+ * Центрирование окна гасится всеми четырьмя свойствами сразу (`transform`,
+ * `translate`, `rotate`, `scale`): Tailwind 4 центрует окно отдельным
+ * свойством `translate`, и один `transform: none` его не снимает. Окно
+ * уезжало на печати на половину своей ширины и высоты в левый верхний угол —
+ * виден был только край таблицы, остальное за краем листа.
  */
 
 /**
@@ -75,7 +81,7 @@ export function PrintStyles({ footerPrefix }: PrintStylesProps = {}) {
         body * { visibility: hidden; }
         .print-area, .print-area * { visibility: visible; }
         body > *:not(.print-area):not([data-radix-focus-guard]) { display: none !important; }
-        .print-area { position: static !important; display: block !important; width: auto !important; max-width: none !important; max-height: none !important; overflow: visible !important; transform: none !important; box-shadow: none !important; border: none !important; padding: 0 !important; }
+        .print-area { position: static !important; display: block !important; width: auto !important; max-width: none !important; max-height: none !important; overflow: visible !important; transform: none !important; translate: none !important; rotate: none !important; scale: none !important; box-shadow: none !important; border: none !important; padding: 0 !important; }
         .print-area > *:not(.print-sheet) { display: none !important; }
         .print-sheet { flex: none !important; overflow: visible !important; height: auto !important; max-height: none !important; padding: 10mm 12mm !important; }
         .print-sheet .no-print-col { display: none !important; }
