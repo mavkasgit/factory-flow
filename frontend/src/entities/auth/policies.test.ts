@@ -25,6 +25,15 @@ const STAGE_POLICIES = {
   skipStage: ["admin", "section_manager"],
 } as const;
 
+/**
+ * Сопоставление строки импорта остатков (#527) — зеркало `WRITER_ROLES`
+ * backend: те же роли, что применяют импорт, решают и судьбу нераспознанной
+ * строки.
+ */
+const IMPORT_POLICIES = {
+  resolveImportRow: ["admin", "section_manager", "operator"],
+} as const;
+
 describe("stage policies", () => {
   for (const [policy, allowed] of Object.entries(STAGE_POLICIES)) {
     it(`${policy} пускает ровно ${allowed.join(", ")}`, () => {
@@ -51,6 +60,21 @@ describe("plan policies", () => {
 
     it(`${policy} без роли (не залогинен) запрещает`, () => {
       expect(POLICIES[policy as keyof typeof PLAN_POLICIES](undefined)).toBe(false);
+    });
+  }
+});
+
+describe("import policies", () => {
+  for (const [policy, allowed] of Object.entries(IMPORT_POLICIES)) {
+    it(`${policy} пускает ровно ${allowed.join(", ")}`, () => {
+      const check = POLICIES[policy as keyof typeof IMPORT_POLICIES];
+      for (const role of ROLES) {
+        expect(check(role), `${policy}: ${role}`).toBe((allowed as readonly string[]).includes(role));
+      }
+    });
+
+    it(`${policy} без роли (не залогинен) запрещает`, () => {
+      expect(POLICIES[policy as keyof typeof IMPORT_POLICIES](undefined)).toBe(false);
     });
   }
 });

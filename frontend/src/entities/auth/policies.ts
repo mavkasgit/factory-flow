@@ -24,6 +24,13 @@ export const POLICIES = {
   editPlan: (role?: string) =>
     role === "admin" || role === "planner" || role === "section_manager",
   /**
+   * Сопоставление нераспознанной строки импорта остатков — зеркало
+   * `WRITER_ROLES` (backend, #525): это решение по данным склада, а не
+   * просмотр истории. Читать историю может и viewer, привязывать — нет.
+   */
+  resolveImportRow: (role?: string) =>
+    role === "admin" || role === "section_manager" || role === "operator",
+  /**
    * Создание батча импорта плана из мастера на `/planning` — зеркало
    * `PLAN_OWNER_ROLES` (backend, ADR-0057).
    */

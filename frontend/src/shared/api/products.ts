@@ -282,6 +282,29 @@ export async function deleteSourceName(productId: number, sourceNameId: number) 
   await apiClient.delete(`/products/${productId}/source-names/${sourceNameId}`);
 }
 
+/**
+ * Кандидат для сопоставления внешнего наименования (#527, спека §6).
+ * Совпадает по форме с `AliasSuggestion` без признака пары: окну нужны id, sku,
+ * name, и ничего больше.
+ */
+export type SourceNameSuggestion = {
+  id: number;
+  sku: string;
+  name: string;
+};
+
+/**
+ * Подсказки по тексту строки источника: до 10 артикулов, чьё имя входит в
+ * текст. Ничего не привязывает — решение принимает оператор (ADR-0089 п.3).
+ */
+export async function suggestSourceNames(text: string) {
+  const { data } = await apiClient.get<SourceNameSuggestion[]>(
+    "/products/source-name-suggestions",
+    { params: { text } },
+  );
+  return data;
+}
+
 /** Состав ГП (#152): чтение — роли раздела «Справочники», замена — editReferences. */
 export async function getProductComposition(productId: number) {
   const { data } = await apiClient.get<{ items: CompositionItem[] }>(`/products/${productId}/composition`);
