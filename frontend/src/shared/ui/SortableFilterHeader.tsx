@@ -22,6 +22,17 @@ export interface SortableFilterHeaderProps<Field extends string, SortField exten
   onFilterChange?: (field: Field, selected: Set<string>) => void;
   valueLabel?: (value: string) => string;
   /**
+   * Сколько значений в домене до нарезки. Больше `values.length` — список
+   * обрезан лимитом, и попавер обязан это сказать: спрятанное значение
+   * иначе неотличимо от несуществующего.
+   */
+  valuesTotal?: number;
+  /**
+   * Попавер открылся или закрылся. Экран по этому сигналу грузит справочник
+   * значений: держать все колонки в запросе с открытия страницы незачем.
+   */
+  onOpenChange?: (field: Field, open: boolean) => void;
+  /**
    * false — колонка фильтруется, но не сортируется: сервер не умеет сортировать
    * по этому полю, а подставлять вместо него чужое поле молча нельзя.
    */
@@ -88,6 +99,8 @@ export function SortableFilterHeader<Field extends string, SortField extends str
   selectedValues = EMPTY_SET,
   onFilterChange = noopFilterChange,
   valueLabel,
+  valuesTotal,
+  onOpenChange,
   sortable = true,
   filterable = true,
   searchQuery: controlledSearchQuery,
@@ -185,6 +198,7 @@ export function SortableFilterHeader<Field extends string, SortField extends str
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
+    onOpenChange?.(field, nextOpen);
   };
 
   const sortIcon =
@@ -292,6 +306,13 @@ export function SortableFilterHeader<Field extends string, SortField extends str
                     );
                   })}
                 </div>
+                {valuesTotal !== undefined && valuesTotal > values.length && (
+                  // Обрезка видима (D2): спрятанное значение неотличимо от
+                  // несуществующего, если о лимите молчать.
+                  <p className="px-1 text-[10px] text-muted-foreground">
+                    показаны первые {values.length} из {valuesTotal}
+                  </p>
+                )}
               </>
             )}
             <div className="flex justify-end gap-1 pt-1 border-t">

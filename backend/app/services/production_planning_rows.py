@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from sqlalchemy import String, and_, case, cast, exists, func, or_, select
@@ -35,6 +36,7 @@ from app.models.work_task import (
     WorkTask,
     WorkTaskStatus,
 )
+from app.services import column_values
 from app.services.plan_position_hanger import (
     position_dimensions_for_task,
     resolve_positions_hanger,
@@ -272,6 +274,37 @@ def _position_task_dimensions_expr():
     )
 
 
+def _current_stage_section_name_expr():
+    """Название текущего этапа позиции — как ``current_stage_section_name``.
+
+    Список строк выбирает этап в Python: активное задание (``in_progress``,
+    затем ``ready``) с наименьшим номером; если активных нет — первый
+    незакрытый этап, а если закрыты все — последний. Справочник «Этапа»
+    обязан повторять ровно это, иначе выбранное значение не сузит таблицу.
+    """
+    closed = WorkTask.status.in_(CLOSED_WORK_TASK_STATUSES)
+    return (
+        select(Section.name)
+        .select_from(SectionPlanLine)
+        .join(WorkTask, WorkTask.section_plan_line_id == SectionPlanLine.id)
+        .join(RouteStage, RouteStage.id == WorkTask.route_stage_id)
+        .join(Section, Section.id == RouteStage.section_id)
+        .where(SectionPlanLine.plan_position_id == PlanPosition.id)
+        .order_by(
+            case(
+                (WorkTask.status == WorkTaskStatus.in_progress, 0),
+                (WorkTask.status == WorkTaskStatus.ready, 1),
+                (closed, 3),
+                else_=2,
+            ),
+            case((closed, -RouteStage.sequence), else_=RouteStage.sequence),
+        )
+        .limit(1)
+        .correlate(PlanPosition)
+        .scalar_subquery()
+    )
+
+
 def _apply_planning_rows_filters(stmt, params: PlanningRowsQueryParams, *, product: Product | None = None, route: ProductionRoute | None = None):
     if product is None:
         product = Product
@@ -343,6 +376,117 @@ def _apply_planning_rows_filters(stmt, params: PlanningRowsQueryParams, *, produ
         )
 
     return stmt
+
+
+@dataclass(frozen=True)
+class _ColumnValueSource:
+    """Выражение колонки и правило, которым оно превращается в подпись."""
+
+    expression: object
+    render: Callable[[object], str | None]
+    skip_empty: bool = False
+
+
+def _column_value_sources(product, route) -> dict[str, _ColumnValueSource]:
+    """Таблица «колонка попапера → выражение SQL» для строк плана (#538).
+
+    Значение обязано совпадать с тем, что печатает ``ColumnSpec.cellValue``
+    (``features/execution/components/execution-table-columns.ts``), иначе
+    выбранное в поповере значение не сузит таблицу. Набор полей выводится из
+    этой таблицы, а не живёт отдельным списком.
+    """
+    return {
+        "plan_position_id": _ColumnValueSource(
+            PlanPosition.id, column_values.text_value
+        ),
+        # Пустой номер строки печатается пустым, как `source_row_number ?? ""`.
+        "row": _ColumnValueSource(
+            PlanPosition.source_row_number, column_values.empty_text_value
+        ),
+        "sku": _ColumnValueSource(PlanPosition.source_sku, column_values.text_value),
+        # Пустое наименование в список не попадает (`skipEmptyValues`).
+        "name": _ColumnValueSource(
+            PlanPosition.source_name, column_values.text_value, skip_empty=True
+        ),
+        # `fmtQty` округляет до целых, поэтому и порядок, и подпись — числовые.
+        "qty": _ColumnValueSource(
+            func.round(PlanPosition.quantity), column_values.quantity_value
+        ),
+        "route": _ColumnValueSource(
+            func.coalesce(route.name, "Не назначен"), column_values.text_value
+        ),
+        # То же правило, что у фильтра `status`: завершённая позиция — это
+        # `completed`, иначе её собственный статус.
+        "status": _ColumnValueSource(
+            case(
+                (_position_is_completed_condition(), "completed"),
+                else_=cast(PlanPosition.status, String),
+            ),
+            column_values.text_value,
+        ),
+        "stage": _ColumnValueSource(
+            func.coalesce(_current_stage_section_name_expr(), "—"),
+            column_values.text_value,
+        ),
+        "dimensions": _ColumnValueSource(
+            _position_task_dimensions_expr(), column_values.json_value
+        ),
+    }
+
+
+#: Колонки, для которых сервер отдаёт справочник значений. Выводится из
+#: таблицы выше: объявить колонку и не резолвить её нельзя.
+PLANNING_COLUMN_VALUE_FIELDS = frozenset(
+    _column_value_sources(Product, ProductionRoute)
+)
+
+#: Параметры фильтра списка, которые отбрасываются для своей колонки: список
+#: не должен схлопываться к уже выбранному значению. «Артикул» фильтруется
+#: двумя алиасами одного параметра, поэтому здесь кортеж.
+_COLUMN_VALUE_FILTER_FIELDS: dict[str, tuple[str, ...]] = {
+    "plan_position_id": ("plan_position_id",),
+    "row": ("source_row_number",),
+    "sku": ("product_sku", "source_sku"),
+    "name": ("source_name",),
+    "qty": ("quantity",),
+    "route": ("route_name",),
+    "status": ("status",),
+    "stage": ("current_stage_section_name",),
+    "dimensions": ("dimensions",),
+}
+
+
+async def get_production_planning_column_values(
+    db: AsyncSession,
+    *,
+    column: str,
+    params: PlanningRowsQueryParams,
+) -> dict:
+    """Справочник значений колонки «Контроля выполнения» под фильтрами списка."""
+    sources = _column_value_sources(Product, ProductionRoute)
+    if column not in PLANNING_COLUMN_VALUE_FIELDS:
+        raise column_values.UnknownColumnValueField(
+            f"колонка {column!r} не отдаёт справочник значений"
+        )
+    source = sources[column]
+    cleaned = replace(
+        params,
+        **dict.fromkeys(_COLUMN_VALUE_FILTER_FIELDS[column]),
+    )
+    stmt = _apply_planning_rows_filters(
+        _active_positions_stmt(),
+        cleaned,
+        product=Product,
+        route=ProductionRoute,
+    )
+    return await column_values.get_column_values(
+        db,
+        stmt=stmt,
+        value_expr=source.expression,
+        limit=params.limit,
+        render=source.render,
+        skip_empty=source.skip_empty,
+    )
 
 
 def _apply_planning_rows_order(stmt, params: PlanningRowsQueryParams, *, product: Product | None = None, route: ProductionRoute | None = None):

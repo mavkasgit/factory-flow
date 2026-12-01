@@ -63,6 +63,22 @@ type ExecutionRowsQueryKeyParams = {
   current_stage_section_name?: string;
 };
 
+type ExecutionColumnValuesQueryKeyParams = {
+  column: string;
+  search?: string;
+  plan_position_id?: string;
+  source_row_number?: string;
+  production_plan_id?: string;
+  product_sku?: string;
+  source_sku?: string;
+  source_name?: string;
+  quantity?: string;
+  route_name?: string;
+  status?: string;
+  current_stage_section_name?: string;
+  dimensions?: string;
+};
+
 type AllPlanPositionsQueryKeyParams = {
   limit?: number;
   offset?: number;
@@ -286,6 +302,12 @@ export const queryKeys = {
   execution: {
     rows: (params?: ExecutionRowsQueryKeyParams) =>
       ["production-planning-rows", params ?? {}] as const,
+    /**
+     * Справочник значений колонки попапера (#538). Префикс совпадает с
+     * `rows`, поэтому инвалидация списка строк накрывает и его.
+     */
+    columnValues: (params: ExecutionColumnValuesQueryKeyParams) =>
+      ["production-planning-rows", "column-values", params] as const,
     rowDetail: (positionId: number) => ["production-planning-row-detail", positionId] as const,
     /**
      * Предпросмотр подбора источника (#282): снятые галочки и количество —

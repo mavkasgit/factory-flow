@@ -51,6 +51,13 @@ interface ExecutionTableProps {
    * частичный, а ключ без данных означал бы фильтр по несуществующей колонке.
    */
   uniqueValuesByField: Partial<Record<ExecutionSortField, string[]>>;
+  /**
+   * Сколько значений в домене колонки до нарезки лимитом — попавер пишет
+   * «показаны первые N из M». Нет ключа — список не обрезан.
+   */
+  columnValuesTotalByField?: Partial<Record<ExecutionSortField, number>>;
+  /** Попавер колонки открылся/закрылся: по этому сигналу грузится справочник. */
+  onColumnOpenChange?: (field: ExecutionSortField, open: boolean) => void;
   // bulk
   bulkSelection: {
     selectedIds: Set<number>;
@@ -111,6 +118,8 @@ export function ExecutionTable({
   handleSortChange,
   bindColumn,
   uniqueValuesByField,
+  columnValuesTotalByField,
+  onColumnOpenChange,
   bulkSelection,
   bulkProgress,
   bulkSummary,
@@ -309,6 +318,12 @@ export function ExecutionTable({
                         column={column}
                         bindColumn={bindColumn}
                         values={column.filterField ? uniqueValuesByField[column.filterField] : undefined}
+                        valuesTotal={
+                          column.filterField
+                            ? columnValuesTotalByField?.[column.filterField]
+                            : undefined
+                        }
+                        onOpenChange={onColumnOpenChange}
                         currentSorts={sortConfigs}
                         onSortChange={handleSortChange}
                       />

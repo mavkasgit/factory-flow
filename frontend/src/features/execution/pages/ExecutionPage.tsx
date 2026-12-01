@@ -1,6 +1,7 @@
 import { useMemo, useState, useCallback, useRef, useEffect } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  getProductionPlanningColumnValues,
   getProductionPlanningRowDetail,
   listProductionPlanningRows,
   manualPassToStage,
@@ -16,6 +17,8 @@ import {
   type IssueManualSelection,
   type IssueSelection,
   type IssueSummary,
+  type ProductionPlanningColumnValuesParams,
+  type ProductionPlanningColumnValueField,
   type ProductionPlanningRow,
   type ProductionPlanningRowDetail,
 } from "@/shared/api/productionPlans";
@@ -25,6 +28,7 @@ import type { SourceAllocation } from "../components/RemainderAllocationDialog";
 import { buildAutoIssueSelection, summaryCollectLine } from "../lib/issueSource";
 import { listSections } from "@/shared/api/sections";
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable";
+import { useColumnValues } from "@/shared/hooks/useColumnValues";
 import { isAnyDialogOpen } from "@/shared/lib/dialogOpen";
 import type { SortConfig } from "@/shared/hooks/useTableQueryEngine";
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
@@ -61,7 +65,7 @@ import {
 } from "../components/execution-utils";
 import { buildExecutionSortParam } from "../lib/executionSortMapping";
 import { useDebouncedValue } from "@/shared/lib/useDebouncedValue";
-import { buildColumnApiParams, buildColumnFilterValues } from "@/shared/lib/columnSpecs";
+import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
 import { executionTableColumns } from "../components/execution-table-columns";
 import { isFirstRowsLoad } from "@/shared/lib/tableQueryPlaceholder";
 
@@ -81,6 +85,13 @@ const EXECUTION_DEFAULT_SORT: SortConfig<ExecutionSortField>[] = [
   { field: "status", order: "asc" },
   { field: "qty", order: "desc" },
 ];
+
+/**
+ * Потолок справочника значений — тот же, что `le=1000` у ручки (#538).
+ * Список попапера не зависит от размера страницы: при 50 строках в нём все
+ * значения выборки.
+ */
+const COLUMN_VALUES_LIMIT = 1000;
 
 /**
  * Параметры запроса по отфильтрованным колонкам — из описания колонок, а не
@@ -118,6 +129,17 @@ const EXECUTION_COLUMN_LABELS: Record<string, string> = Object.fromEntries(
   ),
 );
 
+/** Поле попапера, у которого есть справочник значений (у «Плана» попапера нет). */
+type ExecutionColumnValueField = Exclude<ExecutionSortField, "plan">;
+
+/**
+ * Поле попапера → имя колонки в справочнике значений (#538). «ID» в таблице
+ * называется `plan_position_id`, остальные совпадают с полем фильтра.
+ */
+function columnValueField(field: ExecutionColumnValueField): ProductionPlanningColumnValueField {
+  return field === "id" ? "plan_position_id" : field;
+}
+
 
 /**
  * Строка итога выдачи для оператора (#282): номер выдачи и «собрано X из Y шт.,
@@ -135,6 +157,8 @@ export function ExecutionPage() {
   const [wipStatsSku, setWipStatsSku] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  // Открытый попапер колонки: справочник значений грузится только для него.
+  const [openColumnField, setOpenColumnField] = useState<ExecutionColumnValueField | null>(null);
   const debouncedSearchQuery = useDebouncedValue(searchQuery);
   const {
     bindColumn,
@@ -174,6 +198,39 @@ export function ExecutionPage() {
     () => buildExecutionColumnApiParams(columnFilters, debouncedColumnSearchQueries),
     [columnFilters, debouncedColumnSearchQueries],
   );
+
+  // Справочник значений колонки (#538): запрос уходит по открытию попапера.
+  // Фильтр самой колонки снимается — иначе список схлопнулся бы к уже
+  // выбранному значению; пагинация и сортировка списка не передаются.
+  const columnValuesParams = useMemo<ProductionPlanningColumnValuesParams | null>(() => {
+    if (!openColumnField) return null;
+    const filters = { ...columnFilters };
+    const searches = { ...debouncedColumnSearchQueries };
+    delete filters[openColumnField];
+    delete searches[openColumnField];
+    return {
+      ...buildExecutionColumnApiParams(filters, searches),
+      column: columnValueField(openColumnField),
+      search: debouncedSearchQuery.trim() || undefined,
+      limit: COLUMN_VALUES_LIMIT,
+    };
+  }, [
+    openColumnField,
+    columnFilters,
+    debouncedColumnSearchQueries,
+    debouncedSearchQuery,
+  ]);
+
+  const { data: openColumnValues } = useColumnValues({
+    queryKey: queryKeys.execution.columnValues(columnValuesParams ?? { column: "" }),
+    queryFn: () => {
+      if (!columnValuesParams) {
+        throw new Error("Справочник запрошен без открытой колонки");
+      }
+      return getProductionPlanningColumnValues(columnValuesParams);
+    },
+    enabled: columnValuesParams !== null,
+  });
 
   // Вся выбранная сортировка уезжает одной строкой `sort` по приоритетам.
   // Несортируемые сервером колонки в неё не попадают.
@@ -771,12 +828,35 @@ export function ExecutionPage() {
     },
   ], [searchQuery, bulkMode, exitBulkMode]);
 
-  // Список значений попапера — из описания колонок: читатель значения объявлен
-  // в самой колонке (`cellValue`), поэтому список и фильтр берут одно значение
-  // (#322).
-  const uniqueValuesByField = useMemo(
-    () => buildColumnFilterValues(rows, executionTableColumns),
-    [rows],
+  // Список значений попапера — с сервера по всей выборке, а не из загруженной
+  // страницы (#538): при 50 строках на странице в нём все 78 артикулов.
+  // Значение колонки совпадает с `cellValue`, поэтому выбор сужает таблицу;
+  // обрезка лимитом видна по `total`.
+  const uniqueValuesByField = useMemo<Partial<Record<ExecutionSortField, string[]>>>(
+    () =>
+      openColumnField && openColumnValues
+        ? { [openColumnField]: openColumnValues.values }
+        : {},
+    [openColumnField, openColumnValues],
+  );
+
+  const columnValuesTotalByField = useMemo<Partial<Record<ExecutionSortField, number>>>(
+    () =>
+      openColumnField && openColumnValues
+        ? { [openColumnField]: openColumnValues.total }
+        : {},
+    [openColumnField, openColumnValues],
+  );
+
+  const handleColumnOpenChange = useCallback(
+    (field: ExecutionSortField, open: boolean) => {
+      // «План» попапера не имеет — открыться им неоткуда.
+      if (field === "plan") return;
+      setOpenColumnField((current) =>
+        open ? field : current === field ? null : current,
+      );
+    },
+    [],
   );
 
   const handleSelectAll = useCallback(() => {
@@ -1039,6 +1119,8 @@ export function ExecutionPage() {
         rangeLabel={getRangeLabel(rows.length, total, { onPage: true })}
         bindColumn={bindColumn}
         uniqueValuesByField={uniqueValuesByField}
+        columnValuesTotalByField={columnValuesTotalByField}
+        onColumnOpenChange={handleColumnOpenChange}
         bulkSelection={bulkSelection}
         bulkProgress={bulkProgress}
         bulkSummary={bulkSummary}

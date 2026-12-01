@@ -737,6 +737,59 @@ export async function listProductionPlanningRows(params?: ListProductionPlanning
   return data;
 }
 
+/** Колонка, для которой сервер отдаёт справочник значений попапера (#538). */
+export type ProductionPlanningColumnValueField =
+  | "plan_position_id"
+  | "row"
+  | "sku"
+  | "name"
+  | "qty"
+  | "route"
+  | "status"
+  | "stage"
+  | "dimensions";
+
+/**
+ * Параметры справочника — те же фильтры, что у списка строк, но без
+ * пагинации и сортировки: они меняют страницу, а не домен значений.
+ */
+export type ProductionPlanningColumnValuesParams = Pick<
+  ListProductionPlanningRowsParams,
+  | "section_id"
+  | "plan_position_id"
+  | "source_row_number"
+  | "production_plan_id"
+  | "product_sku"
+  | "source_sku"
+  | "source_name"
+  | "quantity"
+  | "route_name"
+  | "status"
+  | "current_stage_section_name"
+  | "dimensions"
+> & {
+  column: ProductionPlanningColumnValueField;
+  limit?: number;
+  search?: string;
+};
+
+export type ProductionPlanningColumnValuesResponse = {
+  values: string[];
+  /** Сколько различных значений в выборке — до нарезки `values` лимитом. */
+  total: number;
+  truncated: boolean;
+};
+
+export async function getProductionPlanningColumnValues(
+  params: ProductionPlanningColumnValuesParams,
+) {
+  const { data } = await apiClient.get<ProductionPlanningColumnValuesResponse>(
+    "/production-planning/rows/column-values",
+    { params },
+  );
+  return data;
+}
+
 export async function getProductionPlanningRowDetail(positionId: number) {
   const { data } = await apiClient.get<ProductionPlanningRowDetail>(`/production-planning/rows/${positionId}`);
   return data;

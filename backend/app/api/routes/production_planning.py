@@ -34,6 +34,7 @@ from app.models.user import User
 from app.models.work_task import RESOLVED_WORK_TASK_STATUSES, WorkTask, WorkTaskStatus
 from app.seeds.canon.dependencies import get_plant_config
 from app.seeds.canon.models import PlantConfig
+from app.services.column_values import UnknownColumnValueField
 from app.services.import_normalization import sku_loose, sku_loose_sql
 from app.services.plan_generation import create_release_batch, release_batch
 from app.services.plan_position_hanger import task_dimensions_for_plan_line
@@ -44,6 +45,7 @@ from app.services.production_plan_service import (
 )
 from app.services.production_planning_rows import (
     PlanningRowsQueryParams,
+    get_production_planning_column_values,
     get_production_planning_row_detail,
     list_production_planning_rows,
 )
@@ -332,6 +334,14 @@ class PlanningRowsListResponse(BaseModel):
     offset: int
 
 
+class PlanningColumnValuesOut(BaseModel):
+    """Домен колонки попапера (#538): срез и сколько значений до нарезки."""
+
+    values: list[str]
+    total: int
+    truncated: bool
+
+
 class PlanningRowOut(BaseModel):
     plan_position_id: int
     production_plan_id: int
@@ -563,6 +573,73 @@ async def list_rows(
         dimensions=dimensions,
     )
     return await list_production_planning_rows(db, params=params)
+
+
+@router.get("/rows/column-values", response_model=PlanningColumnValuesOut)
+async def list_row_column_values(
+    column: str = Query(
+        description=(
+            "Column field: plan_position_id | row | sku | name | qty | route | "
+            "status | stage | dimensions"
+        )
+    ),
+    section_id: int | None = Query(default=None),
+    search: str | None = Query(default=None),
+    limit: int = Query(default=1000, ge=1, le=1000),
+    plan_position_id: str | None = Query(default=None, description="Column filter: position id"),
+    source_row_number: str | None = Query(default=None, description="Column filter: source row number"),
+    production_plan_id: str | None = Query(default=None, description="Column filter: production plan id"),
+    product_sku: str | None = Query(default=None, description="Column filter: product/source sku"),
+    source_sku: str | None = Query(default=None, description="Alias for product_sku column filter"),
+    source_name: str | None = Query(default=None, description="Column filter: source name"),
+    quantity: str | None = Query(default=None, description="Column filter: planned quantity"),
+    route_name: str | None = Query(default=None, description="Column filter: route name"),
+    status: str | None = Query(default=None, description="Column filter: position status or completed"),
+    current_stage_section_name: str | None = Query(
+        default=None,
+        description="Column filter: current stage section name",
+    ),
+    dimensions: str | None = Query(
+        default=None,
+        description='Column filter: exact JSON match on position task dimensions, e.g. {"length_mm":2700} or null',
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """Значения колонки попапера по всей выборке, а не по загруженной странице.
+
+    Пагинация и сортировка списка сюда не принимаются: они меняют страницу, а
+    не домен значений. Фильтр самой колонки отбрасывает сервис — иначе список
+    схлопнулся бы к уже выбранному значению.
+    """
+    from app.domain.dimensions import DimensionsValidationError, parse_dimensions_filter
+
+    try:
+        parse_dimensions_filter(dimensions)
+    except DimensionsValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    params = PlanningRowsQueryParams(
+        section_id=section_id,
+        search=search,
+        limit=limit,
+        offset=0,
+        plan_position_id=plan_position_id,
+        source_row_number=source_row_number,
+        production_plan_id=production_plan_id,
+        product_sku=product_sku,
+        source_sku=source_sku,
+        source_name=source_name,
+        quantity=quantity,
+        route_name=route_name,
+        status=status,
+        current_stage_section_name=current_stage_section_name,
+        dimensions=dimensions,
+    )
+    try:
+        return await get_production_planning_column_values(
+            db, column=column, params=params
+        )
+    except UnknownColumnValueField as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/rows/{position_id}", response_model=PlanningRowDetailOut)
