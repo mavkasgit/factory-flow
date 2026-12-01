@@ -55,7 +55,7 @@ async def _seed_sections(session: AsyncSession) -> None:
         SectionOperation(
             section_id=sawing.id,
             operation_code="SAW",
-            operation_name="Резка на пиле",
+            operation_name="Торцовка",
             group_code=SAWING_GROUP,
             group_name="Резка",
             is_significant=True,
