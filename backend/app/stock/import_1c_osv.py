@@ -21,7 +21,7 @@ from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from typing import TYPE_CHECKING, Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app.domain.dimensions import (
@@ -53,18 +53,25 @@ from app.services.route_builder import (
     load_route_build_batch_cache,
 )
 from app.services.route_storage_classifier import STOCK_TYPES
+from app.services.source_names import is_service_row, normalize_source_name
 from app.stock.import_1c_markers import ColorVocabulary, extract_osv_markers
 from app.stock.import_service import (
     _EMPTY_CELL_VALUES,
     SKIP_LABEL_IN_REGISTRY,
     SKIP_LABEL_NO_MATCH,
+    SKIP_LABEL_SERVICE_ROW,
     SKIP_LABEL_ZERO_BALANCE,
+    SKIP_REASON_SERVICE_ROW,
     SKIP_REASON_ZERO_BALANCE,
     RemainderItem,
     SheetSummary,
     _attach_remainder_product,
+    _load_source_name_products,
+    _mark_skipped,
     _rows_to_cell_grid,
+    load_products_by_exact_name,
     load_remainders_default_mapping,
+    normalize_name_text,
 )
 
 if TYPE_CHECKING:
@@ -287,6 +294,37 @@ def _zero_balance_item(
     )
 
 
+def _service_row_item(
+    offset: int,
+    row: Sequence,
+    code: str | None,
+    name: str,
+    unit_raw: str,
+) -> RemainderItem:
+    """Служебная строка листа («Итого»): не позиция, а разобранная строка.
+
+    Количества в ней нет намеренно: итоговая сумма — не остаток номенклатуры,
+    и предпросмотр не должен показывать число рядом с прочерком в артикуле.
+    """
+    return RemainderItem(
+        source_row_number=offset,
+        sku="",
+        quantity=None,
+        comment=None,
+        product_id=None,
+        product_name=None,
+        status="skipped",
+        errors=[],
+        raw_values=list(row),
+        source_code=code,
+        source_name=name,
+        source_unit=unit_raw or None,
+        source_quantity_m=None,
+        skip_reason=SKIP_REASON_SERVICE_ROW,
+        skip_reason_label=SKIP_LABEL_SERVICE_ROW,
+    )
+
+
 def parse_1c_osv_rows(
     rows: Sequence[Sequence],
     row_selection: str | None = None,
@@ -316,10 +354,20 @@ def parse_1c_osv_rows(
         if selected_rows is not None and offset not in selected_rows:
             continue
         code = canonicalize_1c_code(_cell(row, layout.code_index))
+        name = _cell(row, layout.name_index)
+        if name and is_service_row(name):
+            # «Итого»/«Всего» — служебная строка источника (ADR-0089 п.7).
+            # Показываем пропуском с причиной, а не ошибкой и не молча теряем.
+            items.append(
+                _service_row_item(
+                    offset, row, code, name, _cell(row, layout.unit_index)
+                )
+            )
+            skipped_count += 1
+            continue
         if code is None:
             # Итоги, групповые счета и пустые строки — не позиции номенклатуры.
             continue
-        name = _cell(row, layout.name_index)
         if not name:
             # Групповой счёт/итог с числовым кодом (``10``) и без названия —
             # не строка номенклатуры, в предпросмотр не попадает.
@@ -1095,41 +1143,6 @@ def _decide_name_match(
     return None
 
 
-def _normalized_name_sql():
-    """``Product.name`` в том же виде, что :func:`_norm_cell`.
-
-    Сравнивать нормализованное в Python имя с сырым ``Product.name`` нельзя:
-    NBSP и двойные пробелы в БД дают «не найдено» на ровном месте. Поэтому та
-    же нормализация (lower, NBSP → пробел, схлопывание пробелов, trim)
-    выполняется в SQL — одна форма с обеих сторон.
-    """
-    return func.trim(
-        func.regexp_replace(
-            func.lower(func.replace(Product.name, "\xa0", " ")),
-            r"\s+",
-            " ",
-            "g",
-        )
-    )
-
-
-async def _load_exact_name_products(
-    db: AsyncSession,
-    items: Sequence[RemainderItem],
-) -> dict[str, list[Product]]:
-    """Артикулы с точным (нормализованным) наименованием, сгруппированные по нему."""
-    names = list({_norm_cell(item.source_name) for item in items if item.source_name})
-    if not names:
-        return {}
-    rows = (
-        await db.execute(select(Product).where(_normalized_name_sql().in_(names)))
-    ).scalars()
-    by_name: dict[str, list[Product]] = {}
-    for product in rows:
-        by_name.setdefault(_norm_cell(product.name), []).append(product)
-    return by_name
-
-
 @dataclass(frozen=True)
 class _SkippedRegistry:
     """Прочитанный реестр исключений: код первичен, имя — запасной ключ.
@@ -1190,19 +1203,24 @@ async def _lookup_1c_products(
     db: AsyncSession,
     items: Sequence[RemainderItem],
 ) -> None:
-    """Привязать строки ОСВ к артикулам (спека §7), in-place.
+    """Привязать строки ОСВ к артикулам (спека §5, ADR-0089), in-place.
 
-    Порядок: код номенклатуры 1С → артикул в наименовании → точное
-    наименование ``Product.name``. Любой матч приводится к канону группы
-    алиасов; кандидаты из разных групп и конфликт кода с наименованием —
-    ошибка строки. Артикулы не создаются.
+    Порядок:
 
-    Каталог главнее реестра исключений (#464): найденная строка остаётся
-    ``valid``, даже если её код или имя записаны в ``product_1c_skipped``.
-    Реестр применяется последним и только к строкам, которые каталог не
-    нашёл вовсе (``_MatchDecision.unmatched``); тогда строка получает статус
-    ``skipped`` с причиной и перестаёт быть ошибкой. Неоднозначность и
-    конфликт кода с наименованием реестр не глушит — это дефект данных.
+    1. служебная строка → ``skipped/service_row``;
+    2. реестр исключений ``product_1c_skipped`` по имени приоритетнее реестра
+       внешних наименований: «не наше» побеждает, пока запись не снята явно;
+    3. точный ``name_norm`` из ``product_source_names`` → артикул. Если код
+       1С привязан к другому артикулу (в смысле групп эквивалентов), строка
+       **не** привязывается: ошибка называет оба, решает оператор;
+    4. код номенклатуры 1С → артикул;
+    5. артикул в наименовании (прежний разбор токенов);
+    6. точное ``products.name``, если оно единственно в каталоге;
+    7. иначе ``invalid``; подсказки оператору ничего не привязывают.
+
+    Любой матч приводится к канону группы алиасов; кандидаты из разных групп —
+    ошибка строки. Артикулы не создаются. Реестр исключений не глушит
+    неоднозначность и конфликт двух явных привязок: это дефект данных.
     """
     rows_items = [
         item for item in items if item.source_code and item.status != "skipped"
@@ -1211,6 +1229,12 @@ async def _lookup_1c_products(
         return
 
     catalog = await _load_catalog(db)
+    # Реестр исключений читается один раз: он нужен и для приоритета над
+    # реестром внешних наименований, и для «каталог ничего не нашёл».
+    skipped = await _load_skipped(db, rows_items)
+    source_products = await _load_source_name_products(
+        db, [item.source_name for item in rows_items]
+    )
     codes = {
         canonical
         for item in rows_items
@@ -1241,7 +1265,9 @@ async def _lookup_1c_products(
     decisions: dict[int, _MatchDecision] = {}
     pending: list[RemainderItem] = []
     for item in rows_items:
-        name = _match_name_candidates(item.source_name, catalog)
+        if is_service_row(item.source_name):
+            _mark_skipped(item, SKIP_REASON_SERVICE_ROW, SKIP_LABEL_SERVICE_ROW)
+            continue
         canonical = canonicalize_1c_code(item.source_code) or ""
         if canonical in ambiguous_codes:
             decisions[id(item)] = _MatchDecision(
@@ -1251,6 +1277,46 @@ async def _lookup_1c_products(
                 ]
             )
             continue
+
+        source_product_id = source_products.get(
+            normalize_source_name(item.source_name or "")
+        )
+        if source_product_id is not None and not item.errors:
+            skipped_by_name = skipped.by_name.get(
+                normalize_name_text(item.source_name)
+            )
+            if skipped_by_name is not None:
+                # Реестр исключений приоритетнее соответствия (ADR-0089 п.5).
+                _mark_skipped(
+                    item,
+                    skipped_by_name.reason,
+                    SKIP_LABEL_IN_REGISTRY,
+                    skipped_by_name.note,
+                )
+                continue
+            code_product_id = code_products.get(canonical)
+            if (
+                code_product_id is not None
+                and catalog.group_key(source_product_id)
+                != catalog.group_key(code_product_id)
+            ):
+                # Две явные привязки расходятся: строка не привязывается,
+                # сообщение называет оба артикула, перепривязки нет.
+                decisions[id(item)] = _MatchDecision(
+                    errors=[
+                        f"Код {item.source_code} привязан к "
+                        f"{catalog.sku(code_product_id)}, наименование — к "
+                        f"{catalog.sku(source_product_id)}: "
+                        "выберите артикул вручную"
+                    ]
+                )
+                continue
+            decisions[id(item)] = _MatchDecision(
+                product_id=catalog.canonical_id(source_product_id)
+            )
+            continue
+
+        name = _match_name_candidates(item.source_name, catalog)
         code_product_id = code_products.get(canonical)
         if code_product_id is not None:
             decisions[id(item)] = _decide_code_match(
@@ -1266,11 +1332,14 @@ async def _lookup_1c_products(
         else:
             pending.append(item)
 
-    # Третий шаг — точное наименование; только для строк без артикула в тексте.
+    # Точное наименование — только если оно единственно в каталоге
+    # (ADR-0089 п.3: имена карточек не уникальны).
     if pending:
-        by_name = await _load_exact_name_products(db, pending)
+        by_name = await load_products_by_exact_name(
+            db, [item.source_name for item in pending if item.source_name]
+        )
         for item in pending:
-            matches = by_name.get(_norm_cell(item.source_name), [])
+            matches = by_name.get(normalize_name_text(item.source_name), [])
             if not matches:
                 decisions[id(item)] = _MatchDecision(
                     errors=[
@@ -1280,19 +1349,14 @@ async def _lookup_1c_products(
                     unmatched=True,
                 )
                 continue
-            group_keys = {catalog.group_key(product.id) for product in matches}
-            if len(group_keys) > 1:
+            if len(matches) > 1:
                 decisions[id(item)] = _MatchDecision(
                     errors=[
                         _ambiguous_message(catalog, [product.id for product in matches])
                     ]
                 )
                 continue
-            canonical = min(
-                (product for product in matches),
-                key=lambda product: catalog.canonical_id(product.id),
-            )
-            canonical_id = catalog.canonical_id(canonical.id)
+            canonical_id = catalog.canonical_id(matches[0].id)
             decisions[id(item)] = _MatchDecision(
                 product_id=canonical_id,
                 warning="Сопоставлено по наименованию",
@@ -1307,22 +1371,6 @@ async def _lookup_1c_products(
     if product_ids:
         loaded = await db.execute(select(Product).where(Product.id.in_(product_ids)))
         by_id = {product.id: product for product in loaded.scalars()}
-
-    # Реестр исключений (#464) читается только под строки, которые каталог не
-    # нашёл и которые не имеют собственных ошибок разбора: запись реестра —
-    # решение «строка не наша», а не способ скрыть отрицательный остаток.
-    unmatched_items = [
-        item
-        for item in rows_items
-        if (decision := decisions.get(id(item))) is not None
-        and decision.unmatched
-        and not item.errors
-    ]
-    skipped = (
-        await _load_skipped(db, unmatched_items)
-        if unmatched_items
-        else _SkippedRegistry(by_code={}, by_name={})
-    )
 
     for item in rows_items:
         decision = decisions.get(id(item))

@@ -24,6 +24,7 @@ from app.models import (
     ProductType,
     Section,
 )
+from app.services.source_names import register_source_name
 from app.stock.import_1c_osv import (
     _norm_cell,
     detect_1c_osv,
@@ -234,7 +235,7 @@ def test_detect_1c_osv_rejects_manual_template() -> None:
 
 
 async def test_parse_osv_skips_totals_group_codes_and_empty_quantities() -> None:
-    """Итоги, групповые счета (10.1) и пустые количества в предпросмотр не идут."""
+    """Групповые счета и пустые количества не идут; «Итого» — пропуск."""
     rows = _osv_rows([
         _osv_row("10.1", "Сырьё, группа", "м", 500),
         _osv_row("", "Итого:", None, 500),
@@ -247,14 +248,21 @@ async def test_parse_osv_skips_totals_group_codes_and_empty_quantities() -> None
         _make_workbook_sheets([("Склад сырой", rows)]).getvalue()
     )
 
-    assert [item.source_code for item in items] == ["20933", "20935"]
-    assert summary.total == 2
-    assert items[0].source_name == "Кант 26мм 2,70м (ЮП-2616)"
-    assert items[0].source_unit == "м"
-    assert items[0].source_quantity_m == pytest.approx(100.0)
-    assert items[1].source_unit == "шт"
+    products = [item for item in items if item.source_code]
+    assert [item.source_code for item in products] == ["20933", "20935"]
+    service = next(item for item in items if item.source_name == "Итого:")
+    assert service.status == "skipped"
+    assert service.skip_reason == "service_row"
+    assert summary.total == 3
+    assert summary.skipped == 1
+    assert summary.valid == 2
+    assert summary.invalid == 0
+    assert products[0].source_name == "Кант 26мм 2,70м (ЮП-2616)"
+    assert products[0].source_unit == "м"
+    assert products[0].source_quantity_m == pytest.approx(100.0)
+    assert products[1].source_unit == "шт"
     # До матча артикула нет: sku заполняется только привязкой.
-    assert items[0].product_id is None
+    assert products[0].product_id is None
 
 
 async def test_parse_osv_skips_numeric_group_code_without_name() -> None:
@@ -2043,6 +2051,161 @@ async def test_lookup_1c_parenthesized_article_wins_over_supplier_code(
     assert items[0].product_id == target.id
     assert items[0].status == "valid"
     assert items[0].errors == []
+
+
+# ─── Внешние наименования 1С (#524, ADR-0089) ─────────────────────────────────
+
+
+async def _bind_source_name(
+    session: AsyncSession,
+    product: Product,
+    name: str,
+) -> None:
+    await register_source_name(session, product.id, name)
+
+
+async def test_parse_osv_service_row_is_skipped() -> None:
+    """«Итого» ОСВ видно пропуском ``service_row``, а не ошибкой импорта."""
+    from app.stock.import_1c_osv import parse_1c_osv_rows
+
+    items, summary = parse_1c_osv_rows(_osv_rows([
+        _osv_row("", "Итого:", None, 500),
+        _osv_row("20933", "Кант 26мм 2,70м", "м", 100),
+    ]))
+
+    service = next(item for item in items if item.source_name == "Итого:")
+    assert service.status == "skipped"
+    assert service.skip_reason == "service_row"
+    assert service.skip_reason_label == "Служебная строка"
+    assert service.errors == []
+    assert summary.skipped == 1
+    assert summary.invalid == 0
+
+
+@pytest.mark.parametrize(
+    ("source_name", "sku"),
+    [
+        ("Уголок 50*50 3,0 алюминий", "У5050"),
+        ("Уголок 12*12*2 3,0", "У1212"),
+        ("Круглая труба 20 мм 3,0 алюминий", "Кр.труба 20мм"),
+    ],
+)
+async def test_lookup_1c_registry_binds_three_acceptance_names(
+    session: AsyncSession,
+    source_name: str,
+    sku: str,
+) -> None:
+    """Три имени приёмки находят артикулы после записи в реестр."""
+    from app.stock.import_1c_osv import _lookup_1c_products
+
+    product = await _make_product(session, sku)
+    await _bind_source_name(session, product, source_name)
+    items = _items([
+        _osv_row("10101", source_name, "шт", 10),
+    ])
+
+    await _lookup_1c_products(session, items)
+
+    assert items[0].product_id == product.id
+    assert items[0].status == "valid"
+    assert items[0].errors == []
+
+
+async def test_lookup_1c_registry_wins_over_article_in_name(
+    session: AsyncSession,
+) -> None:
+    """Реестр внешних наименований главнее артикула, угаданного в тексте."""
+    from app.stock.import_1c_osv import _lookup_1c_products
+
+    target = await _make_product(session, "У5050")
+    await _make_product(session, "СПУТНИК-1")
+    source_name = "Уголок 50*50 3,0 алюминий (СПУТНИК-1)"
+    await _bind_source_name(session, target, source_name)
+    items = _items([_osv_row("10102", source_name, "шт", 10)])
+
+    await _lookup_1c_products(session, items)
+
+    assert items[0].product_id == target.id
+    assert items[0].status == "valid"
+
+
+async def test_lookup_1c_registry_conflicts_with_code_binding(
+    session: AsyncSession,
+) -> None:
+    """Код привязан к B, внешнее имя — к A: стоп, оба названы, перепривязки нет."""
+    from app.stock.import_1c_osv import _lookup_1c_products
+
+    by_name = await _make_product(session, "У5050")
+    by_code = await _make_product(session, "ЧУЖОЙ-50")
+    await _bind_1c_code(session, by_code, "10103")
+    source_name = "Уголок 50*50 3,0 алюминий"
+    await _bind_source_name(session, by_name, source_name)
+    items = _items([_osv_row("10103", source_name, "шт", 10)])
+
+    await _lookup_1c_products(session, items)
+
+    item = items[0]
+    assert item.product_id is None
+    assert item.status == "invalid"
+    assert item.errors == [
+        "Код 10103 привязан к ЧУЖОЙ-50, наименование — к У5050: "
+        "выберите артикул вручную"
+    ]
+
+
+async def test_lookup_1c_registry_same_group_as_code_is_not_conflict(
+    session: AsyncSession,
+) -> None:
+    """Код и внешнее имя в одной группе эквивалентов — это один артикул."""
+    from app.stock.import_1c_osv import _lookup_1c_products
+
+    by_name = await _make_product(session, "У5050", aliases=["ЭКВ-50"])
+    by_code = await _make_product(session, "ЭКВ-50")
+    await _bind_1c_code(session, by_code, "10104")
+    source_name = "Уголок 50*50 3,0 алюминий"
+    await _bind_source_name(session, by_name, source_name)
+    items = _items([_osv_row("10104", source_name, "шт", 10)])
+
+    await _lookup_1c_products(session, items)
+
+    item = items[0]
+    assert item.status == "valid"
+    assert item.product_id == min(by_name.id, by_code.id)
+    assert item.errors == []
+
+
+async def test_lookup_1c_skipped_registry_beats_source_name(
+    session: AsyncSession,
+) -> None:
+    """«Не наше» побеждает реестр внешних наименований."""
+    from app.stock.import_1c_osv import _lookup_1c_products
+
+    product = await _make_product(session, "У5050")
+    source_name = "Уголок 50*50 3,0 алюминий"
+    await _bind_source_name(session, product, source_name)
+    session.add(_skipped_entry(name=source_name, reason="not_mes"))
+    items = _items([_osv_row("10105", source_name, "шт", 10)])
+
+    await _lookup_1c_products(session, items)
+
+    item = items[0]
+    assert item.status == "skipped"
+    assert item.product_id is None
+    assert item.skip_reason == "not_mes"
+    assert item.errors == []
+
+
+async def test_lookup_1c_suggestion_does_not_bind(session: AsyncSession) -> None:
+    """Вхождение имени артикула в текст — кандидат для UI, не авто-матч."""
+    from app.stock.import_1c_osv import _lookup_1c_products
+
+    await _make_product(session, "U-50", name="Уголок 50")
+    items = _items([_osv_row("10106", "Уголок 50*50 3,0 алюминий", "шт", 10)])
+
+    await _lookup_1c_products(session, items)
+
+    assert items[0].product_id is None
+    assert items[0].status == "invalid"
 
 
 

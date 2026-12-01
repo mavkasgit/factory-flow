@@ -29,7 +29,8 @@ from app.domain.dimensions import (
     format_dimensions,
     parse_length_m_to_mm,
 )
-from app.models.product import Product, Product1CCode
+from app.models.product import Product, Product1CCode, ProductSourceName
+from app.models.product_1c_skipped import Product1CSkipped
 from app.models.route import SectionOperation
 from app.models.section import Section
 from app.models.user import User
@@ -62,6 +63,7 @@ from app.services.route_storage_classifier import (
     is_production_section,
     is_terminal_section,
 )
+from app.services.source_names import is_service_row, normalize_source_name
 from app.stock.import_models import (
     StockImportBatch,
     StockImportBatchStatus,
@@ -401,6 +403,7 @@ def _parse_remainders_grid(
     items: list[RemainderItem] = []
     valid_count = 0
     invalid_count = 0
+    skipped_count = 0
     quantity_total = 0.0
 
     for row_num, row in data_rows:
@@ -454,6 +457,41 @@ def _parse_remainders_grid(
                 parsed_qty = Decimal(1)
 
         has_raw_content = any(str(v).strip() for v in raw)
+
+        # Служебная строка источника (ADR-0089 п.7): «Итого», «Всего» —
+        # пропуск с причиной, а не ошибка файла. Пустая ячейка «Артикул» в
+        # ручном шаблоне остаётся ошибкой: это пропущенный артикул, а не
+        # итоговая строка отчёта (там итог называет себя словом).
+        if sku and is_service_row(sku) and has_raw_content:
+            items.append(
+                RemainderItem(
+                    source_row_number=row_num,
+                    sku=sku,
+                    # Количество итоговой строки — не остаток номенклатуры:
+                    # импорт её не создаёт, а предпросмотр не должен показывать
+                    # «100» рядом с прочерком в артикуле.
+                    quantity=None,
+                    comment=comment,
+                    product_id=None,
+                    product_name=None,
+                    status="skipped",
+                    errors=[],
+                    raw_values=raw,
+                    completed_operations_raw=completed_ops_raw,
+                    completed_stages=[],
+                    target_section_name=target_section_name,
+                    target_section_id=None,
+                    quality_state_raw=quality_state_raw,
+                    quality_state=QualityState.GOOD,
+                    length_raw=length_raw,
+                    dimensions=None,
+                    dimensions_label=DIMENSIONLESS_LABEL,
+                    skip_reason=SKIP_REASON_SERVICE_ROW,
+                    skip_reason_label=SKIP_LABEL_SERVICE_ROW,
+                )
+            )
+            skipped_count += 1
+            continue
 
         errors: list[str] = []
         if not sku:
@@ -515,6 +553,7 @@ def _parse_remainders_grid(
         valid=valid_count,
         invalid=invalid_count,
         quantity_total=round(quantity_total, 3),
+        skipped=skipped_count,
     )
     return items, summary
 
@@ -653,6 +692,115 @@ async def parse_remainders_excel(
     return parsed.sheet_name, parsed.total_rows, parsed.items, parsed.summary
 
 
+# ─── Внешние наименования и точное имя артикула (#524, ADR-0089) ──────────────
+
+
+def normalize_name_text(value: object) -> str:
+    """Текст для сравнения с ``Product.name`` и ``product_1c_skipped.name_norm``.
+
+    Та же форма, что у SQL-функции ниже и у ``_norm_cell`` разбора ОСВ: lower,
+    NBSP → пробел, схлопывание пробелов. Нормализация внешнего наименования
+    (``х``/``x`` → ``*``, запятая → точка) живёт в ``app.services.source_names``
+    и сюда не дублируется.
+    """
+    return " ".join(str(value or "").replace("\xa0", " ").lower().split())
+
+
+def normalized_product_name_sql():
+    """``Product.name`` в форме :func:`normalize_name_text` (для SQL-сравнения)."""
+    return func.trim(
+        func.regexp_replace(
+            func.lower(func.replace(Product.name, "\xa0", " ")),
+            r"\s+",
+            " ",
+            "g",
+        )
+    )
+
+
+async def load_products_by_exact_name(
+    db: AsyncSession,
+    names: set[str] | list[str],
+) -> dict[str, list[Product]]:
+    """Артикулы с точным (нормализованным) именем, сгруппированные по имени."""
+    normalized = {normalize_name_text(name) for name in names if normalize_name_text(name)}
+    if not normalized:
+        return {}
+    rows = (
+        await db.execute(select(Product).where(normalized_product_name_sql().in_(normalized)))
+    ).scalars()
+    by_name: dict[str, list[Product]] = {}
+    for product in rows:
+        by_name.setdefault(normalize_name_text(product.name), []).append(product)
+    return by_name
+
+
+async def _load_source_name_products(
+    db: AsyncSession,
+    names: list[str | None],
+) -> dict[str, int]:
+    """``name_norm`` из реестра внешних наименований → ``product_id``.
+
+    Ключ строится нормализацией T1 (``app.services.source_names``), а не
+    локальным правилом: одна функция — один результат на обе стороны.
+    """
+    normalized = {
+        norm
+        for name in names
+        if (norm := normalize_source_name(name or ""))
+    }
+    if not normalized:
+        return {}
+    rows = (
+        await db.execute(
+            select(ProductSourceName.name_norm, ProductSourceName.product_id).where(
+                ProductSourceName.name_norm.in_(normalized)
+            )
+        )
+    ).all()
+    return {name_norm: int(product_id) for name_norm, product_id in rows}
+
+
+async def _load_skipped_names(
+    db: AsyncSession,
+    names: list[str | None],
+) -> dict[str, Product1CSkipped]:
+    """Реестр исключений по нормализованному наименованию (форма ``_norm_cell``)."""
+    normalized = {
+        norm
+        for name in names
+        if (norm := normalize_name_text(name))
+    }
+    if not normalized:
+        return {}
+    rows = (
+        await db.scalars(
+            select(Product1CSkipped).where(Product1CSkipped.name_norm.in_(normalized))
+        )
+    ).all()
+    return {row.name_norm: row for row in rows if row.name_norm}
+
+
+def _mark_skipped(
+    item: RemainderItem,
+    reason: str,
+    label: str,
+    note: str | None = None,
+) -> None:
+    """Строка разобрана, а не сломана: ``skipped`` с причиной и без ошибок."""
+    item.status = "skipped"
+    item.product_id = None
+    item.errors.clear()
+    item.skip_reason = reason
+    item.skip_reason_label = label
+    item.skip_note = note
+
+
+def _text_is_product_sku(text: str, product: Product) -> bool:
+    """Текст ячейки дословно совпадает с артикулом (дефис — оформление)."""
+    return bool(text and product.sku) and sku_loose(product.sku) == sku_loose(text)
+
+
 def _product_sku_contained_in_input(input_sku: str) -> object:
     """SQL condition matching a product SKU anywhere inside an input cell."""
     return func.strpos(func.lower(input_sku), func.lower(Product.sku)) > 0
@@ -757,23 +905,93 @@ def _attach_contained_product(item: RemainderItem, products: list[Product]) -> N
 
 
 async def _lookup_products(db: AsyncSession, items: list[RemainderItem]) -> None:
-    """Привязать строку листа к артикулу справочника (#347, #444, ADR-0068).
+    """Привязать строку листа к артикулу справочника (спека §5, ADR-0089).
 
-    Порядок: целая ячейка → числовой код без ведущих нулей → части составного
-    артикула по «/» → вхождение SKU в текст строки. Точное совпадение
-    выигрывает всегда; привязка по числовому коду или по части остаётся
-    валидной строкой, но с видимым предупреждением, а неоднозначный код или
-    часть строку блокирует.
+    Порядок ручного импорта:
+
+    1. служебная строка → ``skipped/service_row`` (не ошибка файла);
+    2. реестр исключений ``product_1c_skipped`` по имени — приоритетнее
+       реестра внешних наименований: «не наше» побеждает, пока запись не
+       снята явно;
+    3. точный ``name_norm`` из ``product_source_names`` → артикул;
+    4. точное ``products.name``, если такое имя в каталоге единственно;
+    5. прежний SKU-каскад (#347, #444, ADR-0068): целая ячейка → числовой код
+       без ведущих нулей → части составного артикула по «/» → вхождение SKU
+       в текст строки.
+
+    ``Product.aliases`` как написания не читаются: по ADR-0073 это
+    эквивалентность пула, а соответствие «как называет источник → артикул»
+    живёт в ``product_source_names``. Подсказки (вхождение имени артикула в
+    текст) ничего не привязывают: строка остаётся ``invalid`` для оператора.
 
     Строка, у которой артикул уже найден (ОСВ 1С находит его по коду
     номенклатуры раньше, чем сюда попадает содержимое ячейки), не
     перепривязывается: SKU в ней — следствие матча, а не вход для второго.
     """
-    skus = list(dict.fromkeys(
-        it.sku
-        for it in items
-        if it.status == "valid" and it.sku and it.product_id is None
-    ))
+    candidates: list[RemainderItem] = []
+    for item in items:
+        if item.status != "valid" or item.product_id is not None:
+            continue
+        if item.sku and is_service_row(item.sku):
+            _mark_skipped(item, SKIP_REASON_SERVICE_ROW, SKIP_LABEL_SERVICE_ROW)
+            continue
+        if item.sku:
+            candidates.append(item)
+    if not candidates:
+        return
+
+    # 2. Реестр исключений приоритетнее реестра внешних наименований.
+    skipped_names = await _load_skipped_names(db, [it.sku for it in candidates])
+    remaining: list[RemainderItem] = []
+    for item in candidates:
+        entry = skipped_names.get(normalize_name_text(item.sku))
+        if entry is not None:
+            _mark_skipped(item, entry.reason, SKIP_LABEL_IN_REGISTRY, entry.note)
+            continue
+        remaining.append(item)
+
+    # 3. Точное внешнее наименование из реестра.
+    source_products = await _load_source_name_products(
+        db, [it.sku for it in remaining]
+    )
+    source_ids = set(source_products.values())
+    products_by_id: dict[int, Product] = {}
+    if source_ids:
+        products_by_id = {
+            product.id: product
+            for product in (
+                await db.scalars(select(Product).where(Product.id.in_(source_ids)))
+            ).all()
+        }
+    still: list[RemainderItem] = []
+    for item in remaining:
+        product_id = source_products.get(normalize_source_name(item.sku))
+        product = products_by_id.get(product_id) if product_id is not None else None
+        if product is None:
+            still.append(item)
+            continue
+        _attach_remainder_product(item, product, warning=None)
+    remaining = still
+
+    # 4. Точное имя артикула — только когда оно единственно в каталоге
+    # (ADR-0089 п.3: имена карточек не уникальны). Ячейка, которая к тому же
+    # дословно совпадает с артикулом, уходит в SKU-каскад ниже: имя карточки
+    # по умолчанию равно SKU, и «сопоставлено по наименованию» на точном
+    # артикуле было бы ложной подсказкой.
+    by_name = await load_products_by_exact_name(db, [it.sku for it in remaining])
+    still = []
+    for item in remaining:
+        matches = by_name.get(normalize_name_text(item.sku), [])
+        if len(matches) == 1 and not _text_is_product_sku(item.sku, matches[0]):
+            _attach_remainder_product(
+                item, matches[0], warning="Сопоставлено по наименованию"
+            )
+            continue
+        still.append(item)
+    remaining = still
+
+    # 5. Прежний SKU-каскад.
+    skus = list(dict.fromkeys(it.sku for it in remaining if it.sku))
     if not skus:
         return
 
@@ -791,7 +1009,7 @@ async def _lookup_products(db: AsyncSession, items: list[RemainderItem]) -> None
     rows = _sku_rows(list(result.scalars().all()))
     entries = [row.entry for row in rows]
 
-    for item in items:
+    for item in remaining:
         if item.status != "valid" or not item.sku or item.product_id is not None:
             continue
 
@@ -1240,10 +1458,11 @@ async def apply_remainders_import(
        If ``item.completed_stages`` is non-empty, appends operation names
        to the transaction comment.
     4а. Строки со статусом ``skipped`` — не импорт: нулевой остаток ОСВ
-       (``zero_balance``, #492) и позиции, разобранные реестром исключений
-       (#464). В ``errors`` они не попадают: это не дефект файла. Общее число —
-       ``skipped_rows`` батча; по причинам — ``summary.skipped_zero_balance``
-       и ``summary.skipped_registry``.
+       (``zero_balance``, #492), служебные строки источника (``service_row``,
+       ADR-0089) и позиции, разобранные реестром исключений (#464). В
+       ``errors`` они не попадают: это не дефект файла. Общее число —
+       ``skipped_rows`` батча; по причинам — ``summary.skipped_zero_balance``,
+       ``summary.skipped_service_row`` и ``summary.skipped_registry``.
     5. Commits the database session.
     6. Writes the batch header and per-row records into the import history
        (``stock_import_batches`` / ``stock_import_rows``, ADR-0052): the
@@ -1442,6 +1661,9 @@ async def apply_remainders_import(
     zero_balance_skipped = sum(
         1 for item in skipped_items if item.skip_reason == SKIP_REASON_ZERO_BALANCE
     )
+    service_row_skipped = sum(
+        1 for item in skipped_items if item.skip_reason == SKIP_REASON_SERVICE_ROW
+    )
     batch = StockImportBatch(
         action_id=action.id,
         file_id=file_id,
@@ -1460,8 +1682,11 @@ async def apply_remainders_import(
         summary={
             "quality_state": quality_state.value,
             "source": "clipboard" if file_id is None else "excel",
-            "skipped_registry": len(skipped_items) - zero_balance_skipped,
+            "skipped_registry": (
+                len(skipped_items) - zero_balance_skipped - service_row_skipped
+            ),
             "skipped_zero_balance": zero_balance_skipped,
+            "skipped_service_row": service_row_skipped,
         },
         created_by=user.id if user else None,
         created_by_name=(
@@ -1722,6 +1947,10 @@ SKIP_LABEL_NO_MATCH = "нет совпадения"
 #: исключений — позиция наша, проводки просто не будет (ADR-0077).
 SKIP_REASON_ZERO_BALANCE = "zero_balance"
 SKIP_LABEL_ZERO_BALANCE = "Нулевой остаток"
+#: Служебная строка источника («Итого», «Всего», пустое наименование):
+#: разобрана человеком, не позиция номенклатуры (ADR-0089 п.7).
+SKIP_REASON_SERVICE_ROW = "service_row"
+SKIP_LABEL_SERVICE_ROW = "Служебная строка"
 
 
 def _preview_errors_label(item: RemainderItem) -> str:
