@@ -1,5 +1,5 @@
 import type { PlantOverviewTotals } from "@/shared/api/shopfloor";
-import { fmtQtyPrecise } from "@/shared/lib/quantityFormat";
+import { fmtQty } from "@/shared/lib/quantityFormat";
 
 type PlantTotalsProps = {
   plant: PlantOverviewTotals;
@@ -27,15 +27,32 @@ function SimpleTile({ label, value }: { label: string; value: number }) {
   );
 }
 
+function OffPlanTile({ tasks, quantity }: { tasks: number; quantity: string }) {
+  return (
+    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 shadow-xs">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">
+        Вне планов
+      </div>
+      <div className="mt-1 text-lg font-semibold tabular-nums text-amber-800">
+        {String(tasks)}
+      </div>
+      <div className="text-[11px] text-amber-700 tabular-nums">
+        {fmtQty(quantity)} шт.
+      </div>
+    </div>
+  );
+}
+
 /**
  * Итог «по заводу»: две доли открытых планов на одной шкале — задания синим,
- * штуки зелёным — и три счётчика загрузки доски. Проценты могут расходиться:
+ * штуки зелёным — и счётчики загрузки доски. Проценты могут расходиться:
  * задание закрыто при частичном факте, а незакрытое имеет сделанные штуки
- * (ADR-0081 §4.1).
+ * (ADR-0081 §4.1). «Вне планов» — задания, которых нет ни в одном дневном
+ * плане: доли их не считают, поэтому у них своя янтарная плитка.
  */
 export function PlantTotals({ plant }: PlantTotalsProps) {
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
       <SimpleTile label="Открытых планов" value={plant.open_plans} />
 
       <div className="rounded-lg border bg-white p-3 shadow-xs">
@@ -58,7 +75,7 @@ export function PlantTotals({ plant }: PlantTotalsProps) {
             </div>
             <ProgressBar width={plant.quantity_done_percent} tone="emerald" />
             <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-              {fmtQtyPrecise(plant.quantity_done)} из {fmtQtyPrecise(plant.quantity_total)} шт.
+              {fmtQty(plant.quantity_done)} из {fmtQty(plant.quantity_total)} шт.
             </div>
           </div>
         </div>
@@ -67,6 +84,10 @@ export function PlantTotals({ plant }: PlantTotalsProps) {
       <SimpleTile label="В работе" value={plant.in_progress_tasks} />
       <SimpleTile label="Ждут" value={plant.waiting_tasks} />
       <SimpleTile label="К передаче" value={plant.transfers_ready} />
+      <OffPlanTile
+        tasks={plant.off_plan_tasks}
+        quantity={plant.off_plan_quantity}
+      />
     </div>
   );
 }

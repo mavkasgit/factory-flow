@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,6 +27,8 @@ function overview(
       quantity_done_percent: 76,
       in_progress_tasks: 7,
       waiting_tasks: 3,
+      off_plan_tasks: 4,
+      off_plan_quantity: "16590",
       transfers_ready: 4,
       transfer_pairs_count: 2,
     },
@@ -48,6 +50,8 @@ function overview(
         quantity_done_percent: 0,
         in_progress_tasks: 0,
         waiting_tasks: 0,
+        off_plan_tasks: 0,
+        off_plan_quantity: "0",
         incoming_transfers: 0,
         top_tasks: [],
       },
@@ -68,6 +72,8 @@ function overview(
         quantity_done_percent: 20,
         in_progress_tasks: 2,
         waiting_tasks: 2,
+        off_plan_tasks: 3,
+        off_plan_quantity: "16570",
         incoming_transfers: 0,
         top_tasks: [],
       },
@@ -88,6 +94,8 @@ function overview(
         quantity_done_percent: 65,
         in_progress_tasks: 5,
         waiting_tasks: 1,
+        off_plan_tasks: 1,
+        off_plan_quantity: "20",
         incoming_transfers: 2,
         top_tasks: [
           {
@@ -174,11 +182,54 @@ describe("OverviewPage", () => {
     // Крупнейшие задания участка: артикул и «сделано/план» в одной строке.
     expect(screen.getByText("ALS1288")).toBeTruthy();
     expect(screen.getByText(/331\/552/)).toBeTruthy();
-    expect(screen.getAllByText("на доске").length).toBeGreaterThan(0);
+
+    // Внеплановые задания — отдельный янтарный срез над планами; у участка
+    // без внеплановых плашки нет.
+    expect(screen.getByText("вне планов · 3 задания · 16570 шт.")).toBeTruthy();
+    expect(screen.getByText("вне планов · 1 задание · 20 шт.")).toBeTruthy();
+    expect(screen.getAllByText(/^вне планов ·/).length).toBe(2);
+
+    // Шестая плитка завода: значение — отдельный узел, поэтому число заданий
+    // проверяется точно: «4» не должно проходить на «14» или «16594».
+    const offPlanTile = screen.getByText("Вне планов").parentElement as HTMLElement;
+    expect(within(offPlanTile).getByText("4")).toBeTruthy();
+    expect(within(offPlanTile).getByText("16590 шт.")).toBeTruthy();
 
     // Участок без открытых планов: «—» в обеих долях, а не «0%».
     expect(screen.getAllByText("—").length).toBe(2);
     expect(screen.getByText("Планов нет")).toBeTruthy();
+  });
+
+  it("футер карточки — только работа и ожидание", async () => {
+    renderPage();
+
+    await screen.findByText("Упаковка");
+
+    expect(screen.queryByText("на доске")).toBeNull();
+    expect(screen.queryByText(/^входящие/)).toBeNull();
+    expect(screen.getByText("в работе 5")).toBeTruthy();
+    expect(screen.getByText("ждут 1")).toBeTruthy();
+  });
+
+  it("вне планов нет — плашки нет, плитка показывает нули", async () => {
+    const base = overview();
+    vi.mocked(getPlantOverview).mockResolvedValue(
+      overview({
+        plant: { ...base.plant, off_plan_tasks: 0, off_plan_quantity: "0" },
+        sections: base.sections.map((section) => ({
+          ...section,
+          off_plan_tasks: 0,
+          off_plan_quantity: "0",
+        })),
+      })
+    );
+
+    renderPage();
+
+    await screen.findByText("Упаковка");
+    expect(screen.queryByText(/^вне планов ·/)).toBeNull();
+    const offPlanTile = screen.getByText("Вне планов").parentElement;
+    expect(offPlanTile?.textContent).toContain("0 шт.");
   });
 
   it("карточка ведёт на доску участка", async () => {
