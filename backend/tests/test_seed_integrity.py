@@ -57,7 +57,7 @@ class TestSeedIntegrity:
         """Правило 3: значения флагов обработки не пустые."""
         config = build_plant_config()
         assert config.production.processing_flags.paired.strip()
-        assert config.production.processing_flags.standart.strip()
+        assert config.production.processing_flags.standard.strip()
 
     def test_config_is_immutable_snapshot(self) -> None:
         """Два вызова дают эквивалентный результат (детерминизм)."""

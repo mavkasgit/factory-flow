@@ -60,7 +60,13 @@ function readRecord() {
  * поэтому литерал в этом файле считался бы «использованием», и пробник был бы
  * зелёным всегда. Проверено 2026-11-20: с литералом шаг возвращал exit 0.
  */
-const DEAD_PACKAGE = ["_probe374", "mertvyj", "paket"].join("_");
+const DEAD_PACKAGE = ["_probe374", "mertvyj", "package"].join("_");
+
+/**
+ * Опечатка для пробника тоже собирается из кусков: её литерал в этом файле
+ * шаг `typos` находил бы у себя и краснел на чистом дереве.
+ */
+const PROBE_TYPO = ["te", "h"].join("");
 
 /**
  * `via` — команду шага не выбираем: всегда `gate --only=<шаг>`, чтобы краснел
@@ -135,6 +141,17 @@ const PROBES = [
     ],
     expect: /MD040/i,
     note: "новый Markdown с fence без языка: rumdl отдаёт MD040 и exit 1",
+  },
+  {
+    step: "typos",
+    write: [
+      {
+        path: "_probe357_typos.md",
+        content: `# Пробник #357\n\nЛатинская опечатка: ${PROBE_TYPO}.\n`,
+      },
+    ],
+    expect: new RegExp(PROBE_TYPO, "i"),
+    note: "новый файл с латинской опечаткой: typos печатает её и отдаёт exit 2",
   },
   {
     step: "adr-index",

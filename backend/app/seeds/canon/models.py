@@ -138,7 +138,7 @@ class ProcessingFlags(BaseModel):
     """Значения признаков обработки."""
 
     paired: str = Field(min_length=1)
-    standart: str = Field(min_length=1)
+    standard: str = Field(min_length=1)
 
 
 class SectionDef(BaseModel):

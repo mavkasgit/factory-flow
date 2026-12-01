@@ -18,6 +18,7 @@
 | `pre-commit` | `ruff check --no-fix {staged_files}` | шаг `ruff` гейта |
 | `pre-commit` | `eslint {staged_files}` | шаг `frontend-lint` гейта |
 | `pre-commit` | `npm run check:docs` | шаг `docs-links` гейта |
+| `pre-commit` | `typos` | шаг `typos` гейта: латинские опечатки, allowlist — `_typos.toml` |
 | `pre-push` | `node scripts/ci/pre-push-gate.mjs` | скоуп по `git diff origin/main...HEAD`: docs / backend / frontend / full |
 | `pre-push` | `node scripts/verify-sync.mjs … --optional` | синк shared-файлов с `../hrms`; без соседа — пропуск |
 
@@ -25,7 +26,7 @@
 шаги берут слот `heavy` по отдельности (см. корневой `AGENTS.md`, «Тяжёлые
 команды»). На занятой машине pre-push ждёт слот — это нормальная цена
 последовательного гейта, а не повод пропустить проверку. `pre-commit` слот не
-берёт: ruff/eslint по staged-файлам и `check:docs` — быстрые проверки.
+берёт: ruff/eslint по staged-файлам, `check:docs` и `typos` — быстрые проверки.
 
 ## Сообщение коммита: `commit-msg` на commitlint
 

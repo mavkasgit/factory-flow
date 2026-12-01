@@ -33,6 +33,12 @@ pre-commit:
     docs-links:
       glob: "*.md"
       run: npm run check:docs
+    typos:
+      # Весь корпус, а не staged-файлы: прогон 0,3 с (2026-12-01), а гейт и
+      # pre-push всё равно проверяют дерево целиком — расхождения «в хуке
+      # чисто, в гейте красно» не возникает. Только латиница; allowlist с
+      # причиной на запись — `_typos.toml`. Сети не требует: бинарь из mise.
+      run: typos
 
 commit-msg:
   commands:
