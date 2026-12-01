@@ -155,7 +155,8 @@ export type SectionBoardResponse = {
  * Две доли открытых дневных планов участка (ADR-0081).
  *
  * Общая часть карточки «Обзора» и доски: процент заданий и процент штук.
- * `quantity_*` — Decimal строками; UI печатает их без округления.
+ * `quantity_*` — Decimal строками; UI печатает их целыми штуками через
+ * `fmtQty` — это план и факт задания, а не дробный домен.
  */
 export type SectionPlanProgress = {
   open_plans: number;

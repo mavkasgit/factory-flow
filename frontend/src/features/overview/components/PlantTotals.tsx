@@ -1,5 +1,5 @@
 import type { PlantOverviewTotals } from "@/shared/api/shopfloor";
-import { fmtQtyPrecise } from "@/shared/lib/quantityFormat";
+import { fmtQty } from "@/shared/lib/quantityFormat";
 
 type PlantTotalsProps = {
   plant: PlantOverviewTotals;
@@ -37,7 +37,7 @@ function OffPlanTile({ tasks, quantity }: { tasks: number; quantity: string }) {
         {String(tasks)}
       </div>
       <div className="text-[11px] text-amber-700 tabular-nums">
-        {fmtQtyPrecise(quantity)} шт.
+        {fmtQty(quantity)} шт.
       </div>
     </div>
   );
@@ -75,7 +75,7 @@ export function PlantTotals({ plant }: PlantTotalsProps) {
             </div>
             <ProgressBar width={plant.quantity_done_percent} tone="emerald" />
             <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-              {fmtQtyPrecise(plant.quantity_done)} из {fmtQtyPrecise(plant.quantity_total)} шт.
+              {fmtQty(plant.quantity_done)} из {fmtQty(plant.quantity_total)} шт.
             </div>
           </div>
         </div>

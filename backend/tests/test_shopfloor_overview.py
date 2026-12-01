@@ -414,7 +414,7 @@ async def test_tasks_outside_plans_count_as_workload_but_not_percent(session) ->
     assert card["waiting_tasks"] == 1
 
 
-async def test_off_plan_task_counts_only_in_off_plan_not_in_shares(session) -> None:
+async def test_off_plan_task_is_not_counted_in_shares(session) -> None:
     """Открытое задание без дневного плана — отдельный срез, доли не двигает."""
     fx = await build_operation_route(
         session, sku="OV-NP", stages=[("Участок НП", "production", ["NP_OP"])]
@@ -517,12 +517,13 @@ async def test_warehouse_is_not_off_plan_and_plant_equals_cards(
 
     assert card["off_plan_tasks"] == 1
     assert card["off_plan_quantity"] == "100"
-    assert overview["plant"]["off_plan_tasks"] == 1
-    assert overview["plant"]["off_plan_quantity"] == "100"
+    # Плитка завода — сумма карточек, и по числу заданий, и по количеству.
     assert overview["plant"]["off_plan_tasks"] == sum(
         item["off_plan_tasks"] for item in overview["sections"]
     )
-    assert overview["plant"]["off_plan_quantity"] == "100"
+    assert overview["plant"]["off_plan_quantity"] == str(
+        sum(Decimal(item["off_plan_quantity"]) for item in overview["sections"])
+    )
 
 
 async def test_off_plan_does_not_change_share_numbers(session) -> None:

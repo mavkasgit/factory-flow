@@ -33,7 +33,9 @@ describe("SectionPlanProgress", () => {
     expect(screen.getByText("42 из 130 шт.")).toBeTruthy();
   });
 
-  it("дробный план не округляется до «0 из 1»", () => {
+  it("план и факт печатаются целыми штуками", () => {
+    // Домен количества задания — целые штуки (fmtQty): на реальных данных
+    // planned_quantity целые, а дробный хвост округляется, как на доске.
     render(
       <SectionPlanProgress
         progress={progress({
@@ -44,7 +46,7 @@ describe("SectionPlanProgress", () => {
       />,
     );
 
-    expect(screen.getByText("1,2 из 1,5 шт.")).toBeTruthy();
+    expect(screen.getByText("1 из 2 шт.")).toBeTruthy();
   });
 
   it("без открытых планов не печатает нули как выполнение", () => {

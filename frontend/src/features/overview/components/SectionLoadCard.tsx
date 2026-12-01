@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 
 import type { PlantOverviewSection } from "@/shared/api/shopfloor";
-import { fmtQtyPrecise } from "@/shared/lib/quantityFormat";
+import { fmtQty } from "@/shared/lib/quantityFormat";
 
 import { pluralRu } from "../lib/pluralRu";
 import { sectionIcon } from "../lib/sectionIcons";
@@ -81,7 +81,7 @@ export function SectionLoadCard({ section }: SectionLoadCardProps) {
           </div>
           <div className="mt-1 text-xs text-muted-foreground tabular-nums">
             {hasPlanItems
-              ? `${fmtQtyPrecise(section.quantity_done)} из ${fmtQtyPrecise(section.quantity_total)} шт.`
+              ? `${fmtQty(section.quantity_done)} из ${fmtQty(section.quantity_total)} шт.`
               : "Планов нет"}
           </div>
         </div>
@@ -91,7 +91,7 @@ export function SectionLoadCard({ section }: SectionLoadCardProps) {
         <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 tabular-nums">
           вне планов · {section.off_plan_tasks}{" "}
           {pluralRu(section.off_plan_tasks, "задание", "задания", "заданий")} ·{" "}
-          {fmtQtyPrecise(section.off_plan_quantity)} шт.
+          {fmtQty(section.off_plan_quantity)} шт.
         </div>
       )}
 
@@ -104,7 +104,7 @@ export function SectionLoadCard({ section }: SectionLoadCardProps) {
             {section.top_tasks.map((task) => (
               <li key={task.task_id} className="whitespace-nowrap">
                 <span className="font-medium text-foreground">{task.product_sku}</span>{" "}
-                {fmtQtyPrecise(task.completed_quantity)}/{fmtQtyPrecise(task.planned_quantity)}
+                {fmtQty(task.completed_quantity)}/{fmtQty(task.planned_quantity)}
               </li>
             ))}
           </ul>

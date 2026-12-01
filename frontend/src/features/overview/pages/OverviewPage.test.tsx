@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -189,10 +189,11 @@ describe("OverviewPage", () => {
     expect(screen.getByText("вне планов · 1 задание · 20 шт.")).toBeTruthy();
     expect(screen.getAllByText(/^вне планов ·/).length).toBe(2);
 
-    // Шестая плитка завода: число заданий и штуки под ним.
-    const offPlanTile = screen.getByText("Вне планов").parentElement;
-    expect(offPlanTile?.textContent).toContain("4");
-    expect(offPlanTile?.textContent).toContain("16590 шт.");
+    // Шестая плитка завода: значение — отдельный узел, поэтому число заданий
+    // проверяется точно: «4» не должно проходить на «14» или «16594».
+    const offPlanTile = screen.getByText("Вне планов").parentElement as HTMLElement;
+    expect(within(offPlanTile).getByText("4")).toBeTruthy();
+    expect(within(offPlanTile).getByText("16590 шт.")).toBeTruthy();
 
     // Участок без открытых планов: «—» в обеих долях, а не «0%».
     expect(screen.getAllByText("—").length).toBe(2);

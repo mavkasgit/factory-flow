@@ -1,5 +1,5 @@
 import type { SectionPlanProgress as SectionPlanProgressData } from "@/shared/api/shopfloor";
-import { fmtQtyPrecise } from "@/shared/lib/quantityFormat";
+import { fmtQty } from "@/shared/lib/quantityFormat";
 
 type SectionPlanProgressProps = {
   progress?: SectionPlanProgressData | null;
@@ -38,7 +38,7 @@ export function SectionPlanProgress({ progress }: SectionPlanProgressProps) {
               {progress.quantity_done_percent}%
             </span>
             <span className="text-xs text-muted-foreground tabular-nums">
-              {fmtQtyPrecise(progress.quantity_done)} из {fmtQtyPrecise(progress.quantity_total)} шт.
+              {fmtQty(progress.quantity_done)} из {fmtQty(progress.quantity_total)} шт.
             </span>
           </div>
         </>
