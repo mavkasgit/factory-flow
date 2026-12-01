@@ -21,6 +21,7 @@ import { ImageUploadModal } from "./ImageUploadModal";
 import { ProductSearchMulti } from "./ProductSearchMulti";
 import { ProductDimensionsSection, type ProductDimensionsSectionHandle } from "./ProductDimensionsSection";
 import { ProductPairsSection } from "./ProductPairsSection";
+import { ProductSourceNamesSection } from "./ProductSourceNamesSection";
 import { productPhotoUrl } from "./productPhotoUrl";
 import { deleteProductPhoto, uploadProductPhoto, getErrorMessage } from "@/shared/api/products";
 import { listDimensionTypes } from "../api";
@@ -1583,6 +1584,10 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
             <p className="text-xs text-muted-foreground">
               Пары добавляются после создания артикула — в секции «Пары».
             </p>
+          )}
+
+          {!isCreate && product?.id != null && (
+            <ProductSourceNamesSection productId={product.id} readOnly={readOnly} />
           )}
 
           <div className="space-y-1">
