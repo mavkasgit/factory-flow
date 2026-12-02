@@ -34,6 +34,7 @@
 | [`adr/0080-shiriny-kolonok-predprosmotra-iz-dannykh.md`](adr/0080-shiriny-kolonok-predprosmotra-iz-dannykh.md) | **Ширины колонок из данных** | Адаптивное правило `H_full ≤ H_trunc × 1.05`, пилюли как ограничение, предсказанная высота строки, флаг (#475) |
 | [`adr/0081-obzor-schitaet-tolko-otkrytye-plany.md`](adr/0081-obzor-schitaet-tolko-otkrytye-plany.md) | **Обзор: только открытые планы** | Снимок незакрытого объёма, закрытые планы исчезают, дата плана — не срок (#506–#508) |
 | [`adr/0082-normalnaya-dlina-vniz-do-01m.md`](adr/0082-normalnaya-dlina-vniz-do-01m.md) | **Нормальная длина: вниз до 0,1 м** | Нормальная длина кратна 0,1 м, 1,35 — обрезаемая, сырьевые не округляются, слияние дублей реестра (#511) |
+| [`adr/0090-materializaciya-podobrannogo-marshruta.md`](adr/0090-materializaciya-podobrannogo-marshruta.md) | **Подобранный маршрут материализуется в позицию** | Ячейка, справочник, фильтр и сортировка читают `route_resolved_*`, `route_id` остаётся входом резолва, список точек инвалидации (#548) |
 | [`specs/plant-overview-dashboard.md`](specs/plant-overview-dashboard.md) | **Обзор: спека** | Итог по заводу, карточки участков, передачи в пути, сортировка, контракт ручки (#506–#508) |
 | [`research/column-widths.md`](research/column-widths.md) | **Исследование ширин колонок** | Стенд, профили, H1–H4, `search`, пилюли, рантайм, что отклонено (#475) |
 | [`equivalents-pool-spec.md`](equivalents-pool-spec.md) | **Эквивалентные артикулы** | Общий пул сырья: наличие, выдача, операторский слой (ADR-0073) |

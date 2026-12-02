@@ -1,9 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
-import type { PageLimitOption } from "@/shared/hooks/usePaginatedTableQuery";
+import { MIN_PAGE_LIMIT, type PageLimitOption } from "@/shared/hooks/usePaginatedTableQuery";
 import { PageLimitSelect } from "@/shared/ui/PageLimitSelect";
-
-const MIN_PAGE_LIMIT = 50;
 
 export interface TablePaginationFooterProps {
   page: number;
@@ -33,7 +31,7 @@ export function TablePaginationFooter({
   limitOptions,
   embedded = false,
 }: TablePaginationFooterProps) {
-  if (total <= MIN_PAGE_LIMIT) {
+  if (total < MIN_PAGE_LIMIT) {
     return null;
   }
 

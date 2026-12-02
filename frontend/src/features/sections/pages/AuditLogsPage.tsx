@@ -161,7 +161,8 @@ export function AuditLogsPage() {
   const effectiveSortConfigs = sortConfigs.length > 0 ? sortConfigs : LOG_DEFAULT_SORT;
 
   const pagination = usePaginatedTableQuery({
-    limitOptions: [50, 100],
+    // Потолок `/api/audit-logs` — 500 (#552), поэтому общий выбор [200, 500]
+    // работает как на остальных списках.
     resetPageDeps: [debouncedSearch, statusFilter, dateFrom, dateTo, columnFilters, debouncedColumnSearchQueries, sortConfigs],
   });
   const { page, setPage, limit, setLimit, limitOptions, offset, getTotalPages, getRangeLabel } = pagination;

@@ -33,7 +33,10 @@ async def test_list_returns_items_with_pagination(
     data = resp.json()
     assert data["total"] >= 3
     assert data["page"] == 1
-    assert data["page_size"] == 50
+    # Минимальный размер страницы — 200 (#552): журнал действий пагинируется
+    # своей парой page/page_size, и дефолтные 50 строк — тот же «вижу только
+    # первые 50», что и у списков с limit.
+    assert data["page_size"] == 200
     ids = [item["id"] for item in data["items"]]
     assert ids == sorted(ids, reverse=True)  # сортировка id desc
     first = data["items"][0]

@@ -14,6 +14,14 @@ from app.models.route import (
     SectionOperation,
 )
 from app.models.section import Section
+from app.services.position_route_snapshot import (
+    collect_route_scope_position_ids,
+    refresh_positions_route_snapshots,
+    refresh_route_dependents_route_snapshots,
+    refresh_route_order_route_snapshots,
+    refresh_route_scope_route_snapshots,
+    refresh_selection_reachable_route_snapshots,
+)
 from app.services.route_deletion import (
     count_route_relations,
     delete_route_with_relations,
@@ -271,6 +279,10 @@ async def reorder_routes(payload: ReorderRoutesIn, db: AsyncSession = Depends(ge
         await db.execute(
             update(ProductionRoute).where(ProductionRoute.id == route_id).values(sort_order=idx * 10)
         )
+    # Порядок маршрутов — порядок кандидатов подбора: у позиций без
+    # сохранённого назначения и без профиля подобранный маршрут мог смениться
+    # (#548). Профильные позиции идут по имени/сигнатуре, порядок им не важен.
+    await refresh_route_order_route_snapshots(db)
     await db.commit()
 
 
@@ -339,6 +351,9 @@ async def create_route(payload: RouteCreate, db: AsyncSession = Depends(get_db))
     db.add(route)
     await db.flush()
     await db.refresh(route)
+    # Новый маршрут — новый кандидат подбора: материализованный «Маршрут» у
+    # позиций, которые доходят до подбора, мог измениться (#548).
+    await refresh_selection_reachable_route_snapshots(db)
     # Коммит до ответа: следующий запрос клиента (например, добавление этапа
     # в только что созданный маршрут) обязан увидеть строку. Коммит из
     # `get_db` случается уже после отправки ответа — это гонка (упал E2E
@@ -363,10 +378,22 @@ async def update_route(route_id: int, payload: RouteUpdate, db: AsyncSession = D
         route.name = payload.name
     if payload.description is not None:
         route.description = payload.description
+    was_active = route.is_active
     if payload.is_active is not None:
         route.is_active = payload.is_active
     await db.flush()
     await db.refresh(route)
+    # Имя и активность входят в резолв (#548), но срезы разные. Новое имя —
+    # подпись у тех, кому маршрут уже назначен; деактивация — только у них же
+    # (у остальных ранг оставшихся кандидатов не меняется). Активация же
+    # возвращает кандидата в подбор, и выиграть он может у любой позиции,
+    # доходящей до выбора маршрута.
+    if payload.is_active is not None and payload.is_active and not was_active:
+        await refresh_selection_reachable_route_snapshots(db)
+    elif payload.name is not None or (
+        payload.is_active is not None and was_active != payload.is_active
+    ):
+        await refresh_route_dependents_route_snapshots(db, route_id)
     await db.commit()
     return RouteOut.model_validate(route, from_attributes=True)
 
@@ -421,7 +448,15 @@ async def delete_route(
             detail=warning
         )
 
+    # Позиции, чей резолв смотрит на этот маршрут, надо пересчитать после
+    # удаления: часть из них уборка снесёт, остальным FK сбросит
+    # `route_resolved_id` (`SET NULL`), и значение обязано быть пересобрано
+    # (#548). Список собирается до удаления — после него спрашивать не у чего.
+    affected_position_ids = await collect_route_scope_position_ids(db, route_id)
+
     await delete_route_with_relations(db, route, relations)
+    await db.flush()
+    await refresh_positions_route_snapshots(db, affected_position_ids)
     await db.commit()
 
 
@@ -533,6 +568,9 @@ async def create_route_step(route_id: int, payload: StepCreate, db: AsyncSession
     await db.refresh(stage)
     # Сигнатура маршрута (#214) — по этапам, включая только что добавленный.
     await refresh_route_signature(db, route)
+    # Состав этапов — вход подбора и поиска по идентичности: пересчитываем
+    # материализованный «Маршрут» позиций, которые на него смотрят (#548).
+    await refresh_route_scope_route_snapshots(db, route_id)
     # Коммит до ответа: следующий запрос клиента (или демо-прогон по роуту)
     # обязан увидеть только что добавленный этап.
     await db.commit()
@@ -678,5 +716,6 @@ async def replace_route_steps(route_id: int, payload: list[StepUpdate], db: Asyn
         ))
     # Сигнатура маршрута (#214) — по этапам, которые оператор только что задал.
     await refresh_route_signature(db, route)
+    await refresh_route_scope_route_snapshots(db, route_id)
     await db.commit()
     return result

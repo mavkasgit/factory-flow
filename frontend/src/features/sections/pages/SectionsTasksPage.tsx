@@ -74,6 +74,7 @@ import { PRESET_PROFILES, type GroupingProfile } from "../lib/groupingProfiles";
 import {
   BOARD_SERVER_VALUE_FIELDS,
   buildBoardColumnValuesParams,
+  type BoardQtyApiParam,
   type TaskSortField,
 } from "../lib/boardQueryParams";
 import { boardColumns } from "../lib/boardColumns";
@@ -96,7 +97,7 @@ import { fmtQty, toQtyInteger } from "@/shared/lib/quantityFormat";
  */
 type BoardServerQuery = Pick<
   SectionBoardQueryParams,
-  "search" | "product_sku" | "dimensions" | "sort"
+  "search" | "product_sku" | "dimensions" | BoardQtyApiParam | "sort"
 >;
 const EMPTY_SERVER_QUERY: BoardServerQuery = {};
 

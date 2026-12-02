@@ -44,6 +44,7 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.types import String
 
 from app.api.deps import READER_ROLES, WRITER_ROLES, get_current_user, require_role
+from app.api.pagination import page_limit
 from app.core.database import get_db
 from app.core.sorting import SortClause, apply_sort, parse_sort, sort_items
 from app.domain.dimensions import format_dimensions
@@ -1215,7 +1216,7 @@ async def list_balances(
             "осям и раскрытием rows. Пагинация и total — по выбранному уровню."
         ),
     ),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(require_role(READER_ROLES)),
@@ -1758,7 +1759,7 @@ async def list_transactions(
         default="created_at:desc",
         description="Сортировка через запятую: field:asc|desc, например quantity:desc,created_at:desc",
     ),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(require_role(READER_ROLES)),

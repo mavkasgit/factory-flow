@@ -111,7 +111,7 @@ function Harness({
         onVisibleTaskIdsChange={vi.fn()}
         page={1}
         setPage={vi.fn()}
-        limit={50 as PageLimitOption}
+        limit={200 as PageLimitOption}
         setLimit={vi.fn()}
         totalPages={1}
         rangeLabel=""

@@ -28,6 +28,7 @@ from app.services.hanger_quantity_calc import (
     HangerConfigError,
     compute_paired_hanger_quantity,
 )
+from app.services.position_route_snapshot import refresh_product_route_snapshots
 
 router = APIRouter(prefix="/products", tags=["products"])
 
@@ -313,6 +314,15 @@ async def create_product_pair(
         # Гонка двух симметричных POST: уникальность неупорядоченной пары — 409.
         await db.rollback()
         raise HTTPException(status_code=409, detail="Пара этих артикулов уже существует") from None
+    # Пара меняет выведенный `is_paired_profile` обоих артикулов, а его читают
+    # правила подбора и ответ ручки: перечитываем оба поля, иначе в identity
+    # map остался бы старый False. Материализованный «Маршрут» их позиций
+    # пересчитываем (#548). Ошибка резолва валит запрос вместе с созданием
+    # пары — частичной инвалидации не бывает.
+    await db.refresh(product, ["is_paired_profile"])
+    await db.refresh(partner, ["is_paired_profile"])
+    await refresh_product_route_snapshots(db, product.id)
+    await refresh_product_route_snapshots(db, partner.id)
     return _pair_out(
         pair, product, partner, lengths, raw_lengths_product, raw_lengths_partner
     )
@@ -358,6 +368,9 @@ async def patch_product_pair(
 
     pair.quantity_per_hanger = _manual_by_length(payload.quantity_per_hanger, lengths)
     await db.flush()
+    # Пересчёт «Маршрута» здесь не нужен: ручная норма пары — не поле контекста
+    # правил подбора (`is_paired_profile` меняется только созданием/удалением
+    # пары), и резолв маршрута её не читает.
     return _pair_out(
         pair, product, partner, lengths, raw_lengths_product, raw_lengths_partner
     )
@@ -373,10 +386,20 @@ async def delete_product_pair(
     pair_id: int,
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    await _get_product_or_404(db, product_id)
+    product = await _get_product_or_404(db, product_id)
     pair = await _get_pair_or_404(db, product_id, pair_id)
+    partner_id = pair.product_b_id if pair.product_a_id == product_id else pair.product_a_id
+    partner = await db.get(Product, partner_id)
     await db.delete(pair)
     await db.flush()
+    # Пара исчезла — `is_paired_profile` обоих артикулов мог смениться, а его
+    # читают правила подбора (#548). Перечитываем поле, затем пересчитываем
+    # материализованный «Маршрут» их позиций.
+    await db.refresh(product, ["is_paired_profile"])
+    if partner is not None:
+        await db.refresh(partner, ["is_paired_profile"])
+    await refresh_product_route_snapshots(db, product_id)
+    await refresh_product_route_snapshots(db, partner_id)
 
 
 class ProductPairCatalogOut(BaseModel):

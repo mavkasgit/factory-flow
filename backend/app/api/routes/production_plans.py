@@ -9,12 +9,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import String, cast, or_, select, text
+from sqlalchemy import case as sa_case
 from sqlalchemy import func as sa_func
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import PLAN_WRITER_ROLES, READER_ROLES, get_current_user, require_role
+from app.api.pagination import page_limit
 from app.api.routes.audit_logs import AuditLogOut
 from app.core.config import settings
 from app.core.database import get_db
@@ -53,6 +55,11 @@ from app.services.plan_position_hanger import resolve_positions_hanger
 from app.services.plan_validation import format_validation_error
 from app.services.position_remainders import PositionStockFigures
 from app.services.position_route_batch import resolve_position_routes_batch
+from app.services.position_route_snapshot import (
+    effective_route_view,
+    refresh_position_route_snapshots,
+    route_name_expr,
+)
 from app.services.product_pair_resolver import PairResolutionCache
 from app.services.production_plan_service import (
     BATCH_DELETE_SAFE_ACTION,
@@ -77,7 +84,6 @@ from app.services.production_plan_service import (
     hide_import_batch as hide_import_batch_service,
 )
 from app.services.route_matcher import (
-    ResolvedRouteInfo,
     resolve_position_route,
 )
 from app.services.route_selection import select_route_for_payload
@@ -1445,7 +1451,7 @@ def _source_row_numbers_from_position(position: PlanPosition) -> list[int] | Non
 async def _compute_position_stock_figures(
     db: AsyncSession,
     positions: list[PlanPosition],
-    route_info_by_id: dict[int, ResolvedRouteInfo],
+    route_id_by_position: dict[int, int | None],
 ) -> dict[int, PositionStockFigures]:
     """Три числа индикатора остатка для списка позиций плана (#207).
 
@@ -1453,6 +1459,10 @@ async def _compute_position_stock_figures(
     route_id грузим этапы, считаем «свободно на складах» / «доступно для
     позиции» / «дефицит». Позиция не вычитает сама себя, но чужие позиции
     того же артикула учитываются — поэтому считаем всё разом, без N+1.
+
+    `route_id_by_position` — действующий маршрут строки (снимок резолва), тот
+    же, что уходит в ячейку: индикатор не должен считаться по другому маршруту,
+    чем показан оператору.
     """
     from sqlalchemy.orm import selectinload
 
@@ -1473,9 +1483,9 @@ async def _compute_position_stock_figures(
 
     # Собираем уникальные route_id'ы.
     unique_route_ids = {
-        info.route_id
-        for info in route_info_by_id.values()
-        if info.route_id is not None
+        route_id
+        for route_id in route_id_by_position.values()
+        if route_id is not None
     }
     route_steps_by_route_id: dict[int, list[dict]] = {}
     if unique_route_ids:
@@ -1501,12 +1511,8 @@ async def _compute_position_stock_figures(
     result: dict[int, PositionStockFigures] = {}
     indicator_targets: list[tuple[int, list[int], float]] = []
     for p in positions:
-        info = route_info_by_id.get(p.id)
-        steps = (
-            route_steps_by_route_id.get(info.route_id)
-            if info is not None and info.route_id
-            else None
-        )
+        route_id = route_id_by_position.get(p.id)
+        steps = route_steps_by_route_id.get(route_id) if route_id else None
         if not steps:
             # Нет маршрута — нет и данных о наличии: индикатор не
             # показывается, а не показывается ноль (#207).
@@ -1551,10 +1557,10 @@ _ALL_POSITIONS_SORT_COLUMNS: dict[str, object] = {
     "errors": lambda: sa_func.coalesce(
         sa_func.jsonb_array_length(PlanPosition.validation_errors), 0
     ),
-    # Имя маршрута — join к ProductionRoute по сохранённому назначению позиции
-    # (тот же путь, что у строк плана, #543): у позиции без маршрута значения
-    # нет, и она уходит в конец (_ALL_POSITIONS_SORT_NULLS_LAST_FIELDS).
-    "route": lambda: ProductionRoute.name,
+    # Имя маршрута — материализованный резолв позиции (тот же, что в ячейке и
+    # в фильтре, #548). У позиции без маршрута значения нет, и она уходит в
+    # конец (_ALL_POSITIONS_SORT_NULLS_LAST_FIELDS).
+    "route": lambda: _position_route_name_expr(),
     # Счётчик предупреждений — тот же, что фильтр has_warnings.
     "warnings": lambda: sa_func.coalesce(
         sa_func.jsonb_array_length(PlanPosition.validation_warnings), 0
@@ -1575,20 +1581,6 @@ _ALL_POSITIONS_SORT_NULLS_LAST_FIELDS = ("dimensions", "source_name", "route")
 # Сортировка по умолчанию — порядок строк импорта (тот же, что был до
 # перехода на общий контракт ``?sort=``).
 _ALL_POSITIONS_SORT_DEFAULT = SortClause("source_row_number", "asc")
-
-
-def _apply_all_positions_sort_joins(stmt, sort_clauses: list[SortClause]):
-    """Дотянуть join'ы, нужные выбранной сортировке.
-
-    Маршрут — только ``outerjoin``: позиция без маршрута обязана остаться в
-    выборке (она уходит в конец по ``NULLS LAST``), а связь 1:1 по PK не
-    размножает строки — ``total`` и страницы не меняются.
-    """
-    if any(clause.field == "route" for clause in sort_clauses):
-        stmt = stmt.outerjoin(
-            ProductionRoute, ProductionRoute.id == PlanPosition.route_id
-        )
-    return stmt
 
 
 # Длина/габарит задания позиции в SQL — общий с execution-страницей:
@@ -1612,6 +1604,33 @@ class AllPlanPositionsListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+def _position_route_name_expr():
+    """Имя «Маршрута» — одно значение для фильтра, сортировки и справочника.
+
+    Общее выражение со страницей строк (`position_route_snapshot.route_name_expr`):
+    материализованный резолв (#548) — то же, что печатает ячейка. Строка без
+    материализации (старый INSERT, демо-сид) падает обратно на сохранённое
+    назначение: скалярный подзапрос вместо join — фильтр, сортировка и
+    справочник не должны тянуть второй join к той же таблице.
+    """
+    return route_name_expr(
+        select(ProductionRoute.name)
+        .where(ProductionRoute.id == PlanPosition.route_id)
+        .scalar_subquery()
+    )
+
+
+def _position_route_id_expr():
+    """Действующий ``route_id`` — то же, что у имени выше (для ``has_route``)."""
+    return sa_case(
+        (
+            PlanPosition.route_resolved_at.isnot(None),
+            PlanPosition.route_resolved_id,
+        ),
+        else_=PlanPosition.route_id,
+    )
 
 
 def _apply_all_positions_filters(
@@ -1664,15 +1683,8 @@ def _apply_all_positions_filters(
     if route_name:
         # То же значение, что отдаёт справочник колонки: позиция без маршрута
         # подписана «Не назначен» (`_plan_position_column_value_sources`).
-        # Скалярный подзапрос вместо join — иначе фильтр и сортировка `route`
-        # сделали бы второй join к той же таблице.
-        route_name_expr = (
-            select(ProductionRoute.name)
-            .where(ProductionRoute.id == PlanPosition.route_id)
-            .scalar_subquery()
-        )
         stmt = stmt.where(
-            sa_func.coalesce(route_name_expr, "Не назначен").ilike(
+            sa_func.coalesce(_position_route_name_expr(), "Не назначен").ilike(
                 f"%{route_name}%"
             )
         )
@@ -1688,9 +1700,9 @@ def _apply_all_positions_filters(
             )
 
     if has_route == "yes":
-        stmt = stmt.where(PlanPosition.route_id.is_not(None))
+        stmt = stmt.where(_position_route_id_expr().is_not(None))
     elif has_route == "no":
-        stmt = stmt.where(PlanPosition.route_id.is_(None))
+        stmt = stmt.where(_position_route_id_expr().is_(None))
 
     errors_len = sa_func.coalesce(sa_func.jsonb_array_length(PlanPosition.validation_errors), 0)
     if has_errors == "yes":
@@ -1758,10 +1770,10 @@ def _plan_position_column_value_sources() -> dict[
             "source_name",
         ),
         "route": (
-            # Сохранённое назначение позиции — тот же join, что у сортировки
-            # `route` (#544). Динамически подобранный резолвом маршрут в SQL не
-            # выразить; в планируемых статусах назначение приходит из импорта.
-            sa_func.coalesce(ProductionRoute.name, "Не назначен"),
+            # Материализованный резолв позиции — тот же, что печатает ячейка и
+            # читает фильтр `route_name` (#548). Динамически подобранный маршрут
+            # в SQL не выразить, поэтому он сохраняется в позицию.
+            sa_func.coalesce(_position_route_name_expr(), "Не назначен"),
             column_values.text_value,
             False,
             "route_name",
@@ -1860,11 +1872,10 @@ async def _all_plan_positions_column_values(
     own_filter = _PLAN_COLUMN_VALUE_OWN_FILTERS.get(column)
     if own_filter is not None:
         filters[own_filter] = None
-    # Фильтры списка не исключают позицию без маршрута — outerjoin тем более:
-    # связь 1:1 по PK не размножает строки.
-    stmt = select(PlanPosition).outerjoin(
-        ProductionRoute, ProductionRoute.id == PlanPosition.route_id
-    )
+    # Маршрут читается из самой позиции (материализованный резолв, #548),
+    # поэтому join к `production_routes` больше не нужен: связь 1:1 по PK
+    # ничего не размножала, но была лишним чтением.
+    stmt = select(PlanPosition)
     stmt = _apply_all_positions_filters(stmt, **filters)
     expression, render, skip_empty, _own_filter = (
         _plan_position_column_value_sources()[column]
@@ -1889,6 +1900,10 @@ def _build_plan_position_out(
     from app.services.plan_position_hanger import position_dimensions_for_task
 
     task_dims = position_dimensions_for_task(p)
+    # Все поля маршрута — из одного источника (#548): снимок, а без снимка —
+    # живой резолв. Смешивать нельзя: при пропущенной инвалидации ячейка
+    # показывала один маршрут, а подпись источника — другой.
+    route_view = effective_route_view(p, route_info)
     return PlanPositionOut(
         id=p.id,
         production_plan_id=p.production_plan_id,
@@ -1903,18 +1918,18 @@ def _build_plan_position_out(
         source_row_numbers=_source_row_numbers_from_position(p),
         source_ref=p.source_ref,
         product_id=p.product_id,
-        route_id=route_info.route_id,
+        route_id=route_view.route_id,
         route_profile_id=p.route_profile_id,
-        route_name=route_info.route_name,
-        route_source=route_info.source,
-        route_origin=route_info.route_origin,
-        route_match_quality=route_info.route_match_quality,
-        route_match_reason=route_info.route_match_reason,
-        route_assigned_at=route_info.route_assigned_at.isoformat() if route_info.route_assigned_at else None,
+        route_name=route_view.route_name,
+        route_source=route_view.source,
+        route_origin=route_view.route_origin,
+        route_match_quality=route_view.route_match_quality,
+        route_match_reason=route_view.route_match_reason,
+        route_assigned_at=route_view.route_assigned_at.isoformat() if route_view.route_assigned_at else None,
         route_manual_confirmed_at=(
-            route_info.route_manual_confirmed_at.isoformat() if route_info.route_manual_confirmed_at else None
+            route_view.route_manual_confirmed_at.isoformat() if route_view.route_manual_confirmed_at else None
         ),
-        route_error=route_info.error,
+        route_error=route_view.error,
         raw_excel_row=(p.source_payload or {}).get("raw_excel_row"),
         payload=p.source_payload,
         **figures.as_fields(),
@@ -1938,16 +1953,23 @@ async def _serialize_plan_positions(
     # включает source_payload, поэтому уникален почти всегда и мемоизация
     # не помогала. Результат тот же — по позиции.
     route_info_by_id = await resolve_position_routes_batch(db, positions)
+    # Все поля маршрута ответа — из одного источника (#548): снимок, а при его
+    # отсутствии — живой резолв. Индикатор остатка и норма подвеса читают тот
+    # же действующий маршрут, что уйдёт в ячейку.
+    route_view_by_id = {
+        p.id: effective_route_view(p, route_info_by_id[p.id]) for p in positions
+    }
+    route_id_by_position = {
+        p.id: route_view_by_id[p.id].route_id for p in positions
+    }
 
     stock_figures_by_id = await _compute_position_stock_figures(
-        db, positions, route_info_by_id
+        db, positions, route_id_by_position
     )
     hanger_values = await resolve_positions_hanger(
         db,
         positions,
-        route_ids_by_position={
-            p.id: route_info_by_id[p.id].route_id for p in positions
-        },
+        route_ids_by_position=route_id_by_position,
     )
 
     result: list[PlanPositionOut] = []
@@ -2013,7 +2035,7 @@ async def all_plan_positions(
         default=None,
         description="Comma-separated sort rules: field:asc|desc, e.g. source_row_number:asc,id:asc",
     ),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ) -> AllPlanPositionsListResponse:
@@ -2046,7 +2068,6 @@ async def all_plan_positions(
     # Сортировка разбирается до выполнения запроса: неизвестное поле — 400, а не
     # пустая выборка. Приоритеты слева направо, в конце tiebreaker по PK.
     sort_clauses = parse_sort(sort, default=_ALL_POSITIONS_SORT_DEFAULT)
-    stmt = _apply_all_positions_sort_joins(stmt, sort_clauses)
     stmt = apply_sort(
         stmt,
         sort_clauses,
@@ -2222,6 +2243,11 @@ async def batch_assign_route_global(
             pos.route_assigned_at = now
             pos.route_manual_confirmed_at = now
 
+    # Ячейка, фильтр, сортировка и справочник читают материализованный резолв
+    # (#548). Назначение — руками; сброс (`route_id = NULL`) возвращает позицию
+    # правилам, и материализация обязана это отразить здесь же.
+    await refresh_position_route_snapshots(db, positions)
+
     # Запись лога аудита (назначение маршрута)
     from app.models.audit_log import AuditAction, AuditEntityType
     from app.services.audit_log_service import log_action
@@ -2303,6 +2329,9 @@ async def batch_assign_route(
             pos.route_match_reason = None
             pos.route_assigned_at = now
             pos.route_manual_confirmed_at = now
+
+    # То же, что у глобальной ручки: назначение/сброс — новая точка резолва.
+    await refresh_position_route_snapshots(db, positions)
 
     # Запись лога аудита (назначение маршрута)
     from app.models.audit_log import AuditAction, AuditEntityType

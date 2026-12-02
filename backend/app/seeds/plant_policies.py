@@ -30,6 +30,7 @@ VALIDATION_ERROR_MESSAGES: dict[str, str] = {
     "product_inactive": "Продукт неактивен",
     "product_pair_not_found": "Пара таких профилей не создана в справочнике сырья",
     "route_not_found": "Не найден маршрут для позиции",
+    "route_snapshot_stale": "Сохранённый маршрут позиции устарел: подбор дал другой — позицию нужно пересчитать",
     "no_route_candidate": "Не найден маршрут, удовлетворяющий правилам выбора",
     "route_rule_conflict": "Правила выбора маршрута конфликтуют",
     "route_contains_excluded_step": "Маршрут содержит запрещенный правилами участок",

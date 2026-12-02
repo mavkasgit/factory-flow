@@ -78,7 +78,7 @@ function Harness({ sortConfigs }: { sortConfigs: { field: ExecutionSortField; or
       page={1}
       totalPages={1}
       total={0}
-      limit={50}
+      limit={200}
       onPageChange={vi.fn()}
       onLimitChange={vi.fn()}
       rangeLabel=""

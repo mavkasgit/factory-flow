@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 
-export type PaginatedTableLimit = 50 | 100 | 200 | 500;
+export type PaginatedTableLimit = 200 | 500;
 export type PageLimitOption = PaginatedTableLimit;
 
-const DEFAULT_LIMIT_OPTIONS: readonly PaginatedTableLimit[] = [50, 100, 200, 500];
+/**
+ * Минимальный размер страницы (#552): страница на 50 строк — это и есть
+ * «вижу только первые 50», а не осознанный выбор оператора.
+ */
+export const MIN_PAGE_LIMIT: PaginatedTableLimit = 200;
+
+/**
+ * 1000 в выборе нет: потолки списков — `le=500` (планирование, склад,
+ * передачи, доска, бэкапы, сотрудники, шаблоны импорта), и такой вариант
+ * вернул бы `422` на большинстве экранов, а не большую страницу.
+ */
+export const DEFAULT_LIMIT_OPTIONS: readonly PaginatedTableLimit[] = [MIN_PAGE_LIMIT, 500];
 
 function resolveInitialLimit(
   initialLimit: PaginatedTableLimit,
@@ -30,7 +41,7 @@ export interface UsePaginatedTableQueryOptions {
 export function usePaginatedTableQuery(options: UsePaginatedTableQueryOptions = {}) {
   const {
     initialPage = 1,
-    initialLimit = 50,
+    initialLimit = MIN_PAGE_LIMIT,
     limitOptions = DEFAULT_LIMIT_OPTIONS,
     resetPageDeps = [],
   } = options;

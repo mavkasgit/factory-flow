@@ -138,6 +138,14 @@ export type SectionBoardQueryParams = {
   product_sku?: string;
   /** Фильтр точного совпадения по габариту: JSON-строка (`{"length_mm":2700}`) или `null` для безразмерных. */
   dimensions?: string;
+  /** Фильтр по количеству в целых штуках — как печатает колонка (`fmtQty`). */
+  planned_qty?: number;
+  issued_qty?: number;
+  completed_qty?: number;
+  rejected_qty?: number;
+  transferred_qty?: number;
+  /** «Остаток»: серверное имя то же, что у поля сортировки (`remaining`). */
+  remaining?: number;
   /** Мультисортировка строкой `поле:направление,...` (контракт `app/core/sorting.py`). */
   sort?: string;
   limit?: number;
@@ -373,6 +381,13 @@ export async function getSectionBoard(
   if (params?.search) search.set("search", params.search);
   if (params?.product_sku) search.set("product_sku", params.product_sku);
   if (params?.dimensions) search.set("dimensions", params.dimensions);
+  if (params?.planned_qty != null) search.set("planned_qty", String(params.planned_qty));
+  if (params?.issued_qty != null) search.set("issued_qty", String(params.issued_qty));
+  if (params?.completed_qty != null) search.set("completed_qty", String(params.completed_qty));
+  if (params?.rejected_qty != null) search.set("rejected_qty", String(params.rejected_qty));
+  if (params?.transferred_qty != null)
+    search.set("transferred_qty", String(params.transferred_qty));
+  if (params?.remaining != null) search.set("remaining", String(params.remaining));
   if (params?.sort) search.set("sort", params.sort);
   if (params?.limit != null) search.set("limit", String(params.limit));
   if (params?.offset != null) search.set("offset", String(params.offset));
@@ -392,6 +407,13 @@ export type SectionBoardColumnValuesParams = {
   search?: string;
   product_sku?: string;
   dimensions?: string;
+  /** Соседние фильтры по количествам — сужают домен так же, как фильтр доски. */
+  planned_qty?: number;
+  issued_qty?: number;
+  completed_qty?: number;
+  rejected_qty?: number;
+  transferred_qty?: number;
+  remaining?: number;
   limit?: number;
 };
 
@@ -426,6 +448,13 @@ export async function getSectionBoardColumnValues(
   if (params.search) search.set("search", params.search);
   if (params.product_sku) search.set("product_sku", params.product_sku);
   if (params.dimensions) search.set("dimensions", params.dimensions);
+  if (params.planned_qty != null) search.set("planned_qty", String(params.planned_qty));
+  if (params.issued_qty != null) search.set("issued_qty", String(params.issued_qty));
+  if (params.completed_qty != null) search.set("completed_qty", String(params.completed_qty));
+  if (params.rejected_qty != null) search.set("rejected_qty", String(params.rejected_qty));
+  if (params.transferred_qty != null)
+    search.set("transferred_qty", String(params.transferred_qty));
+  if (params.remaining != null) search.set("remaining", String(params.remaining));
   if (params.limit != null) search.set("limit", String(params.limit));
   const { data } = await apiClient.get<SectionBoardColumnValuesResponse>(
     `/shopfloor/sections/${sectionId}/board/column-values?${search.toString()}`,

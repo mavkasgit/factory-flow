@@ -141,7 +141,7 @@ async def test_history_empty_total_zero(client, session) -> None:
     body = response.json()
     assert body["transfers"] == []
     assert body["total"] == 0
-    assert body["limit"] == 50
+    assert body["limit"] == 200
     assert body["offset"] == 0
 
 

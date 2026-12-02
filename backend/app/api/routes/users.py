@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_role
+from app.api.pagination import page_limit
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.section import Section
@@ -68,7 +69,7 @@ class UsersListOut(BaseModel):
 
 @router.get("", response_model=UsersListOut)
 async def list_users(
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     search: str | None = Query(default=None),
     sort: str | None = Query(

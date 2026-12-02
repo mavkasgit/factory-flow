@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
+from app.api.pagination import page_limit
 from app.core.sorting import SortClause, apply_sort, parse_sort
 from app.models.audit_log import AuditLog
 from app.models.user import User
@@ -221,7 +222,9 @@ class AuditLogsResponse(BaseModel):
 
 @router.get("", response_model=AuditLogsResponse)
 async def get_audit_logs(
-    limit: int = Query(50, ge=1, le=100),
+    # Потолок поднят до минимального размера страницы (#552): экран журнала
+    # шлёт `limit=200`, и прежний `le=100` отбивал его `422`.
+    limit: int = page_limit(),
     offset: int = Query(0, ge=0),
     status: str | None = Query(None),
     section_id: int | None = Query(None),

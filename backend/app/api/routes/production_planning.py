@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import READER_ROLES, WRITER_ROLES, get_current_user, require_role
+from app.api.pagination import page_limit
 from app.core.database import get_db
 from app.domain.dimensions import (
     DIMENSIONLESS_LABEL,
@@ -61,7 +62,15 @@ from app.stock.services import (
 from app.transfers.issue_service import resolve_issue_required
 from app.transfers.services import transfer_send
 
-router = APIRouter(prefix="/production-planning", tags=["execution-control"])
+router = APIRouter(
+    prefix="/production-planning",
+    tags=["execution-control"],
+    # Чтение закрыто на уровне роутера (#550): раньше `GET /rows`, `/overview` и
+    # `/rows/column-values` отвечали анониму 200. Минимум раздела — `READER_ROLES`,
+    # а пишущие ручки ниже объявляют свой, более узкий `WRITER_ROLES`; FastAPI
+    # складывает их, поэтому общий гейт не расширяет мутации.
+    dependencies=[Depends(require_role(list(READER_ROLES)))],
+)
 MANUAL_ROUTE_PASS_PREFIX = "manual_route_pass:"
 
 
@@ -520,7 +529,7 @@ async def list_rows(
         default=None,
         description="Comma-separated sort rules: field:asc|desc, e.g. product_sku:asc,planned_qty:desc",
     ),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     plan_position_id: str | None = Query(default=None, description="Column filter: position id"),
     source_row_number: str | None = Query(default=None, description="Column filter: source row number"),
@@ -1394,7 +1403,6 @@ async def _do_manual_pass(
 @router.post(
     "/rows/{position_id}/issue-preview",
     response_model=IssuePreviewOut,
-    dependencies=[Depends(require_role(list(READER_ROLES)))],
 )
 async def issue_source_preview(
     position_id: int,

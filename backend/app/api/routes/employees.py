@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_role
+from app.api.pagination import page_limit
 from app.core.database import get_db
 from app.models.user import User, UserRole
 from app.schemas.column_values import ColumnValuesOut
@@ -24,7 +25,7 @@ router = APIRouter(prefix="/employees", tags=["employees"])
 
 @router.get("", response_model=EmployeeListOut)
 async def get_employees(
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     search: str | None = Query(default=None),
     sort: str | None = Query(

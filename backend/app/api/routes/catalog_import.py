@@ -56,6 +56,7 @@ from app.services.hanger_quantity_calc import (
 )
 from app.services.import_normalization import sku_loose, sku_loose_sql
 from app.services.photo_copy import copy_photo_if_changed
+from app.services.position_route_snapshot import refresh_product_route_snapshots
 
 router = APIRouter(prefix="/catalog-import", tags=["catalog-import"])
 
@@ -692,18 +693,24 @@ async def _create_product_from_row(db: AsyncSession, row: ParsedCatalogRow) -> N
     await db.flush()
 
 
+#: Поля строки каталога, которые читает резолв маршрута (правила и сборка):
+#: только по ним массовая правка пересчитывает материализованный «Маршрут».
+_ROUTING_CATALOG_FIELDS = frozenset({"name", "is_active", "skip_shot_blast", "is_laminated"})
+
+
 async def _update_product_from_row(
     db: AsyncSession,
     product: Product,
     row: ParsedCatalogRow,
     *,
     current_dimension_values: dict[str, float | None] | None = None,
-) -> bool:
+) -> tuple[bool, bool]:
+    """Применить строку каталога: ``(обновлено, задет резолв маршрута)``."""
     changes = diff_catalog_row(
         product, row, current_dimension_values=current_dimension_values
     )
     if not changes:
-        return False
+        return False, False
 
     # Пары заводятся фазой 2 apply (колонка «Парный профиль»); флаг
     # is_paired_profile по-прежнему выведенный (ADR-0023, #146).
@@ -764,7 +771,10 @@ async def _update_product_from_row(
         product.aliases = changes["aliases"]
         await _enforce_bidirectional_aliases(db, product.id, changes["aliases"], old_aliases=old_aliases)
     await db.flush()
-    return True
+    # Резолв маршрута читает имя, активность и флаги обработки артикула:
+    # массовая правка каталога — точка инвалидации материализованного
+    # «Маршрута» (#548). Второе значение возврата — тронут ли резолв.
+    return True, bool(_ROUTING_CATALOG_FIELDS & set(changes))
 
 
 def _pair_plan(
@@ -1021,6 +1031,9 @@ async def apply_catalog_from_excel(
     skipped = 0
 
     failed_rows: set[int] = set()
+    # Артикулы, чей резолв маршрута задет этой правкой (поля карточки или новые
+    # пары): их материализованный «Маршрут» пересчитывается одной пачкой в конце.
+    route_touched_product_ids: set[int] = set()
     for row in rows:
         if row.sku in batch.ambiguous_skus:
             # Ошибка строки уже лежит в ``errors`` (её добавил парсинг файла).
@@ -1052,15 +1065,19 @@ async def apply_catalog_from_excel(
         if product is None:
             await _create_product_from_row(db, row)
             imported += 1
-        elif await _update_product_from_row(
-            db,
-            product,
-            row,
-            current_dimension_values=batch.dimension_values.get(product.id),
-        ):
-            updated += 1
         else:
-            skipped += 1
+            changed, route_touched = await _update_product_from_row(
+                db,
+                product,
+                row,
+                current_dimension_values=batch.dimension_values.get(product.id),
+            )
+            if changed:
+                updated += 1
+            else:
+                skipped += 1
+            if route_touched:
+                route_touched_product_ids.add(product.id)
 
     # Фаза 2: пары — продукты уже записаны и видны в сессии.
     products_by_sku, _ambiguous_after_apply = await _load_products_by_sku(
@@ -1093,9 +1110,17 @@ async def apply_catalog_from_excel(
                 product_b_id=key[1],
                 quantity_per_hanger={},
             ))
+            # Новая пара меняет выведенный `is_paired_profile` обоих артикулов,
+            # а его читают правила подбора: материализованный «Маршрут» обоих
+            # пересчитываем после flush (#548).
+            route_touched_product_ids.update(key)
             known_pairs.add(key)
             pairs_created += 1
     await db.flush()
+
+    if route_touched_product_ids:
+        for product_id in sorted(route_touched_product_ids):
+            await refresh_product_route_snapshots(db, product_id)
 
     await db.commit()
     return {

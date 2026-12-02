@@ -23,6 +23,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.types import String
 
 from app.api.deps import REFERENCES_READER_ROLES, REFERENCES_WRITER_ROLES, require_role
+from app.api.pagination import page_limit
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.sorting import SortClause, apply_sort, parse_sort
@@ -63,12 +64,16 @@ from app.services.hanger_quantity_calc import (
     compute_sheet_hanger_quantity,
 )
 from app.services.import_normalization import normalize_sku, sku_loose, sku_loose_sql
+from app.services.position_route_snapshot import refresh_product_route_snapshots
 from app.services.product_photo_version import (
     PhotoVersions,
     photo_file_versions,
     photo_versions_for,
 )
-from app.services.route_selection import select_route_for_payload
+from app.services.route_selection import (
+    ROUTING_PRODUCT_FIELDS,
+    select_route_for_payload,
+)
 from app.services.source_names import (
     SourceNameConflictError,
     ensure_source_name,
@@ -192,6 +197,14 @@ class ProductPatch(BaseModel):
     aliases: list[str] | None = None
     processing_flag_codes: list[str] | None = None
     is_laminated: bool | None = None
+
+
+#: Поля карточки, которые читает резолв маршрута позиции (правила подбора и
+#: динамическая сборка). Набор — из контекста правил (`route_selection`), а не
+#: список руками: #548 пересчитывает материализованный «Маршрут» только когда
+#: тронуто одно из них, иначе правка фото/нормы подвеса платила бы за
+#: пересборку маршрутов впустую.
+_ROUTING_PRODUCT_FIELDS = ROUTING_PRODUCT_FIELDS
 
 
 # ─── Состав ГП (#147, #152): нормативные компоненты продукта ────────────────
@@ -962,7 +975,7 @@ async def list_products(
     qty_from: int | None = Query(None),
     qty_to: int | None = Query(None),
     sort: str = Query("sku:asc", description="Comma-separated sort rules: field:asc|desc, e.g. sku:asc,length_mm:desc"),
-    limit: int = Query(50, ge=1, le=2000),
+    limit: int = page_limit(max_value=2000),
     offset: int = Query(0, ge=0),
     include_composition: bool = Query(False, description="Include product composition (состав ГП) in each item (#152)"),
 ) -> ProductsListResponse:
@@ -1081,6 +1094,8 @@ async def product_search_suggestions(
     db: AsyncSession = Depends(get_db),
     q: str = Query(..., min_length=1),
     field: str = Query("sku", pattern="^(sku|name|profile_type|alloy|color)$"),
+    # Исключение из минимального размера страницы 200 (#552): автодополнение
+    # поиска, а не таблица со страницами — свой потолок остаётся.
     limit: int = Query(20, ge=1, le=100),
 ) -> list[str]:
     """Return distinct values for autocomplete."""
@@ -1110,6 +1125,8 @@ async def search_products(
     exclude_sku: str | None = Query(None, description="Exclude this SKU (current product)"),
     exclude_aliases: str | None = Query(None, description="Comma-separated alias SKUs to exclude"),
     paired_only: bool = Query(False, description="Only return paired profiles"),
+    # Исключение из минимального размера страницы 200 (#552): подбор пары в
+    # карточке артикула, а не таблица со страницами.
     limit: int = Query(20, ge=1, le=100),
 ) -> list[AliasSuggestion]:
     """Search products by SKU/name with prefix prioritization."""
@@ -1602,6 +1619,14 @@ async def patch_product(
             encoded = base64.b64encode(",".join(activated).encode()).decode()
             response.headers["X-Activated-Aliases"] = encoded
         await db.flush()
+
+    # Поля артикула читают правила подбора и динамическая сборка маршрута:
+    # правка карточки — точка инвалидации материализованного «Маршрута» (#548).
+    # Правка фотографий/нормы подвеса резолв не меняет, поэтому пересчёт —
+    # только когда тронуто поле из набора выше.
+    if _ROUTING_PRODUCT_FIELDS & payload.model_fields_set:
+        await db.flush()
+        await refresh_product_route_snapshots(db, product_id)
 
     # Коммит ДО ответа — см. пояснение в create_product.
     await db.commit()

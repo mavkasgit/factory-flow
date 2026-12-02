@@ -39,6 +39,7 @@ from app.services.shopfloor.board_row import SectionBoardTaskOut
 from app.services.shopfloor.common import _require_mutable_task
 from app.services.shopfloor.operations_skipped import skip_stage
 from app.services.shopfloor.operations_tasks import return_remainder_to_stock
+from app.services.shopfloor.queries_sections import DEFAULT_BOARD_LIMIT, MAX_BOARD_LIMIT
 from app.services.shopfloor_service import (
     BOARD_COLUMN_VALUE_FIELDS,
     add_defect_item,
@@ -1097,11 +1098,17 @@ async def section_board(
     search: str | None = Query(None, description="ILIKE: product_sku, task id, operation_name"),
     product_sku: str | None = Query(None, description="Column filter: ILIKE on product/source/output sku"),
     dimensions: str | None = Query(None, description="Column filter: exact JSON match on task dimensions, e.g. {\"length_mm\":2700} or null"),
+    planned_qty: Decimal | None = Query(None, description="Column filter: planned quantity, whole pieces"),
+    issued_qty: Decimal | None = Query(None, description="Column filter: issued quantity, whole pieces"),
+    completed_qty: Decimal | None = Query(None, description="Column filter: completed quantity, whole pieces"),
+    rejected_qty: Decimal | None = Query(None, description="Column filter: rejected quantity, whole pieces"),
+    transferred_qty: Decimal | None = Query(None, description="Column filter: transferred quantity, whole pieces"),
+    remaining: Decimal | None = Query(None, description="Column filter: remaining quantity, whole pieces"),
     sort: str | None = Query(
         default=None,
         description="Comma-separated sort rules: field:asc|desc, e.g. sequence:asc,due_date:asc",
     ),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = Query(default=DEFAULT_BOARD_LIMIT, ge=1, le=MAX_BOARD_LIMIT),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
     locked_section_id: int | None = Depends(get_single_window_locked_section_id),
@@ -1128,6 +1135,16 @@ async def section_board(
         search=search,
         product_sku=product_sku,
         dimensions=dimensions,
+        # Пустые фильтры не отсеиваются здесь: сервис принимает None и
+        # пропускает его сам — одна копия правила на доску и её справочник.
+        qty_filters={
+            "planned_qty": planned_qty,
+            "issued_qty": issued_qty,
+            "completed_qty": completed_qty,
+            "rejected_qty": rejected_qty,
+            "transferred_qty": transferred_qty,
+            "remaining": remaining,
+        },
         sort=sort,
         limit=limit,
         offset=offset,
@@ -1145,7 +1162,13 @@ async def section_board_column_values(
     search: str | None = Query(None, description="ILIKE: product_sku, task id, operation_name"),
     product_sku: str | None = Query(None, description="Column filter: ILIKE on product/source/output sku"),
     dimensions: str | None = Query(None, description="Column filter: exact JSON match on task dimensions"),
-    limit: int = Query(default=50, ge=1, le=1000),
+    planned_qty: Decimal | None = Query(None, description="Column filter: planned quantity, whole pieces"),
+    issued_qty: Decimal | None = Query(None, description="Column filter: issued quantity, whole pieces"),
+    completed_qty: Decimal | None = Query(None, description="Column filter: completed quantity, whole pieces"),
+    rejected_qty: Decimal | None = Query(None, description="Column filter: rejected quantity, whole pieces"),
+    transferred_qty: Decimal | None = Query(None, description="Column filter: transferred quantity, whole pieces"),
+    remaining: Decimal | None = Query(None, description="Column filter: remaining quantity, whole pieces"),
+    limit: int = Query(default=1000, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
     locked_section_id: int | None = Depends(get_single_window_locked_section_id),
 ) -> dict:
@@ -1170,6 +1193,14 @@ async def section_board_column_values(
         search=search,
         product_sku=product_sku,
         dimensions=dimensions,
+        qty_filters={
+            "planned_qty": planned_qty,
+            "issued_qty": issued_qty,
+            "completed_qty": completed_qty,
+            "rejected_qty": rejected_qty,
+            "transferred_qty": transferred_qty,
+            "remaining": remaining,
+        },
         limit=limit,
     )
 

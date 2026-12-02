@@ -147,7 +147,7 @@ async def test_admin_passes_backups_gate(
 
     listing = await client.get("/api/backups", headers=headers)
     assert listing.status_code == 200, listing.text
-    assert listing.json() == {"items": [], "total": 0, "limit": 50, "offset": 0}
+    assert listing.json() == {"items": [], "total": 0, "limit": 200, "offset": 0}
 
     config = await client.get("/api/backups/config", headers=headers)
     assert config.status_code == 200, config.text

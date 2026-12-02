@@ -147,7 +147,9 @@ def _blocker_out(b) -> BlockerOut:
 )
 async def list_actions(
     page: int = Query(1, ge=1),
-    page_size: int = Query(50, ge=1, le=500),
+    # Минимальный размер страницы — 200 (#552): журнал действий пагинируется
+    # своей парой page/page_size, и 50 строк — тот же «вижу только первые 50».
+    page_size: int = Query(200, ge=1, le=500),
     action_type: str | None = Query(None),
     status: str | None = Query(None),
     sort: str | None = Query(
