@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { ColumnValuesResponse } from "./columnValues";
 import type { CutLayout } from "./cutLayout";
 import type { ImportOperationStep } from "./stock";
 import type { ShortageStrategy } from "./shopfloor";
@@ -246,6 +247,8 @@ export type AllPlanPositionsParams = {
   validation_status?: string;
   source_sku?: string;
   source_name?: string;
+  /** Имя маршрута; «Не назначен» — позиции без маршрута (как в справочнике). */
+  route_name?: string;
   has_route?: string;
   has_errors?: string;
   has_warnings?: string;
@@ -265,6 +268,40 @@ export type AllPlanPositionsListResponse = {
 export async function allPlanPositions(params?: AllPlanPositionsParams) {
   const { data } = await apiClient.get<AllPlanPositionsListResponse>(
     "/production-plans/all-positions",
+    { params },
+  );
+  return data;
+}
+
+/** Поля колонок «Планирования», для которых сервер отдаёт справочник (#539). */
+export type AllPlanPositionsColumnValueField =
+  | "source_row_number"
+  | "source_sku"
+  | "source_name"
+  | "route"
+  | "status"
+  | "validation_status"
+  | "errors"
+  | "warnings"
+  | "dimensions";
+
+/**
+ * Параметры справочника значений: те же фильтры списка, но без пагинации,
+ * сортировки и `plan_position_id` — они меняют страницу, а не домен.
+ */
+export type AllPlanPositionsColumnValuesParams = Omit<
+  AllPlanPositionsParams,
+  "limit" | "offset" | "sort" | "plan_position_id"
+> & {
+  column: AllPlanPositionsColumnValueField;
+  limit?: number;
+};
+
+export async function getAllPlanPositionsColumnValues(
+  params: AllPlanPositionsColumnValuesParams,
+): Promise<ColumnValuesResponse> {
+  const { data } = await apiClient.get<ColumnValuesResponse>(
+    "/production-plans/all-positions/column-values",
     { params },
   );
   return data;
@@ -732,6 +769,52 @@ export type ProductionPlanningRowsListResponse = {
 export async function listProductionPlanningRows(params?: ListProductionPlanningRowsParams) {
   const { data } = await apiClient.get<ProductionPlanningRowsListResponse>(
     "/production-planning/rows",
+    { params },
+  );
+  return data;
+}
+
+/** Колонка, для которой сервер отдаёт справочник значений попапера (#538). */
+export type ProductionPlanningColumnValueField =
+  | "plan_position_id"
+  | "row"
+  | "sku"
+  | "name"
+  | "qty"
+  | "route"
+  | "status"
+  | "stage"
+  | "dimensions";
+
+/**
+ * Параметры справочника — те же фильтры, что у списка строк, но без
+ * пагинации и сортировки: они меняют страницу, а не домен значений.
+ */
+export type ProductionPlanningColumnValuesParams = Pick<
+  ListProductionPlanningRowsParams,
+  | "section_id"
+  | "plan_position_id"
+  | "source_row_number"
+  | "production_plan_id"
+  | "product_sku"
+  | "source_sku"
+  | "source_name"
+  | "quantity"
+  | "route_name"
+  | "status"
+  | "current_stage_section_name"
+  | "dimensions"
+> & {
+  column: ProductionPlanningColumnValueField;
+  limit?: number;
+  search?: string;
+};
+
+export async function getProductionPlanningColumnValues(
+  params: ProductionPlanningColumnValuesParams,
+): Promise<ColumnValuesResponse> {
+  const { data } = await apiClient.get<ColumnValuesResponse>(
+    "/production-planning/rows/column-values",
     { params },
   );
   return data;

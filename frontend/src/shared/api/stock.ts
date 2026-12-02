@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { ColumnValuesResponse } from "./columnValues";
 import { qualityStateLabels, stockReasonLabels } from "@/shared/lib/generated-labels";
 
 export type QualityState = "GOOD" | "SCRAP" | "REWORK" | "FINAL_SCRAP";
@@ -389,6 +390,99 @@ export async function getStockBalances(
   const qs = search.toString();
   const { data } = await apiClient.get<StockBalancesListResponse>(
     `/stock/balance${qs ? `?${qs}` : ""}`,
+  );
+  return data;
+}
+
+/** Поля колонок остатков, для которых сервер отдаёт справочник (#539). */
+export type StockBalanceColumnValueField =
+  | "sku"
+  | "quantity"
+  | "operations"
+  | "quality"
+  | "location";
+
+/** Поля колонок ленты движений с серверным справочником (#539). */
+export type StockTransactionColumnValueField =
+  | "reason"
+  | "from_location"
+  | "to_location"
+  | "quality_state"
+  | "comment";
+
+/**
+ * Параметры справочника значений: фильтры списка без пагинации и сортировки —
+ * они меняют страницу, а не домен.
+ */
+export type StockBalanceColumnValuesParams = Omit<
+  StockBalancesParams,
+  "sort" | "limit" | "offset"
+> & {
+  column: StockBalanceColumnValueField;
+  limit?: number;
+};
+
+export type StockTransactionColumnValuesParams = Omit<
+  StockTransactionsParams,
+  "sort" | "limit" | "offset"
+> & {
+  column: StockTransactionColumnValueField;
+  limit?: number;
+};
+
+export async function getStockBalanceColumnValues(
+  params: StockBalanceColumnValuesParams,
+): Promise<ColumnValuesResponse> {
+  const search = new URLSearchParams();
+  search.set("column", params.column);
+  if (params.product_id !== undefined) search.set("product_id", String(params.product_id));
+  if (params.location_id !== undefined) search.set("location_id", String(params.location_id));
+  if (params.location_ids?.length) {
+    for (const id of params.location_ids) {
+      search.append("location_ids", String(id));
+    }
+  }
+  if (params.quality_state) search.set("quality_state", toApiQualityState(params.quality_state));
+  if (params.search) search.set("search", params.search);
+  if (params.sku) search.set("sku", params.sku);
+  if (params.quantity) search.set("quantity", params.quantity);
+  if (params.quality) search.set("quality", params.quality);
+  if (params.location) search.set("location", params.location);
+  if (params.operations) search.set("operations", params.operations);
+  if (params.group_by) search.set("group_by", params.group_by);
+  if (params.limit !== undefined) search.set("limit", String(params.limit));
+  const { data } = await apiClient.get<ColumnValuesResponse>(
+    `/stock/balance/column-values?${search.toString()}`,
+  );
+  return data;
+}
+
+export async function getStockTransactionColumnValues(
+  params: StockTransactionColumnValuesParams,
+): Promise<ColumnValuesResponse> {
+  const search = new URLSearchParams();
+  search.set("column", params.column);
+  if (params.product_id !== undefined) search.set("product_id", String(params.product_id));
+  if (params.transfer_id !== undefined) search.set("transfer_id", String(params.transfer_id));
+  if (params.task_id !== undefined) search.set("task_id", String(params.task_id));
+  if (params.reason) {
+    search.set(
+      "reason",
+      typeof params.reason === "string" ? params.reason : toApiStockReason(params.reason),
+    );
+  }
+  if (params.from_location) search.set("from_location", params.from_location);
+  if (params.to_location) search.set("to_location", params.to_location);
+  if (params.quality_state) search.set("quality_state", params.quality_state);
+  if (params.comment) search.set("comment", params.comment);
+  if (params.location_id !== undefined) search.set("location_id", String(params.location_id));
+  if (params.compensating !== undefined) search.set("compensating", String(params.compensating));
+  if (params.search) search.set("search", params.search);
+  if (params.date_from) search.set("date_from", params.date_from);
+  if (params.date_to) search.set("date_to", params.date_to);
+  if (params.limit !== undefined) search.set("limit", String(params.limit));
+  const { data } = await apiClient.get<ColumnValuesResponse>(
+    `/stock/transactions/column-values?${search.toString()}`,
   );
   return data;
 }

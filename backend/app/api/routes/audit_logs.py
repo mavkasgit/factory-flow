@@ -2,7 +2,7 @@ import contextlib
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +12,8 @@ from app.core.sorting import SortClause, apply_sort, parse_sort
 from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.models.work_task import WorkTask
+from app.schemas.column_values import ColumnValuesOut
+from app.services import column_values
 from app.services.audit_log_service import log_action
 
 router = APIRouter(prefix="/audit-logs", tags=["audit-logs"])
@@ -99,6 +101,71 @@ def _apply_audit_log_filters(
             )
         )
     return stmt
+
+
+# ─── Справочник значений колонки (#540) ──────────────────────────────
+#
+# Попапер заполнялся из загруженной страницы, поэтому значение с соседней
+# страницы выглядело несуществующим. Значение — ровно то, что печатает
+# `ColumnSpec.cellValue` (`features/sections/lib/auditColumns.ts`): пустое
+# поле — «—», статус — код, по которому журнал и фильтрует. «Дата и время»
+# справочника не имеет: она фильтруется диапазоном из панели, а не значением.
+_AUDIT_COLUMN_VALUE_EXPRESSIONS: dict[str, object] = {
+    "status": AuditLog.status,
+    "section_name": func.coalesce(AuditLog.section_name, "—"),
+    "product_sku": func.coalesce(AuditLog.product_sku, "—"),
+    "action": func.coalesce(AuditLog.action, "—"),
+    "entity_type": func.coalesce(AuditLog.entity_type, "—"),
+}
+
+#: Колонки, для которых сервер отдаёт справочник значений. Выводится из
+#: таблицы выражений: объявить колонку и не резолвить её нельзя.
+AUDIT_COLUMN_VALUE_FIELDS = frozenset(_AUDIT_COLUMN_VALUE_EXPRESSIONS)
+
+
+async def _audit_log_column_values(
+    db: AsyncSession,
+    *,
+    column: str,
+    limit: int,
+    status: str | None = None,
+    section_id: int | None = None,
+    section_name: str | None = None,
+    product_sku: str | None = None,
+    action: str | None = None,
+    entity_type: str | None = None,
+    user_name: str | None = None,
+    search: str | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+) -> dict:
+    expression = _AUDIT_COLUMN_VALUE_EXPRESSIONS.get(column)
+    if expression is None:
+        raise column_values.UnknownColumnValueField(
+            f"колонка {column!r} не отдаёт справочник значений"
+        )
+    filters = {
+        "status": status,
+        "section_id": section_id,
+        "section_name": section_name,
+        "product_sku": product_sku,
+        "action": action,
+        "entity_type": entity_type,
+        "user_name": user_name,
+        "search": search,
+        "date_from": date_from,
+        "date_to": date_to,
+    }
+    # Параметр фильтра колонки называется так же, как её поле: снимаем его,
+    # чтобы список не схлопывался к уже выбранному значению.
+    filters[column] = None
+    stmt = _apply_audit_log_filters(select(AuditLog), **filters)
+    return await column_values.get_column_values(
+        db,
+        stmt=stmt,
+        value_expr=expression,
+        limit=limit,
+    )
 
 
 class AuditLogOut(BaseModel):
@@ -257,6 +324,54 @@ async def get_audit_logs(
         counts=counts,
         total=total,
     )
+
+
+@router.get("/column-values", response_model=ColumnValuesOut)
+async def get_audit_log_column_values(
+    column: str = Query(
+        description=(
+            "Column field: status | section_name | product_sku | action | entity_type"
+        )
+    ),
+    status: str | None = Query(None),
+    section_id: int | None = Query(None),
+    section_name: str | None = Query(None),
+    product_sku: str | None = Query(None),
+    action: str | None = Query(None),
+    entity_type: str | None = Query(None),
+    user_name: str | None = Query(None),
+    search: str | None = Query(None),
+    date_from: datetime | None = Query(None),
+    date_to: datetime | None = Query(None),
+    limit: int = Query(default=1000, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(get_current_user),
+) -> ColumnValuesOut:
+    """Значения колонки попапера по всей выборке журнала, а не по странице.
+
+    Пагинация и сортировка не принимаются: они меняют страницу, а не домен.
+    Фильтр самой колонки снимается, чтобы список не схлопывался к уже
+    выбранному значению; диапазон дат панели — фильтр списка, он действует.
+    """
+    try:
+        values = await _audit_log_column_values(
+            db,
+            column=column,
+            limit=limit,
+            status=status,
+            section_id=section_id,
+            section_name=section_name,
+            product_sku=product_sku,
+            action=action,
+            entity_type=entity_type,
+            user_name=user_name,
+            search=search,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    except column_values.UnknownColumnValueField as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ColumnValuesOut(**values)
 
 
 @router.get("/entity/{entity_type}/{entity_id}", response_model=list[AuditLogOut])

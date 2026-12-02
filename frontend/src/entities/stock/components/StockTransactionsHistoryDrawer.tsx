@@ -20,17 +20,21 @@ import type { SortConfig } from "@/shared/hooks/useTableQueryEngine";
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
 import {
   getStockTransactions,
+  getStockTransactionColumnValues,
   formatDimensionsLabel,
 } from "@/shared/api/stock";
 import type {
   StockTransactionEntry,
   StockTransactionsListResponse,
   StockTransactionsParams,
+  StockTransactionColumnValueField,
+  StockTransactionColumnValuesParams,
 } from "@/shared/api/stock";
 import { ROW_TONE_STRIPE, ROW_TONE_TEXT, rowToneFill, type RowTone } from "@/shared/lib/rowTones";
 import { cn } from "@/shared/utils/cn";
 import { queryKeys } from "@/shared/api/queryKeys";
-import { buildColumnApiParams, buildColumnFilterValues } from "@/shared/lib/columnSpecs";
+import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
+import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields";
 import { useDebouncedValue } from "@/shared/lib/useDebouncedValue";
 import { isFirstRowsLoad, keepPreviousDataForScope } from "@/shared/lib/tableQueryPlaceholder";
 import { getAriaSort } from "@/shared/lib/multiSort";
@@ -38,7 +42,11 @@ import {
   buildTransactionSortParam,
   type TransactionSortField,
 } from "@/shared/lib/stockSortParams";
-import { getTxCellValue, transactionColumns } from "../lib/transactionColumns";
+import {
+  getTxCellValue,
+  transactionColumns,
+  transactionServerValueField,
+} from "../lib/transactionColumns";
 
 interface StockTransactionsHistoryDrawerProps {
   productId?: number;
@@ -94,6 +102,9 @@ const COLUMN_COUNT = transactionColumns.length + 1;
  * а не пустую сортировку, и он не считается активным фильтром.
  */
 const TX_DEFAULT_SORT: SortConfig<TransactionSortField>[] = [{ field: "date", order: "desc" }];
+
+/** Столько значений попапер рисует; дальше — «показаны первые N из M» (#539). */
+const TX_COLUMN_VALUES_LIMIT = 1000;
 
 export function StockTransactionsHistoryDrawer({
   productId,
@@ -204,6 +215,42 @@ export function StockTransactionsHistoryDrawer({
     ],
   );
 
+  // Справочник значений колонки (#539): запрос по открытию попапера, фильтр
+  // самой колонки снимает общий хук. Пагинация и сортировка ленты не
+  // передаются — они меняют страницу, а не домен (ADR-0044).
+  const { valuesByField, totalByField, loadingByField, onColumnOpenChange } =
+    useColumnValuesForFields<
+      TransactionSortField,
+      StockTransactionColumnValueField,
+      StockTransactionColumnValuesParams
+    >({
+      // У колонок без фильтра («Дата», «Кол-во») попапера нет.
+      valueField: (field) => transactionServerValueField(field) ?? null,
+      columnFilters,
+      columnSearchQueries: debouncedColumnSearchQueries,
+      buildParams: (_field, column, filters, searches) => {
+        const apiParams = buildTxColumnApiParams(filters, searches);
+        return {
+          column,
+          product_id: productId,
+          location_id: locationId,
+          search: debouncedSearch.trim() || undefined,
+          date_from: dateRange.from || undefined,
+          date_to: dateRange.to || undefined,
+          reason: apiParams.reason,
+          from_location: apiParams.from_location,
+          to_location: apiParams.to_location,
+          quality_state: apiParams.quality_state,
+          comment: apiParams.comment,
+          limit: TX_COLUMN_VALUES_LIMIT,
+        };
+      },
+      queryKey: (params) =>
+        queryKeys.stock.transactionColumnValues(params ?? { column: "" }),
+      queryFn: getStockTransactionColumnValues,
+      enabled: open && productId !== undefined,
+    });
+
   // Дерево держится на смене страницы, фильтра и сортировки, но НЕ через смену
   // артикула или склада: они входят в ключ, и placeholder оставил бы проводки
   // прежнего товара в ящике нового (ADR-0044).
@@ -238,13 +285,10 @@ export function StockTransactionsHistoryDrawer({
   const total = data?.total ?? 0;
   const totalPages = getTotalPages(total);
 
-  // Значения для попаперов фильтра — из описания колонок: читатель значения
-  // объявлен в самой колонке (`cellValue`), поэтому список и фильтр берут одно
-  // значение (#322). Колонки без фильтра («Дата», «Кол-во») списка не собирают.
-  const uniqueValues: Partial<Record<TransactionSortField, string[]>> = useMemo(
-    () => buildColumnFilterValues(transactions, transactionColumns),
-    [transactions],
-  );
+  // Значения для попаперов фильтра (#539): сервер отдаёт домен колонки по
+  // всей выборке, а не по загруженной странице. Колонки без фильтра («Дата»,
+  // «Кол-во») списка не собирают.
+  const uniqueValues = valuesByField
 
   /**
    * Ряд фильтров — общий `FiltersPanel` (`compact`): поиск → период, в том же
@@ -321,6 +365,17 @@ export function StockTransactionsHistoryDrawer({
                           column={column}
                           bindColumn={bindColumn}
                           values={column.filterField ? uniqueValues[column.filterField] : undefined}
+                          valuesTotal={
+                            column.filterField
+                              ? totalByField[column.filterField]
+                              : undefined
+                          }
+                          valuesLoading={
+                            column.filterField
+                              ? loadingByField[column.filterField]
+                              : undefined
+                          }
+                          onOpenChange={onColumnOpenChange}
                           currentSorts={sortConfigs}
                           onSortChange={handleSortChange}
                         />

@@ -5,7 +5,8 @@
  * Здесь фиксируется контракт колонок «Ошибки» и «Предупр.» (#328):
  * счётчик предупреждений читается с самой позиции (`validation_warnings`),
  * а сортировка и фильтр «по ошибкам» считаются сервером только по ошибкам —
- * предупреждения в них не подмешиваются.
+ * предупреждения в них не подмешиваются. Сама колонка «Предупреждения»
+ * сортируется отдельным серверным полем `warnings` (#544).
  */
 import { describe, expect, it } from "vitest";
 
@@ -88,8 +89,36 @@ describe("колонка «Ошибки» не смешивается с пре�
     expect(column("errors")?.cellValue!(row)).toBe("1");
   });
 
-  it("предупреждения не получают сортировку: сервер сортирует только по ошибкам", () => {
-    expect(column("warnings")?.sortField).toBeUndefined();
+  it("предупреждения сортируются своим полем, а не полем ошибок", () => {
+    expect(column("warnings")?.sortField).toBe("warnings");
     expect(column("errors")?.sortField).toBe("errors");
+  });
+});
+
+describe("колонка «Маршрут» сортируется по имени маршрута (#544)", () => {
+  it("объявляет sortField route — тот же путь, что у серверного поля", () => {
+    expect(column("route")?.sortField).toBe("route");
+  });
+});
+
+describe("справочник значений колонки (#539)", () => {
+  it("у каждой серверной колонки объявлено поле ручки, у клиентской — нет", () => {
+    for (const spec of planColumns) {
+      if (spec.clientOnly) {
+        // Значение считает экран: список попапера остаётся локальным.
+        expect(spec.serverValueField, spec.label).toBeUndefined();
+      } else {
+        expect(spec.serverValueField, spec.label).toBeTruthy();
+      }
+    }
+  });
+
+  it("«Маршрут» отдаёт справочник по route и фильтрует сервером по имени", () => {
+    // Значение колонки — имя маршрута, и параметр фильтра — то же имя:
+    // конкретный маршрут больше не сужается на клиенте по загруженной странице.
+    expect(column("route")?.serverValueField).toBe("route");
+    expect(column("route")?.apiParam).toBe("route_name");
+    expect(column("route")?.clientOnly).toBeUndefined();
+    expect(column("route")?.mapValue).toBeUndefined();
   });
 });

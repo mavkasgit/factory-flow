@@ -43,6 +43,12 @@ export interface DataTableColumnHeaderProps<
   bindColumn?: (field: Field) => BoundColumn<Field>;
   /** Значения для списка фильтра. Только для фильтруемых колонок. */
   values?: string[];
+  /** Сколько значений в домене до нарезки — попавер скажет об обрезке. */
+  valuesTotal?: number;
+  /** Справочник ещё грузится: попавер пишет «загружаем значения…». */
+  valuesLoading?: boolean;
+  /** Попавер открылся/закрылся: экран грузит справочник по этому сигналу. */
+  onOpenChange?: (field: Field, open: boolean) => void;
   currentSorts?: SortConfig<SortField>[];
   onSortChange?: (field: SortField) => void;
 }
@@ -51,6 +57,9 @@ export function DataTableColumnHeader<Field extends string, SortField extends st
   column,
   bindColumn,
   values,
+  valuesTotal,
+  valuesLoading,
+  onOpenChange,
   currentSorts,
   onSortChange,
 }: DataTableColumnHeaderProps<Field, SortField, Row>) {
@@ -90,6 +99,9 @@ export function DataTableColumnHeader<Field extends string, SortField extends st
       filterable={filterable}
       values={values ?? []}
       valueLabel={valueLabel}
+      valuesTotal={valuesTotal}
+      valuesLoading={valuesLoading}
+      onOpenChange={onOpenChange}
       multiSelect={multiSelect}
       searchFiltersTable={searchFiltersTable}
       {...searchBinding}

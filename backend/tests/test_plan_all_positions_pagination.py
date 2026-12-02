@@ -14,6 +14,8 @@ from app.models.production_plan import (
     ProductionPlan,
     ProductionPlanStatus,
 )
+from app.models.route import ProductionRoute, RouteSelectionRule
+from app.models.section import Section
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -252,6 +254,243 @@ async def test_all_positions_sort_by_source_name_id_and_errors(client, session: 
     )
     assert by_errors_desc.status_code == 200, by_errors_desc.text
     assert [len(pos["errors"]) for pos in by_errors_desc.json()["positions"]] == [2, 1, 0]
+
+
+@pytest.mark.asyncio
+async def test_all_positions_sort_by_route_across_pages_nulls_last(
+    client, session: AsyncSession
+):
+    """`sort=route` — имя маршрута по ВСЕЙ выборке, позиции без маршрута в конце.
+
+    Данных больше лимита (60 против 50), а посев идёт по кругу трёх маршрутов:
+    сортировка внутри одной страницы вернула бы их в исходном порядке. Пустой
+    маршрут — отсутствие значения, а не подпись «Не назначен»: при `desc` в
+    Postgres он по умолчанию уехал бы наверх.
+    """
+    product = await _make_product(session, "PLAN-ROUTE-SORT")
+    routes = [
+        ProductionRoute(name=f"Route {suffix}", is_active=True)
+        for suffix in ("AAA", "MMM", "ZZZ")
+    ]
+    # Активные маршруты подбираются позиции без сохранённого назначения, и
+    # тогда «нет маршрута» не проверить. Правило требует раздел, которого у
+    # тестовых маршрутов нет: подбор не находит кандидата.
+    missing_section = Section(
+        code="PLAN-ROUTE-SORT-ONLY",
+        name="ROUTE-SORT only",
+        type="production",
+        is_active=True,
+    )
+    session.add_all([*routes, missing_section])
+    await session.flush()
+    session.add(
+        RouteSelectionRule(
+            code="plan-route-sort-no-candidate",
+            name="No candidate",
+            profile_id=None,
+            priority=100,
+            phase="route_select",
+            conditions=[],
+            actions=[
+                {
+                    "action": "require_section",
+                    "section_code": "PLAN-ROUTE-SORT-ONLY",
+                }
+            ],
+        )
+    )
+    await session.flush()
+
+    plan = await _make_plan(session, plan_no="PLAN-ROUTE-SORT")
+    # 55 позиций на трёх маршрутах и 5 без маршрута — всего 60, больше лимита.
+    for index in range(60):
+        route_id = routes[index % len(routes)].id if index < 55 else None
+        session.add(
+            PlanPosition(
+                production_plan_id=plan.id,
+                product_id=product.id,
+                source_type=PlanSourceType.manual,
+                source_sku=f"PLAN-ROUTE-SORT-{index:03d}",
+                source_name=f"Position {index:03d}",
+                quantity=Decimal(10),
+                source_payload={},
+                status=PlanPositionStatus.draft,
+                validation_status=PlanPositionValidationStatus.valid,
+                validation_errors=[],
+                route_id=route_id,
+                source_row_number=index + 1,
+                period_start=plan.period_start,
+                period_end=plan.period_end,
+                has_pack_ops=False,
+            )
+        )
+    await session.commit()
+
+    async def fetch(order: str) -> list[dict]:
+        rows: list[dict] = []
+        for offset in (0, 50):
+            resp = await client.get(
+                "/api/production-plans/all-positions"
+                f"?sort=route:{order}&limit=50&offset={offset}"
+            )
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+            assert body["total"] == 60
+            rows.extend(body["positions"])
+        return rows
+
+    ascending = await fetch("asc")
+    # Join к маршруту не должен размножать строки: 60 позиций — 60 id.
+    assert len({row["id"] for row in ascending}) == 60
+    assert [row["route_name"] for row in ascending] == (
+        ["Route AAA"] * 19 + ["Route MMM"] * 18 + ["Route ZZZ"] * 18 + [None] * 5
+    )
+
+    descending = await fetch("desc")
+    assert len({row["id"] for row in descending}) == 60
+    assert [row["route_name"] for row in descending] == (
+        ["Route ZZZ"] * 18 + ["Route MMM"] * 18 + ["Route AAA"] * 19 + [None] * 5
+    )
+
+
+@pytest.mark.asyncio
+async def test_all_positions_filter_by_route_name_across_pages(
+    client, session: AsyncSession
+):
+    """`route_name` фильтрует по имени по всей выборке, а не по странице.
+
+    Данных больше лимита, и маршрут назначен только последним пяти позициям:
+    на первой странице таких строк нет. Фильтр, применённый к загруженной
+    странице, вернул бы пустую таблицу. «Не назначен» — та же подпись, что у
+    справочника колонки, и она находит позиции без назначения.
+    """
+    product = await _make_product(session, "PLAN-ROUTE-FILTER")
+    route = ProductionRoute(name="Route LATE", is_active=True)
+    # Активные маршруты подбираются позиции без сохранённого назначения, и
+    # тогда «Не назначен» не проверить: правило требует раздел, которого у
+    # тестового маршрута нет.
+    missing_section = Section(
+        code="PLAN-ROUTE-FILTER-ONLY",
+        name="ROUTE-FILTER only",
+        type="production",
+        is_active=True,
+    )
+    session.add_all([route, missing_section])
+    await session.flush()
+    session.add(
+        RouteSelectionRule(
+            code="plan-route-filter-no-candidate",
+            name="No candidate",
+            profile_id=None,
+            priority=100,
+            phase="route_select",
+            conditions=[],
+            actions=[
+                {
+                    "action": "require_section",
+                    "section_code": "PLAN-ROUTE-FILTER-ONLY",
+                }
+            ],
+        )
+    )
+    await session.flush()
+
+    plan = await _make_plan(session, plan_no="PLAN-ROUTE-FILTER")
+    for index in range(60):
+        session.add(
+            PlanPosition(
+                production_plan_id=plan.id,
+                product_id=product.id,
+                source_type=PlanSourceType.manual,
+                source_sku=f"PLAN-ROUTE-FILTER-{index:03d}",
+                source_name=f"Position {index:03d}",
+                quantity=Decimal(10),
+                source_payload={},
+                status=PlanPositionStatus.draft,
+                validation_status=PlanPositionValidationStatus.valid,
+                validation_errors=[],
+                route_id=route.id if index >= 55 else None,
+                source_row_number=index + 1,
+                period_start=plan.period_start,
+                period_end=plan.period_end,
+                has_pack_ops=False,
+            )
+        )
+    await session.commit()
+
+    first_page = await client.get(
+        "/api/production-plans/all-positions?limit=50&offset=0"
+    )
+    assert first_page.status_code == 200, first_page.text
+    assert all(row["route_name"] is None for row in first_page.json()["positions"])
+
+    assigned = await client.get(
+        "/api/production-plans/all-positions",
+        params={"route_name": "Route LATE", "limit": 50},
+    )
+    assert assigned.status_code == 200, assigned.text
+    body = assigned.json()
+    assert body["total"] == 5
+    assert {row["route_name"] for row in body["positions"]} == {"Route LATE"}
+
+    unassigned = await client.get(
+        "/api/production-plans/all-positions",
+        params={"route_name": "Не назначен", "limit": 100},
+    )
+    assert unassigned.status_code == 200, unassigned.text
+    unassigned_body = unassigned.json()
+    assert unassigned_body["total"] == 55
+    assert all(row["route_name"] is None for row in unassigned_body["positions"])
+
+
+@pytest.mark.asyncio
+async def test_all_positions_sort_by_warnings_count(client, session: AsyncSession):
+    """`sort=warnings` — по числу предупреждений, тому же счётчику, что у `has_warnings`.
+
+    Данных больше страницы (61 против 50): сортировка внутри одной страницы
+    вернула бы исходный порядок, поэтому порядок проверяется через две страницы.
+    """
+    plan = await _make_plan(session, plan_no="PLAN-WARN-SORT")
+    for index in range(61):
+        product = await _make_product(session, f"PLAN-WARN-SORT-{index:03d}")
+        count = index % 4
+        session.add(
+            PlanPosition(
+                production_plan_id=plan.id,
+                product_id=product.id,
+                source_type=PlanSourceType.manual,
+                source_sku=f"PLAN-WARN-SORT-{index:03d}",
+                source_name=f"Position {index:03d}",
+                quantity=Decimal(1),
+                source_payload={},
+                status=PlanPositionStatus.draft,
+                validation_status=PlanPositionValidationStatus.valid,
+                validation_errors=[],
+                validation_warnings=[f"warning_{n}" for n in range(count)],
+                source_row_number=index + 1,
+                period_start=plan.period_start,
+                period_end=plan.period_end,
+                has_pack_ops=False,
+            )
+        )
+    await session.commit()
+
+    async def fetch(order: str) -> list[int]:
+        counts: list[int] = []
+        for offset in (0, 50):
+            resp = await client.get(
+                "/api/production-plans/all-positions",
+                params={"sort": f"warnings:{order}", "limit": 50, "offset": offset},
+            )
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+            assert body["total"] == 61
+            counts.extend(len(pos["validation_warnings"]) for pos in body["positions"])
+        return counts
+
+    # 61 позиция, счётчики идут по кругу 0..3: 3 — 15, 2 — 15, 1 — 15, 0 — 16.
+    assert await fetch("desc") == [3] * 15 + [2] * 15 + [1] * 15 + [0] * 16
+    assert await fetch("asc") == [0] * 16 + [1] * 15 + [2] * 15 + [3] * 15
 
 
 @pytest.mark.asyncio

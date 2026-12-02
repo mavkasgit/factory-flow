@@ -12,14 +12,23 @@ import {
 } from "@/shared/ui"
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable"
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery"
+import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields"
 import type { SortConfig } from "@/shared/hooks/useTableQueryEngine"
-import { buildColumnApiParams, buildColumnFilterValues } from "@/shared/lib/columnSpecs"
+import { buildColumnApiParams } from "@/shared/lib/columnSpecs"
 import { getAriaSort } from "@/shared/lib/multiSort"
 import { useDebouncedValue } from "@/shared/lib/useDebouncedValue"
 import { buildSortParam } from "@/shared/lib/sortQueryParam"
 import { queryKeys } from "@/shared/api/queryKeys"
-import { listEmployees, type Employee, type ListEmployeesParams } from "../api"
 import {
+  getEmployeeColumnValues,
+  listEmployees,
+  type Employee,
+  type EmployeeColumnValueField,
+  type EmployeeColumnValuesParams,
+  type ListEmployeesParams,
+} from "../api"
+import {
+  employeeColumnValueField,
   employeeColumns,
   EMPLOYEE_SORT_FIELD_TO_API,
   type EmployeeSortField,
@@ -36,6 +45,9 @@ const headerCellClass = `${DATA_TABLE_STYLES.headerRow} ${DATA_TABLE_STYLES.head
  * строка `sort` дают один и тот же порядок строк.
  */
 const DEFAULT_SORT: SortConfig<EmployeeSortField>[] = [{ field: "name", order: "asc" }]
+
+/** Лимит справочника: потолок сервера, в поповере видно обрезку по `total`. */
+const EMPLOYEE_COLUMN_VALUES_LIMIT = 1000
 
 /**
  * Параметры запроса по отфильтрованным колонкам — из описания колонок, а не
@@ -67,7 +79,6 @@ export function HrmsEmployeesTable({
   const {
     bindColumn,
     columnFilters,
-    columnSearchQueries,
     debouncedColumnSearchQueries,
     sortConfigs,
     handleSort,
@@ -84,6 +95,31 @@ export function HrmsEmployeesTable({
     () => buildEmployeeColumnApiParams(columnFilters, debouncedColumnSearchQueries),
     [columnFilters, debouncedColumnSearchQueries],
   )
+
+  // Справочник значений колонки (#540): запрос уходит по открытию попапера.
+  // Фильтр самой колонки снимает общий хук, пагинация и сортировка списка не
+  // передаются, `enabled` не даёт запросу уйти до открытия (ADR-0044).
+  const { valuesByField, totalByField, loadingByField, onColumnOpenChange } =
+    useColumnValuesForFields<
+      EmployeeSortField,
+      EmployeeColumnValueField,
+      EmployeeColumnValuesParams
+    >({
+      // Поле колонки хранится и в состоянии попапера, и в картах значений —
+      // тип больше не обещает `EmployeeSortField`, которого там не бывает.
+      valueField: employeeColumnValueField,
+      columnFilters,
+      columnSearchQueries: debouncedColumnSearchQueries,
+      buildParams: (_field, column, filters, searches) => ({
+        column,
+        ...buildEmployeeColumnApiParams(filters, searches),
+        search: debouncedSearch.trim() || undefined,
+        limit: EMPLOYEE_COLUMN_VALUES_LIMIT,
+      }),
+      queryKey: (params) =>
+        queryKeys.employees.columnValues(params ?? { column: "department" }),
+      queryFn: getEmployeeColumnValues,
+    })
 
 
   const pagination = usePaginatedTableQuery({
@@ -131,14 +167,11 @@ export function HrmsEmployeesTable({
   const totalPages = pagination.getTotalPages(total)
 
   /**
-   * Значения поповера — только для фильтруемых колонок, и берутся из описания:
-   * остальные четыре колонки сервер не фильтрует (см. `employeeColumns`), и
-   * список их значений был бы посчитан и ни разу не показан.
+   * Значения попапера — с сервера по всей выборке, а не из загруженной
+   * страницы (#540): значение с соседней страницы иначе выглядит
+   * несуществующим. Обрезка лимитом видна по `total`.
    */
-  const uniqueValues = useMemo(
-    () => buildColumnFilterValues(employees, employeeColumns),
-    [employees],
-  )
+  const uniqueValues = valuesByField
 
   if (!isPending && total === 0 && !search.trim() && !hasTableFiltersActive) {
     return (
@@ -184,7 +217,18 @@ export function HrmsEmployeesTable({
                   <DataTableColumnHeader<EmployeeSortField, EmployeeSortField, Employee>
                     column={column}
                     bindColumn={bindColumn}
-                    values={uniqueValues[column.id]}
+                    values={column.filterField ? uniqueValues[column.filterField] : undefined}
+                    valuesTotal={
+                      column.filterField
+                        ? totalByField[column.filterField]
+                        : undefined
+                    }
+                    valuesLoading={
+                      column.filterField
+                        ? loadingByField[column.filterField]
+                        : undefined
+                    }
+                    onOpenChange={onColumnOpenChange}
                     currentSorts={sortConfigs}
                     onSortChange={handleSort}
                   />

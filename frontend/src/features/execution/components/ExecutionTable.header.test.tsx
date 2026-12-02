@@ -96,8 +96,18 @@ function headerCell(label: string): HTMLElement {
 
 describe("ExecutionTable: сортируемые колонки", () => {
   // Явный список: сверка с возможностями API, а не с текущим конфигом колонок.
-  const SORTABLE_LABELS = ["№ / План", "Артикул", "Кол-во", "Размер", "Статус", "Этап"];
-  const UNSORTABLE_LABELS = ["ID", "Наименование", "Маршрут"];
+  const SORTABLE_LABELS = [
+    "№ / План",
+    "Артикул",
+    "Кол-во",
+    "Размер",
+    "Наименование",
+    "Маршрут",
+    "Статус",
+    "Этап",
+  ];
+  // ID — решение владельца: без стрелки, хотя сервер поле и понимает (#543).
+  const UNSORTABLE_LABELS = ["ID"];
 
   it("не рисует кнопку сортировки у колонок, которые сервер не сортирует", () => {
     render(<Harness sortConfigs={[]} />);
@@ -121,9 +131,9 @@ describe("ExecutionTable: сортируемые колонки", () => {
   });
 
   it("не показывает состояние сортировки у несортируемой колонки, даже если оно есть в конфиге", () => {
-    render(<Harness sortConfigs={[{ field: "route", order: "desc" }]} />);
+    render(<Harness sortConfigs={[{ field: "id", order: "desc" }]} />);
 
-    const cell = headerCell("Маршрут");
+    const cell = headerCell("ID");
     expect(within(cell).queryByRole("button", { name: /, сортировка/ })).toBeNull();
     expect(cell.getAttribute("aria-sort")).toBeNull();
   });

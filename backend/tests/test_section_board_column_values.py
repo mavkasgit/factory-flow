@@ -107,6 +107,7 @@ async def test_column_values_not_capped_by_board_page(auth_client, session: Asyn
     body = response.json()
     assert body["column"] == "product_sku"
     assert body["truncated"] is False
+    assert body["total"] == 60
     assert len(body["values"]) == 60
     assert body["values"] == sorted(body["values"])
 
@@ -181,6 +182,7 @@ async def test_column_values_limit_cuts_from_top(auth_client, session: AsyncSess
     ).json()
     assert body["values"] == ["CV-CAP-0000", "CV-CAP-0001"]
     assert body["limit"] == 2
+    assert body["total"] == 5
     assert body["truncated"] is True
 
 
@@ -214,6 +216,16 @@ async def test_column_values_reject_unknown_column(auth_client) -> None:
     )
     assert response.status_code == 400
     assert "справочник" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_column_values_limit_contract(auth_client) -> None:
+    """Лимит — 1..1000, как у остальных справочников: 1001 — 422, не нарезка."""
+    response = await auth_client.get(
+        "/api/shopfloor/sections/1/board/column-values",
+        params={"column": "product_sku", "limit": 1001},
+    )
+    assert response.status_code == 422, response.text
 
 
 @pytest.mark.asyncio

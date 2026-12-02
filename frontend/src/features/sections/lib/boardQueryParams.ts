@@ -23,16 +23,22 @@ export type TaskSortField =
  * Колонки доски, сортируемые сервером, и их поля в ORDER BY бэкенда
  * (`shopfloor/sections/{id}/board`).
  *
- * Числовые колонки (план, выдано, остаток и прочие количества) в таблице
- * отсутствуют: сервер отдаёт их из кэша задания, сортировать их в SQL нечем —
- * их сортирует клиент поверх ответа. Подставлять вместо них `sequence`
- * нельзя: оператор кликнул «План» и увидел перестановку по номеру задания.
+ * Числовые колонки сортируются по кэшу строки плана (`SectionPlanLine.cached_*`),
+ * которым сервер уже владеет, — по всей выборке, а не по загруженной странице.
+ * «План» — `WorkTask.planned_quantity`: это собственное количество задания.
+ * Остаток называется `remaining` (дефолт доски), поэтому не `remaining_qty`.
  */
 export const TASK_SORT_FIELD_TO_API = {
   sequence: "sequence",
   productSku: "product_sku",
   status: "status",
   dimensions: "dimensions",
+  plannedQty: "planned_qty",
+  issuedQty: "issued_qty",
+  completedQty: "completed_qty",
+  transferredQty: "transferred_qty",
+  rejectedQty: "rejected_qty",
+  remainingQty: "remaining",
 } as const;
 
 export type TaskServerSortApiField = (typeof TASK_SORT_FIELD_TO_API)[keyof typeof TASK_SORT_FIELD_TO_API];
@@ -68,11 +74,10 @@ export function buildBoardColumnApiParams(
 
 /**
  * Параметры доски, которые уходят на сервер. Сортировка собирается в одну
- * строку `sort` по всем выбранным приоритетам; колонки, которые сервер
- * сортировать не умеет (числовые количества, остаток), в строку не попадают —
- * их сортирует клиент поверх ответа (см. `sortedTasks` в SectionTasksBoard).
- * Если среди приоритетов нет ни одного серверного поля, `sort` не уходит
- * вовсе и действует дефолт сервера — подменять его чужим полем нельзя.
+ * строку `sort` по всем выбранным приоритетам. Числовые колонки сортирует
+ * сервер по кэшу строки плана — их порядок приходит уже готовым, клиент
+ * массив не переставляет. Если приоритетов нет, `sort` не уходит вовсе и
+ * действует дефолт сервера — подменять его чужим полем нельзя.
  */
 export function buildBoardServerQueryParams(opts: {
   search?: string;
@@ -101,7 +106,7 @@ export function buildBoardServerQueryParams(opts: {
 export const BOARD_SERVER_VALUE_FIELDS: readonly TaskSortField[] = ["productSku", "dimensions"];
 
 /** Сколько значений справочника запрашивать: срез сверху, признак — `truncated`. */
-export const BOARD_COLUMN_VALUES_LIMIT = 200;
+export const BOARD_COLUMN_VALUES_LIMIT = 1000;
 
 /**
  * Параметры запроса справочника значений колонки: те же фильтры, что у доски

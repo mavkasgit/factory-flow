@@ -110,6 +110,20 @@ React 18.3 + TypeScript + Vite + Tailwind CSS + shadcn/ui + TanStack Query/Virtu
 - **Род значения** объявляет `paramKind` (`"string" | "number" | "boolean"`), а
   приводит `buildTypedColumnApiParams`. Ослаблять контракт до
   `number | string` и приводить значения руками на экране — нельзя.
+- **Список попапера — с сервера, а не из загруженной страницы.** Источник —
+  ручка `…/column-values` списка: оркестровку (какая колонка открыта, снятие её
+  фильтра, карты значений) держит `useColumnValuesForFields`
+  ([`useColumnValuesForFields.ts`](src/shared/hooks/useColumnValuesForFields.ts)),
+  сам запрос — `useColumnValues`
+  ([`useColumnValues.ts`](src/shared/hooks/useColumnValues.ts)). Копия
+  оркестровки на экране — нельзя: восемь экранов уже разошлись деталями
+  (ADR-0044). Клиент не собирает домен из строк, которые успел загрузить.
+  `buildColumnFilterValues(rows, …)`
+  допустим только для непагинированных списков и `clientOnly`-колонок — там
+  фильтр применяется к тем же загруженным строкам. Учитываются фильтры списка,
+  не учитываются пагинация и фильтр самой колонки; значение списка — `cellValue`;
+  обрезка видна («показаны первые N из M»), пока справочник едет — «загружаем
+  значения…». [ADR-0044](../docs/adr/0044-popaver-kolonki-tekst-i-znachenie.md).
 - **Порядок группированных списков** — количество убыв., но одинаковые
   артикулы рядом: [`clusterByArticle.ts`](src/shared/lib/clusterByArticle.ts)
   (доска `SectionTasksBoard`, «Готово к передаче» `groupReadyTransfers`,

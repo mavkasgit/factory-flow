@@ -10,7 +10,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BOARD_COLUMN_VALUES_LIMIT,
   buildBoardColumnApiParams,
+  buildBoardColumnValuesParams,
   buildBoardServerQueryParams,
   isServerSortField,
   mapTaskSortFieldToApi,
@@ -35,20 +37,16 @@ describe("mapTaskSortFieldToApi", () => {
     expect(mapTaskSortFieldToApi("dimensions")).toBe("dimensions");
   });
 
-  it("количества дают undefined, а не подменяются серверным полем", () => {
-    // Количества сервер не сортирует: они лежат в кэше задания. Подставить
-    // вместо них `sequence` нельзя — оператор кликнул «План», а строки
-    // переставились по номеру задания.
-    for (const field of [
-      "plannedQty",
-      "issuedQty",
-      "completedQty",
-      "transferredQty",
-      "rejectedQty",
-      "remainingQty",
-    ] as const) {
-      expect(mapTaskSortFieldToApi(field), `колонка ${field} не сортируется сервером`).toBeUndefined();
-    }
+  it("числовые колонки мапятся на кэш строки плана, а не на sequence", () => {
+    // Доска отдаёт количества из кэша задания, а ORDER BY идёт по кэшу строки
+    // плана (`SectionPlanLine.cached_*`): подставлять `sequence` нельзя —
+    // оператор кликнул «План», а строки переставились по номеру задания.
+    expect(mapTaskSortFieldToApi("plannedQty")).toBe("planned_qty");
+    expect(mapTaskSortFieldToApi("issuedQty")).toBe("issued_qty");
+    expect(mapTaskSortFieldToApi("completedQty")).toBe("completed_qty");
+    expect(mapTaskSortFieldToApi("transferredQty")).toBe("transferred_qty");
+    expect(mapTaskSortFieldToApi("rejectedQty")).toBe("rejected_qty");
+    expect(mapTaskSortFieldToApi("remainingQty")).toBe("remaining");
   });
 
   it("isServerSortField совпадает с наличием серверного поля", () => {
@@ -70,25 +68,22 @@ describe("buildBoardServerQueryParams", () => {
     expect(
       buildParams([
         { field: "productSku", order: "asc" },
-        { field: "status", order: "desc" },
+        { field: "issuedQty", order: "desc" },
         { field: "dimensions", order: "asc" },
       ]).sort,
-    ).toBe("product_sku:asc,status:desc,dimensions:asc");
+    ).toBe("product_sku:asc,issued_qty:desc,dimensions:asc");
   });
 
-  it("клиентские колонки в строку сортировки не попадают", () => {
+  it("числовая колонка уезжает в строку сортировки, а не режется на клиенте", () => {
     expect(
       buildParams([
         { field: "plannedQty", order: "desc" },
         { field: "productSku", order: "asc" },
       ]).sort,
-    ).toBe("product_sku:asc");
+    ).toBe("planned_qty:desc,product_sku:asc");
   });
 
-  it("только клиентские колонки — сортировка не уезжает вовсе, дефолт сервера", () => {
-    // Сервер получает свой дефолт, а выбранную колонку сортирует клиент
-    // поверх ответа (sortedTasks в SectionTasksBoard).
-    expect(buildParams([{ field: "plannedQty", order: "desc" }]).sort).toBeUndefined();
+  it("без выбранных приоритетов сортировка не уезжает — действует дефолт сервера", () => {
     expect(buildParams([]).sort).toBeUndefined();
   });
 
@@ -160,5 +155,19 @@ describe("параметры фильтров колонок доски", () => 
     );
 
     expect(Object.keys(all).sort()).toEqual(["dimensions", "product_sku"]);
+  });
+});
+
+describe("справочник колонки доски", () => {
+  it("запрашивает до 1000 значений — один потолок с ручкой и попапером", () => {
+    // D1: справочник не обрезается на 200, а показывает срез сверху и
+    // предупреждает об обрезке строкой «показаны первые N из M».
+    expect(BOARD_COLUMN_VALUES_LIMIT).toBe(1000);
+    expect(
+      buildBoardColumnValuesParams({
+        column: "product_sku",
+        filters: { date_from: undefined, date_to: undefined, status: undefined, search: undefined, product_sku: undefined, dimensions: undefined },
+      }).limit,
+    ).toBe(1000);
   });
 });

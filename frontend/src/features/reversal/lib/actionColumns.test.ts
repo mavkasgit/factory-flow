@@ -5,7 +5,7 @@ import {
   actionTypeLabel,
   getActionTone,
   statusLabel,
-  type ActionFilterField,
+  type ActionField,
 } from "./actionColumns";
 
 describe("actionColumns", () => {
@@ -20,12 +20,22 @@ describe("actionColumns", () => {
     ]);
   });
 
-  it("не объявляет сортировку ни у одной колонки: сервер отдаёт id.desc()", () => {
-    expect(actionColumns.some((column) => column.sortField)).toBe(false);
+  it("объявляет сортировку у данных, но не у служебной колонки «Операции»", () => {
+    // Сортируются ровно те колонки, поле которых сервер принимает в `?sort=`
+    // (#541, ADR-0034): у «Операций» серверной колонки нет, и стрелка соврала бы.
+    expect(actionColumns.filter((column) => column.sortField).map((column) => column.id)).toEqual([
+      "id",
+      "actionType",
+      "object",
+      "actor",
+      "status",
+      "createdAt",
+    ]);
+    expect(actionColumns.find((column) => column.id === "operations")?.sortField).toBeUndefined();
   });
 
   it("собирает параметры запроса из описания, а не перечислением", () => {
-    const params = buildColumnApiParams<ActionFilterField>(
+    const params = buildColumnApiParams<ActionField>(
       { actionType: new Set(["transfer_send"]), status: new Set(["active"]) },
       {},
       actionColumns,

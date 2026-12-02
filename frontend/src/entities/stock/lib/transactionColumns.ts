@@ -17,6 +17,7 @@ import type { TransactionSortField } from "@/shared/lib/stockSortParams";
 import {
   formatQualityStateLabel,
   formatStockReasonLabel,
+  type StockTransactionColumnValueField,
   type StockTransactionEntry,
 } from "@/shared/api/stock";
 import { fmtQty } from "@/shared/lib/quantityFormat";
@@ -29,6 +30,8 @@ export type TransactionColumn = ColumnSpec<
   id: string;
   label: string;
   headerClassName?: string;
+  /** Поле ручки справочника значений (#539); имя колонки короче серверного. */
+  serverValueField?: StockTransactionColumnValueField;
 };
 
 /** Подпись даты движения — и в ячейке, и в читателе значения колонки. */
@@ -116,6 +119,7 @@ export const transactionColumns: TransactionColumn[] = [
     headerClassName: cell,
     filterField: "reason",
     sortField: "reason",
+    serverValueField: "reason",
     mapValue: dropDash,
     cellValue: (tx) => getTxCellValue(tx, "reason"),
   },
@@ -126,6 +130,7 @@ export const transactionColumns: TransactionColumn[] = [
     filterField: "from",
     sortField: "from",
     apiParam: "from_location",
+    serverValueField: "from_location",
     mapValue: dropDash,
     cellValue: (tx) => getTxCellValue(tx, "from"),
   },
@@ -136,6 +141,7 @@ export const transactionColumns: TransactionColumn[] = [
     filterField: "to",
     sortField: "to",
     apiParam: "to_location",
+    serverValueField: "to_location",
     mapValue: dropDash,
     cellValue: (tx) => getTxCellValue(tx, "to"),
   },
@@ -156,6 +162,7 @@ export const transactionColumns: TransactionColumn[] = [
     sortField: "quality",
     exactMatch: true,
     apiParam: "quality_state",
+    serverValueField: "quality_state",
     mapValue: qualityStateCode,
     cellValue: (tx) => getTxCellValue(tx, "quality"),
   },
@@ -165,7 +172,21 @@ export const transactionColumns: TransactionColumn[] = [
     headerClassName: cell,
     filterField: "comment",
     sortField: "comment",
+    serverValueField: "comment",
     mapValue: dropDash,
     cellValue: (tx) => getTxCellValue(tx, "comment"),
   },
 ];
+
+/**
+ * Поле ручки справочника значений для колонки ленты (#539).
+ *
+ * `undefined` — у колонки нет ни фильтра, ни серверного значения («Дата»,
+ * «Кол-во»): списка попапера у неё нет вовсе.
+ */
+export function transactionServerValueField(
+  field: TransactionSortField,
+): StockTransactionColumnValueField | undefined {
+  return transactionColumns.find((column) => column.filterField === field)
+    ?.serverValueField;
+}

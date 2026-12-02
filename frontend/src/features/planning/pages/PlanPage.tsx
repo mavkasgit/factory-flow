@@ -12,12 +12,13 @@ import { buildColumnFilterPredicate, buildColumnFilterValues } from "@/shared/li
 import { getAriaSort } from "@/shared/lib/multiSort"
 import { toast } from "@/shared/ui"
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { allPlanPositions, PlanPositionOut, listPlans, batchAssignRouteGlobal, approveProductionPlanPosition, getPlanDuplicates, bulkApprovePositions, bulkDeletePositions } from "@/shared/api/productionPlans"
+import { allPlanPositions, PlanPositionOut, listPlans, batchAssignRouteGlobal, approveProductionPlanPosition, getPlanDuplicates, bulkApprovePositions, bulkDeletePositions, getAllPlanPositionsColumnValues, type AllPlanPositionsColumnValueField, type AllPlanPositionsColumnValuesParams } from "@/shared/api/productionPlans"
 import { listRoutes } from "@/shared/api/routes"
 import { listAllImportTemplates } from "@/shared/api/importTemplates"
 import { apiClient, getErrorMessage } from "@/shared/api/client"
 import { queryKeys } from "@/shared/api/queryKeys"
 import { invalidateAfter } from "@/shared/api/cacheInvalidation"
+import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields"
 import { RowDetailsSidePanel, adaptPlanPositionOut } from "@/entities/planning"
 import {
   BulkResultsDialog,
@@ -35,7 +36,7 @@ import {
   validationFilterOptions,
 } from "../lib/plan-labels"
 import { buildPlanColumnApiParams, buildPlanPositionsQuery, buildPlanSortParam } from "../lib/planApiParams"
-import { planColumnLabels, planColumns, PLAN_ACTIONS_COLUMN_WIDTH, PLAN_TABLE_MIN_WIDTH, PLAN_CLIENT_FILTER_FIELDS, isRouteFilterClientSide } from "../lib/planColumns"
+import { planColumnLabels, planColumns, planServerValueField, PLAN_ACTIONS_COLUMN_WIDTH, PLAN_TABLE_MIN_WIDTH, PLAN_CLIENT_FILTER_FIELDS } from "../lib/planColumns"
 import { planRowLinks } from "../lib/planRowLinks"
 import { useDebouncedValue } from "@/shared/lib/useDebouncedValue";
 import { TABLE_ROW_COMPACT } from "@/shared/lib/dataTableStyles"
@@ -44,6 +45,9 @@ import { TABLE_ROW_COMPACT } from "@/shared/lib/dataTableStyles"
  * Ячейка шапки: стили таблицы данных плюс высота строки (ADR-0030).
  */
 const headerCellClass = `${DATA_TABLE_STYLES.headerRow} ${DATA_TABLE_STYLES.headerCell} ${TABLE_ROW_COMPACT.headerCell}`
+
+/** Столько значений попапер рисует; дальше — «показаны первые N из M» (#539). */
+const PLAN_COLUMN_VALUES_LIMIT = 1000
 
 /**
  * Контейнер прокрутки таблицы плана.
@@ -152,6 +156,63 @@ export function PlanPage() {
     () => buildPlanColumnApiParams(columnFilters, debouncedColumnSearchQueries),
     [columnFilters, debouncedColumnSearchQueries],
   )
+
+  // Значения панельного фильтра в контракте запроса: один объект на список и
+  // на справочник значений, чтобы домен колонки считался по той же выборке.
+  const panelQueryFilters = useMemo(
+    () => ({
+      status: filters.status,
+      validationStatus: filters.validation_status,
+      hasRoute: filters.has_route,
+      hasErrors: filters.has_errors,
+      hasWarnings: filters.has_warnings,
+    }),
+    [filters],
+  )
+
+  // Справочник значений колонки (#539): запрос уходит по открытию попапера.
+  // Фильтр самой колонки снимает общий хук; пагинация, сортировка и
+  // `plan_position_id` не передаются — они меняют страницу, а не домен.
+  // Колонку, которую считает экран (`clientOnly`), хук не запрашивает: её
+  // список остаётся локальным.
+  const { valuesByField, totalByField, loadingByField, onColumnOpenChange } =
+    useColumnValuesForFields<
+      PlanSortField,
+      AllPlanPositionsColumnValueField,
+      AllPlanPositionsColumnValuesParams
+    >({
+      valueField: (field) => planServerValueField(field) ?? null,
+      columnFilters,
+      columnSearchQueries: debouncedColumnSearchQueries,
+      buildParams: (_field, column, filters, searches) => {
+        const query = buildPlanPositionsQuery(
+          buildPlanColumnApiParams(filters, searches),
+          {
+            limit: PLAN_COLUMN_VALUES_LIMIT,
+            offset: 0,
+            search: debouncedSearchQuery,
+            panel: panelQueryFilters,
+          },
+        )
+        return {
+          column,
+          search: query.search,
+          status: query.status,
+          validation_status: query.validation_status,
+          has_route: query.has_route,
+          has_errors: query.has_errors,
+          has_warnings: query.has_warnings,
+          source_sku: query.source_sku,
+          source_name: query.source_name,
+          route_name: query.route_name,
+          dimensions: query.dimensions,
+          limit: PLAN_COLUMN_VALUES_LIMIT,
+        }
+      },
+      queryKey: (params) =>
+        queryKeys.plan.allPositionsColumnValues(params ?? { column: "" }),
+      queryFn: getAllPlanPositionsColumnValues,
+    })
 
   const pagination = usePaginatedTableQuery({
     resetPageDeps: [
@@ -428,15 +489,9 @@ export function PlanPage() {
         offset: pagination.offset,
         search: debouncedSearchQuery,
         sort: planSort,
-        panel: {
-          status: filters.status,
-          validationStatus: filters.validation_status,
-          hasRoute: filters.has_route,
-          hasErrors: filters.has_errors,
-          hasWarnings: filters.has_warnings,
-        },
+        panel: panelQueryFilters,
       }),
-    [pagination.limit, pagination.offset, planSort, filters, columnApiParams, debouncedSearchQuery],
+    [pagination.limit, pagination.offset, planSort, panelQueryFilters, columnApiParams, debouncedSearchQuery],
   )
 
   // `placeholderData: keepPreviousData` держит дерево на смене параметров
@@ -502,33 +557,24 @@ export function PlanPage() {
     [activePlan, duplicateConflictsByPosition, queryClient],
   )
 
-  // Список клиентских колонок и решение «уходит ли маршрут на клиент» — из
-  // описания колонок: пока они перечислялись здесь, переименование колонки
-  // ломало бы фильтрацию молча.
-  const needsClientRouteFilter = isRouteFilterClientSide(columnFilters, columnSearchQueries);
-  const clientFilterFields = useMemo(
-    () =>
-      needsClientRouteFilter
-        ? [...PLAN_CLIENT_FILTER_FIELDS, "route" as const]
-        : PLAN_CLIENT_FILTER_FIELDS,
-    [needsClientRouteFilter],
-  );
-
+  // Список клиентских колонок — из описания колонок: пока он перечислялся
+  // здесь, переименование колонки ломало бы фильтрацию молча. «Маршрут»
+  // фильтруется сервером по `route_name`, клиентского предиката у него нет.
   const clientOnlyColumnFilters = useMemo(() => {
     const result: Partial<Record<PlanSortField, Set<string>>> = {}
-    for (const field of clientFilterFields) {
+    for (const field of PLAN_CLIENT_FILTER_FIELDS) {
       if (columnFilters[field]?.size) result[field] = columnFilters[field]
     }
     return result
-  }, [columnFilters, clientFilterFields])
+  }, [columnFilters])
 
   const clientOnlyColumnSearch = useMemo(() => {
     const result: Partial<Record<PlanSortField, string>> = {}
-    for (const field of clientFilterFields) {
+    for (const field of PLAN_CLIENT_FILTER_FIELDS) {
       if (columnSearchQueries[field]?.trim()) result[field] = columnSearchQueries[field]
     }
     return result
-  }, [columnSearchQueries, clientFilterFields])
+  }, [columnSearchQueries])
 
   const clientOnlyFilterPredicate = useMemo(() => {
     const predicates: Array<(row: PlanPositionOut) => boolean> = []
@@ -582,11 +628,20 @@ export function PlanPage() {
     [filters, searchQuery, sortConfigs.length, columnFilters, columnSearchQueries],
   )
 
-  // Список значений попапера — из описания колонок: тот же `cellValue`, что и у
-  // клиентского предиката, поэтому список и фильтр не расходятся (#322).
-  const uniqueValuesByField = useMemo(
-    () => buildColumnFilterValues(positions, planColumns),
+  // Список значений попапера (#539): серверные колонки берут домен по всей
+  // выборке, клиентские (`clientOnly`) — по загруженной странице тем же
+  // `cellValue`, что и клиентский предикат, иначе список и фильтр разойдутся.
+  const localUniqueValuesByField = useMemo(
+    () =>
+      buildColumnFilterValues(
+        positions,
+        planColumns.filter((column) => column.clientOnly),
+      ),
     [positions],
+  )
+  const uniqueValuesByField = useMemo<Partial<Record<PlanSortField, string[]>>>(
+    () => ({ ...localUniqueValuesByField, ...valuesByField }),
+    [localUniqueValuesByField, valuesByField],
   )
   const filterFields = useMemo<FiltersPanelField[]>(
     () => [
@@ -886,6 +941,17 @@ export function PlanPage() {
                             column={column}
                             bindColumn={bindColumn}
                             values={uniqueValuesByField[column.filterField] ?? []}
+                            valuesTotal={
+                              column.filterField
+                                ? totalByField[column.filterField]
+                                : undefined
+                            }
+                            valuesLoading={
+                              column.filterField
+                                ? loadingByField[column.filterField]
+                                : undefined
+                            }
+                            onOpenChange={onColumnOpenChange}
                             currentSorts={sortConfigs}
                             onSortChange={handleSortChange}
                           />

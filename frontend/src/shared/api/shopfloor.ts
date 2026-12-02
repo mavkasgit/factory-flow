@@ -399,6 +399,8 @@ export type SectionBoardColumnValuesResponse = {
   column: string;
   values: string[];
   limit: number;
+  /** Сколько различных значений под фильтрами — до нарезки `values`. */
+  total: number;
   /** Список обрезан лимитом: значений под фильтрами больше, чем вернулось. */
   truncated: boolean;
 };

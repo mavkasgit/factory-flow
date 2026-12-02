@@ -7,6 +7,7 @@ import {
   formatCompletedOperationsLabel,
   formatBalanceGroupLabel,
   getStockBalances,
+  getStockBalanceColumnValues,
   isStockBalanceArticle,
 } from "@/shared/api/stock";
 import type {
@@ -15,6 +16,8 @@ import type {
   StockBalanceItem,
   StockBalanceListEntry,
   StockBalancesListResponse,
+  StockBalanceColumnValueField,
+  StockBalanceColumnValuesParams,
 } from "@/shared/api/stock";
 import { isFirstRowsLoad, keepPreviousDataForScope } from "@/shared/lib/tableQueryPlaceholder";
 import { queryKeys } from "@/shared/api/queryKeys";
@@ -28,7 +31,8 @@ import { rowToneFill, type RowTone } from "@/shared/lib/rowTones";
 import { cn } from "@/shared/utils/cn";
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable";
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
-import { buildColumnApiParams, buildColumnFilterValues } from "@/shared/lib/columnSpecs";
+import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields";
+import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
 import { getAriaSort } from "@/shared/lib/multiSort";
 import { RouteStepsDisplay } from "./RouteStepsDisplay";
 
@@ -159,6 +163,11 @@ function buildBalanceColumnApiParams(
   return buildColumnApiParams(columnFilters, columnSearchQueries, stockBalanceColumns);
 }
 
+/** У остатков имя поля колонки совпадает с колонкой справочника. */
+function balanceValueField(field: BalanceSortField): StockBalanceColumnValueField {
+  return field;
+}
+
 
 
 export interface StockBalancesPanelProps {
@@ -186,6 +195,9 @@ export interface StockBalancesPanelProps {
  * добавлял бы к строке лишний пиксель вместе с `border-b`.
  */
 const BALANCE_CELL_CLASS = "px-2 py-0.5";
+
+/** Столько значений попапер рисует; дальше — «показаны первые N из M» (#539). */
+const BALANCE_COLUMN_VALUES_LIMIT = 1000;
 
 const headerCellClass = `${DATA_TABLE_STYLES.headerRow} ${DATA_TABLE_STYLES.headerCell} ${TABLE_ROW_DENSE.headerCell}`;
 
@@ -605,6 +617,39 @@ export function StockBalancesPanel({
   // захлопывает то, что оператор раскрыл. Ключи верхнего уровня (`article-`)
   // и складских строк (`row-`) не пересекаются.
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  // Какая колонка открыла попапер: справочник её значений грузится по этому
+  // сигналу, а не всем списком с открытием панели (#539).
+  const { valuesByField, totalByField, loadingByField, onColumnOpenChange } =
+    useColumnValuesForFields<
+      BalanceSortField,
+      StockBalanceColumnValueField,
+      StockBalanceColumnValuesParams
+    >({
+      valueField: balanceValueField,
+      columnFilters,
+      columnSearchQueries: debouncedColumnSearchQueries,
+      buildParams: (_field, column, filters, searches) => {
+        const apiParams = buildBalanceColumnApiParams(filters, searches);
+        return {
+          column,
+          location_id: locationId,
+          location_ids: normalizedLocationIds,
+          search: debouncedSearch.trim() || undefined,
+          group_by: "article",
+          limit: BALANCE_COLUMN_VALUES_LIMIT,
+          sku: apiParams.sku,
+          quantity: apiParams.quantity,
+          quality: apiParams.quality,
+          location: apiParams.location,
+          operations: apiParams.operations,
+        };
+      },
+      queryKey: (params) =>
+        queryKeys.stock.balanceColumnValues(params ?? { column: "" }),
+      queryFn: getStockBalanceColumnValues,
+      enabled,
+    });
+
   const displayItems = useMemo(
     () => buildBalanceDisplayItems(articles, expandedKeys),
     [articles, expandedKeys],
@@ -620,32 +665,10 @@ export function StockBalancesPanel({
   const total = data?.total ?? 0;
   const totalPages = getTotalPages(total);
 
-  // Складские строки — источник значений фильтра: у шапки артикула участка,
-  // размера и операций нет, у её строк есть. Ответ без `rows` (старый контракт)
-  // фильтруется по самому себе.
-  const filterRows = useMemo(
-    () =>
-      articles.flatMap((entry) =>
-        isStockBalanceArticle(entry) ? entry.rows : [entry],
-      ),
-    [articles],
-  );
-
-  // Список значений попапера — из описания колонок: читатель значения объявлен
-  // в самой колонке (`cellValue`/`filterValuesFrom`), поэтому список и фильтр
-  // берут одно значение (#322).
-  const uniqueValues: Partial<Record<BalanceSortField, string[]>> = useMemo(() => {
-    const rowValues = buildColumnFilterValues(filterRows, stockBalanceColumns);
-    // «Количество» у артикула — сумма, а не количество складской строки:
-    // список фильтра обязан совпадать с тем, что напечатано в шапке.
-    const articleValues = buildColumnFilterValues(
-      articles.filter(isStockBalanceArticle),
-      stockBalanceColumns,
-    );
-    return articleValues.quantity
-      ? { ...rowValues, quantity: articleValues.quantity }
-      : rowValues;
-  }, [articles, filterRows]);
+  // Значения попапера — с сервера по всей выборке, а не по загруженной
+  // странице. Список зависит от `group_by`: в article-режиме «Количество» —
+  // сумма артикула, остальные колонки — значения складских строк.
+  const uniqueValues = valuesByField
 
   const columnCount = hideLocationColumn ? 7 : 8;
 
@@ -694,6 +717,17 @@ export function StockBalancesPanel({
                               column={column}
                               bindColumn={bindColumn}
                               values={column.filterField ? uniqueValues[column.filterField] : undefined}
+                              valuesTotal={
+                                column.filterField
+                                  ? totalByField[column.filterField]
+                                  : undefined
+                              }
+                              valuesLoading={
+                                column.filterField
+                                  ? loadingByField[column.filterField]
+                                  : undefined
+                              }
+                              onOpenChange={onColumnOpenChange}
                               currentSorts={sortConfigs}
                               onSortChange={handleSortChange}
                             />

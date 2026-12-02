@@ -21,7 +21,7 @@ from app.models.route import ProductionRoute, RouteOperation, RouteStage
 from app.models.section import Section
 from app.models.user import User, UserRole
 from app.models.work_task import WorkTask, WorkTaskStatus
-from app.services.shopfloor.queries_sections import get_section_board
+from app.services.shopfloor.queries_sections import BOARD_SORT_FIELDS, get_section_board
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -585,6 +585,57 @@ async def test_board_due_date_nulls_last_both_directions(client, session: AsyncS
             limit=50,
         )
         assert [task["product_sku"] for task in board["tasks"]] == expected
+
+
+@pytest.mark.asyncio
+async def test_board_sort_numeric_column_across_whole_selection(client, session: AsyncSession):
+    """Числовая колонка сортирует всю выборку, а не загруженную страницу.
+
+    Issued растёт вместе с индексом строки, а дефолтный порядок доски идёт по
+    id (остаток у всех нулевой). Первая страница `issued_qty:desc` обязана
+    взять хвост выборки — если бы сортировка шла по странице, вернулись бы
+    первые десять строк.
+    """
+    user = await _make_user(session)
+    token = create_access_token(subject=user.email)
+    client.headers["Authorization"] = f"Bearer {token}"
+
+    _, target_section, route, raw_stage, target_stage = await _setup_two_stage_route(session)
+    await _seed_board_tasks(
+        session, target_section=target_section, route=route,
+        raw_stage=raw_stage, target_stage=target_stage, count=60,
+    )
+
+    lines = (
+        await session.execute(
+            select(SectionPlanLine)
+            .where(SectionPlanLine.section_id == target_section.id)
+            .order_by(SectionPlanLine.id)
+        )
+    ).scalars().all()
+    assert len(lines) == 60
+    for index, line in enumerate(lines):
+        line.cached_issued_quantity = Decimal(index)
+    await session.commit()
+
+    resp = await client.get(
+        f"/api/shopfloor/sections/{target_section.id}/board?sort=issued_qty:desc&limit=10"
+    )
+    assert resp.status_code == 200, resp.text
+    skus = [task["product_sku"] for task in resp.json()["tasks"]]
+    assert skus == [f"BOARD-SKU-{index:04d}" for index in range(59, 49, -1)]
+
+
+def test_board_sort_fields_cover_numeric_board_columns():
+    """Контракт сортировки доски называет каждую числовую колонку доски."""
+    assert {
+        "planned_qty",
+        "issued_qty",
+        "completed_qty",
+        "rejected_qty",
+        "transferred_qty",
+        "remaining",
+    } <= BOARD_SORT_FIELDS
 
 
 @pytest.mark.asyncio

@@ -63,6 +63,22 @@ type ExecutionRowsQueryKeyParams = {
   current_stage_section_name?: string;
 };
 
+type ExecutionColumnValuesQueryKeyParams = {
+  column: string;
+  search?: string;
+  plan_position_id?: string;
+  source_row_number?: string;
+  production_plan_id?: string;
+  product_sku?: string;
+  source_sku?: string;
+  source_name?: string;
+  quantity?: string;
+  route_name?: string;
+  status?: string;
+  current_stage_section_name?: string;
+  dimensions?: string;
+};
+
 type AllPlanPositionsQueryKeyParams = {
   limit?: number;
   offset?: number;
@@ -78,6 +94,53 @@ type AllPlanPositionsQueryKeyParams = {
   plan_position_id?: number;
 };
 
+/** Справочник значений колонки «Планирования» (#539). */
+type AllPlanPositionsColumnValuesQueryKeyParams = {
+  column: string;
+  search?: string;
+  status?: string;
+  validation_status?: string;
+  source_sku?: string;
+  source_name?: string;
+  has_route?: string;
+  has_errors?: string;
+  has_warnings?: string;
+  dimensions?: string;
+};
+
+/** Справочник значений колонки остатков и ленты движений (#539). */
+type StockBalanceColumnValuesQueryKeyParams = {
+  column: string;
+  product_id?: number;
+  location_id?: number;
+  location_ids?: number[];
+  quality_state?: string;
+  search?: string;
+  sku?: string;
+  quantity?: string;
+  quality?: string;
+  location?: string;
+  operations?: string;
+  group_by?: "row" | "article";
+};
+
+type StockTransactionColumnValuesQueryKeyParams = {
+  column: string;
+  product_id?: number;
+  transfer_id?: number;
+  task_id?: number;
+  reason?: string;
+  from_location?: string;
+  to_location?: string;
+  quality_state?: string;
+  comment?: string;
+  location_id?: number;
+  compensating?: boolean;
+  search?: string;
+  date_from?: string;
+  date_to?: string;
+};
+
 type UsersListQueryKeyParams = {
   limit?: number;
   offset?: number;
@@ -88,6 +151,51 @@ type UsersListQueryKeyParams = {
   full_name?: string;
   email?: string;
   section?: string;
+};
+
+/** Справочник значений колонки сотрудников (#540). */
+type EmployeeColumnValuesQueryKeyParams = {
+  column: string;
+  search?: string;
+  department?: string;
+  limit?: number;
+};
+
+/** Справочник значений колонки журнала аудита (#540). */
+type AuditLogColumnValuesQueryKeyParams = {
+  column: string;
+  status?: string | null;
+  section_id?: number | null;
+  section_name?: string | null;
+  product_sku?: string | null;
+  action?: string | null;
+  entity_type?: string | null;
+  user_name?: string | null;
+  search?: string | null;
+  date_from?: string | null;
+  date_to?: string | null;
+  limit?: number;
+};
+
+/** Справочник значений колонки журнала действий (#541). */
+type ActionColumnValuesQueryKeyParams = {
+  column: string;
+  action_type?: string | null;
+  status?: string | null;
+  limit?: number;
+};
+
+/** Справочник значений колонки списка резервных копий (#540). */
+type BackupsColumnValuesQueryKeyParams = {
+  column: string;
+  search?: string;
+  filename?: string;
+  db_name?: string;
+  comment?: string;
+  backup_type?: string;
+  size?: number;
+  created_at?: string;
+  limit?: number;
 };
 
 type SectionBoardQueryKeyParams = {
@@ -164,11 +272,23 @@ export const queryKeys = {
   },
   auditLogs: {
     list: (params?: GetAuditLogsQueryKeyParams) => ["auditLogs", params ?? {}] as const,
+    /**
+     * Справочник значений колонки журнала (#540). Живёт под тем же корнем:
+     * инвалидация журнала накрывает и его.
+     */
+    columnValues: (params: AuditLogColumnValuesQueryKeyParams) =>
+      ["auditLogs", "column-values", params] as const,
   },
   actions: {
     all: ["actions"] as const,
     list: (params?: Record<string, unknown>) => ["actions", params ?? {}] as const,
     tree: (actionId: number) => ["actions", "tree", actionId] as const,
+    /**
+     * Справочник значений колонки журнала действий (#541). Живёт под тем же
+     * корнем: инвалидация журнала накрывает и его.
+     */
+    columnValues: (params: ActionColumnValuesQueryKeyParams) =>
+      ["actions", "column-values", params] as const,
   },
   users: {
     list: (params?: UsersListQueryKeyParams) => ["users", "list", params ?? {}] as const,
@@ -176,13 +296,28 @@ export const queryKeys = {
   employees: {
     list: (params?: { limit?: number; offset?: number; search?: string; sort?: string; department?: string }) =>
       ["employees", params ?? {}] as const,
+    /**
+     * Справочник значений колонки сотрудников (#540). Живёт под корнем
+     * `employees`: инвалидация списка накрывает и его.
+     */
+    columnValues: (params: EmployeeColumnValuesQueryKeyParams) =>
+      ["employees", "column-values", params] as const,
   },
   stock: {
     balances: (params?: StockBalancesQueryKeyParams) =>
       ["stock-balances", params ?? {}] as const,
     balancesAll: () => ["stock-balances"] as const,
+    /**
+     * Справочник значений колонки остатков (#539). Живёт под префиксом
+     * `stock-balances`: инвалидация списка накрывает и его.
+     */
+    balanceColumnValues: (params: StockBalanceColumnValuesQueryKeyParams) =>
+      ["stock-balances", "column-values", params] as const,
     transactions: (params?: StockTransactionsQueryKeyParams) =>
       ["stock-transactions", params ?? {}] as const,
+    /** Справочник значений колонки ленты движений (#539). */
+    transactionColumnValues: (params: StockTransactionColumnValuesQueryKeyParams) =>
+      ["stock-transactions", "column-values", params] as const,
     productBalance: (productId: number) => ["stock-product-balance", productId] as const,
     remainderImportOperations: () => ["stock-remainder-import-operations"] as const,
     importBatches: () => ["stock-import-batches"] as const,
@@ -262,6 +397,13 @@ export const queryKeys = {
   plan: {
     allPositions: (params?: AllPlanPositionsQueryKeyParams) =>
       ["all-plan-positions", params ?? {}] as const,
+    /**
+     * Справочник значений колонки «Планирования» (#539). Живёт под префиксом
+     * `all-plan-positions`: инвалидация списка накрывает и его.
+     */
+    allPositionsColumnValues: (
+      params: AllPlanPositionsColumnValuesQueryKeyParams,
+    ) => ["all-plan-positions", "column-values", params] as const,
     /** Флаг `include_hidden` в ключе, а не в URL: он меняет состав списка
         (ADR-0056), поэтому два варианта — два разных кэша. */
     allFiles: (includeHidden = false) => ["all-plan-files", includeHidden] as const,
@@ -286,6 +428,12 @@ export const queryKeys = {
   execution: {
     rows: (params?: ExecutionRowsQueryKeyParams) =>
       ["production-planning-rows", params ?? {}] as const,
+    /**
+     * Справочник значений колонки попапера (#538). Префикс совпадает с
+     * `rows`, поэтому инвалидация списка строк накрывает и его.
+     */
+    columnValues: (params: ExecutionColumnValuesQueryKeyParams) =>
+      ["production-planning-rows", "column-values", params] as const,
     rowDetail: (positionId: number) => ["production-planning-row-detail", positionId] as const,
     /**
      * Предпросмотр подбора источника (#282): снятые галочки и количество —
@@ -336,6 +484,12 @@ export const queryKeys = {
   backups: {
     all: () => ["backups"] as const,
     list: (params?: Record<string, unknown>) => ["backups", "list", params ?? {}] as const,
+    /**
+     * Справочник значений колонки бэкапов (#540). Живёт под корнем
+     * `backups`: инвалидация списка накрывает и его.
+     */
+    columnValues: (params: BackupsColumnValuesQueryKeyParams) =>
+      ["backups", "column-values", params] as const,
     config: () => ["backup-config"] as const,
     job: (jobId: number) => ["backup-job", jobId] as const,
     jobs: () => ["backup-jobs"] as const,

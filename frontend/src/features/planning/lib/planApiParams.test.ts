@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPlanColumnApiParams, buildPlanPositionsQuery, buildPlanSortParam, mapPlanSortFieldToApi } from "./planApiParams";
-import { isRouteFilterClientSide, PLAN_CLIENT_FILTER_FIELDS, planColumns } from "./planColumns";
+import { PLAN_CLIENT_FILTER_FIELDS, planColumns } from "./planColumns";
 import type { PlanSortField } from "./plan-labels";
 
 /**
@@ -18,6 +18,8 @@ const BACKEND_SORT_FIELDS = new Set([
   "validation_status",
   "dimensions",
   "errors",
+  "route",
+  "warnings",
 ]);
 
 describe("mapPlanSortFieldToApi", () => {
@@ -42,11 +44,9 @@ describe("mapPlanSortFieldToApi", () => {
     expect(mapPlanSortFieldToApi("validation")).toBe("validation_status");
   });
 
-  it("неподдерживаемые сервером поля дают undefined, а не чужое поле", () => {
-    // route собирается в Python (resolve_position_route), warnings сервер
-    // в ORDER BY не выражает; оба поля не сортируются.
-    expect(mapPlanSortFieldToApi("route")).toBeUndefined();
-    expect(mapPlanSortFieldToApi("warnings")).toBeUndefined();
+  it("«Маршрут» и «Предупреждения» мапятся на одноимённые серверные поля", () => {
+    expect(mapPlanSortFieldToApi("route")).toBe("route");
+    expect(mapPlanSortFieldToApi("warnings")).toBe("warnings");
   });
 
   it("набор полей сортировки в точности совпадает с серверным", () => {
@@ -96,21 +96,21 @@ describe("buildPlanSortParam", () => {
     expect(buildPlanSortParam([{ field: "name", order: "desc" }])).toBe("source_name:desc");
   });
 
-  it("неподдерживаемые колонки пропускаются, поддерживаемые уходят", () => {
+  it("маршрут и предупреждения уезжают в строку вместе с остальными полями", () => {
     expect(
       buildPlanSortParam([
         { field: "route", order: "asc" },
         { field: "warnings", order: "desc" },
         { field: "sku", order: "asc" },
       ]),
-    ).toBe("source_sku:asc");
+    ).toBe("route:asc,warnings:desc,source_sku:asc");
   });
 
-  it("одна неподдерживаемая колонка не подменяет поле сортировки", () => {
+  it("маршрут и предупреждения не подменяются чужим полем", () => {
     // Раньше здесь уезжал source_row_number: пользователь кликал «Маршрут»,
     // а строки переставлялись по номеру строки исходника.
-    expect(buildPlanSortParam([{ field: "route", order: "asc" }])).toBeUndefined();
-    expect(buildPlanSortParam([{ field: "warnings", order: "desc" }])).toBeUndefined();
+    expect(buildPlanSortParam([{ field: "route", order: "asc" }])).toBe("route:asc");
+    expect(buildPlanSortParam([{ field: "warnings", order: "desc" }])).toBe("warnings:desc");
   });
 });
 
@@ -148,9 +148,9 @@ describe("buildPlanColumnApiParams", () => {
     });
   });
 
-  it("«Не назначен» в маршруте уезжает как отсутствие маршрута", () => {
-    expect(buildPlanColumnApiParams({ route: new Set(["Не назначен"]) }, {})).toEqual({ has_route: "no" });
-    expect(buildPlanColumnApiParams({ route: new Set(["Пиление"]) }, {})).toEqual({ has_route: "yes" });
+  it("«Не назначен» и конкретный маршрут уезжают именем — сервер фильтрует по нему", () => {
+    expect(buildPlanColumnApiParams({ route: new Set(["Не назначен"]) }, {})).toEqual({ route_name: "Не назначен" });
+    expect(buildPlanColumnApiParams({ route: new Set(["Пиление"]) }, {})).toEqual({ route_name: "Пиление" });
   });
 
   it("нулевые ошибки и предупреждения уезжат как их отсутствие", () => {
@@ -162,27 +162,6 @@ describe("buildPlanColumnApiParams", () => {
 
   it("без фильтров параметров не уезжает вовсе", () => {
     expect(buildPlanColumnApiParams({}, {})).toEqual({});
-  });
-});
-
-describe("isRouteFilterClientSide — куда уходит фильтр «Маршрут»", () => {
-  it("конкретный маршрут фильтруется на клиенте: сервер знает только «назначен или нет»", () => {
-    // В запрос ушёл бы `has_route=yes`, а это все строки с любым маршрутом:
-    // фильтр выглядел бы работающим и показывал лишнее.
-    expect(isRouteFilterClientSide({ route: new Set(["Пиление"]) }, {})).toBe(true);
-  });
-
-  it("поиск конкретного маршрута в поповере — тоже клиентский", () => {
-    expect(isRouteFilterClientSide({}, { route: "Пиление" })).toBe(true);
-  });
-
-  it("«Не назначен» — серверный фильтр, клиент вмешиваться не должен", () => {
-    expect(isRouteFilterClientSide({ route: new Set(["Не назначен"]) }, {})).toBe(false);
-  });
-
-  it("без выбранного маршрута фильтр не клиентский", () => {
-    expect(isRouteFilterClientSide({}, {})).toBe(false);
-    expect(isRouteFilterClientSide({ route: new Set() }, {})).toBe(false);
   });
 });
 
@@ -224,22 +203,24 @@ describe("buildPlanPositionsQuery", () => {
       .toBeUndefined();
   });
 
-  it("панельный фильтр имеет приоритет над фильтром колонки", () => {
+  it("панельный фильтр «назначен» не отменяет выбранный маршрут колонки", () => {
     const query = buildPlanPositionsQuery(
-      buildPlanColumnApiParams({ route: new Set(["Не назначен"]) }, {}),
+      buildPlanColumnApiParams({ route: new Set(["Пиление"]) }, {}),
       { ...base, panel: { ...noPanel, hasRoute: "yes" } },
     );
 
     expect(query.has_route).toBe("yes");
+    expect(query.route_name).toBe("Пиление");
   });
 
-  it("при пустой панели уезжает фильтр колонки", () => {
+  it("при пустой панели уезжает имя выбранного маршрута", () => {
     const query = buildPlanPositionsQuery(
       buildPlanColumnApiParams({ route: new Set(["Не назначен"]) }, {}),
       { ...base, panel: noPanel },
     );
 
-    expect(query.has_route).toBe("no");
+    expect(query.route_name).toBe("Не назначен");
+    expect(query.has_route).toBeUndefined();
   });
 
   it("поиск обрезается, а пустой не уезжает вовсе", () => {

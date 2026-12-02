@@ -11,11 +11,13 @@ import { buildExecutionSortParam, mapExecutionSortFieldToApi } from "./execution
 const API_SORT_FIELDS = [
   "row_number",
   "product_sku",
+  "name",
   "status",
   "planned_qty",
   "completed_qty",
   "due_date",
   "sequence",
+  "route",
   "dimensions",
 ] as const;
 
@@ -33,16 +35,14 @@ describe("mapExecutionSortFieldToApi", () => {
   });
 
   it("не отдаёт API-поле для колонок, которых нет в списке сортировки бэкенда", () => {
-    // ID / Наименование / Маршрут сервер сортировать не умеет: в ROWS_SORT_FIELDS
-    // нет ни plan_position_id, ни source_name, ни имени маршрута.
+    // ID сервер сортировать не может: в ROWS_SORT_FIELDS нет plan_position_id.
+    // Решение владельца — «ID» остаётся без стрелки (#543).
     expect(mapExecutionSortFieldToApi("id")).toBeUndefined();
-    expect(mapExecutionSortFieldToApi("name")).toBeUndefined();
-    expect(mapExecutionSortFieldToApi("route")).toBeUndefined();
     expect(mapExecutionSortFieldToApi("plan")).toBeUndefined();
 
     const nonSortableColumns = executionTableColumns.filter((column) => !column.sortField);
     expect(nonSortableColumns.map((column) => column.id)).toEqual(
-      expect.arrayContaining(["id", "name", "route"]),
+      expect.arrayContaining(["id"]),
     );
     for (const column of nonSortableColumns) {
       if (!column.filterField) continue;
@@ -67,7 +67,7 @@ describe("mapExecutionSortFieldToApi", () => {
   });
 
   it("оставляет фильтр доступным у несортируемых колонок", () => {
-    for (const id of ["id", "name", "route"] as const) {
+    for (const id of ["id"] as const) {
       const column = executionTableColumns.find((candidate) => candidate.id === id);
       expect(column?.filterField, `колонка ${id} должна фильтроваться`).toBe(id);
     }
@@ -88,12 +88,24 @@ describe("buildExecutionSortParam", () => {
     ).toBe("row_number:asc,status:desc,dimensions:asc");
   });
 
-  it("несортируемая колонка не занимает место в строке и не подменяет поле", () => {
-    // ID/наименование/маршрут сервер сортировать не умеет: молчалившая
-    // подмена означала бы перестановку строк по чужой колонке.
+  it("«Наименование» и «Маршрут» уезжают в ?sort=, а не сортируются на клиенте", () => {
+    // Клиентской сортировки у страницы нет: sortConfigs попадают только в
+    // `sort` строки запроса. Значит, без маппинга клик по колонке не делал
+    // ничего — ни порядка на клиенте, ни параметра на сервере.
     expect(
       buildExecutionSortParam([
         { field: "name", order: "asc" },
+        { field: "route", order: "desc" },
+      ]),
+    ).toBe("name:asc,route:desc");
+  });
+
+  it("несортируемая колонка не занимает место в строке и не подменяет поле", () => {
+    // ID сервер сортировать не умеет: молчаливая подмена означала бы
+    // перестановку строк по чужой колонке.
+    expect(
+      buildExecutionSortParam([
+        { field: "id", order: "asc" },
         { field: "sku", order: "desc" },
       ]),
     ).toBe("product_sku:desc");
@@ -101,6 +113,6 @@ describe("buildExecutionSortParam", () => {
 
   it("нет поддерживаемых колонок — строка не уезжает вовсе", () => {
     expect(buildExecutionSortParam([])).toBeUndefined();
-    expect(buildExecutionSortParam([{ field: "route", order: "asc" }])).toBeUndefined();
+    expect(buildExecutionSortParam([{ field: "id", order: "asc" }])).toBeUndefined();
   });
 });

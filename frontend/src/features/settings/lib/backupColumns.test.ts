@@ -6,14 +6,31 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
+import { buildTypedColumnApiParams } from "@/shared/lib/columnSpecs";
+
+import type { BackupInfo } from "@/entities/backup/types";
 
 import { backupColumns, type BackupSortField } from "./backupColumns";
+
+type BackupColumnApiParams = {
+  filename?: string;
+  db_name?: string;
+  backup_type?: string;
+  size?: number;
+  created_at?: string;
+  comment?: string;
+};
 
 const build = (
   columnFilters: Partial<Record<BackupSortField, Set<string>>>,
   columnSearchQueries: Partial<Record<BackupSortField, string>> = {},
-) => buildColumnApiParams(columnFilters, columnSearchQueries, backupColumns);
+) =>
+  buildTypedColumnApiParams<
+    BackupSortField,
+    BackupColumnApiParams,
+    BackupSortField,
+    BackupInfo
+  >(columnFilters, columnSearchQueries, backupColumns);
 
 describe("параметры списка бэкапов", () => {
   it("выбранное значение каждой колонки уезжает под своим именем", () => {
@@ -30,7 +47,7 @@ describe("параметры списка бэкапов", () => {
       filename: "dump-2026-09-27.sql",
       db_name: "ktm2000",
       backup_type: "monthly",
-      size: "1024",
+      size: 1024,
       created_at: "2026-09-27T03:00:00Z",
       comment: "перед обновлением",
     });
@@ -44,7 +61,7 @@ describe("параметры списка бэкапов", () => {
   });
 
   it("размер уезжает числом, а нечисловой ввод в запрос не уходит", () => {
-    expect(build({ size: new Set(["1024"]) }).size).toBe("1024");
+    expect(build({ size: new Set(["1024"]) }).size).toBe(1024);
     expect(build({ size: new Set(["не 1024"]) })).toEqual({});
   });
 

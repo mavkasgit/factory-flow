@@ -1,4 +1,5 @@
 import { apiClient } from "@/shared/api/client";
+import type { ColumnValuesResponse } from "@/shared/api/columnValues";
 import { saveBlobAsFile } from "@/shared/lib/downloadFile";
 
 import type { BackupInfo, BackupJob, BackupPreview, BackupRestoreRequest } from "./types";
@@ -26,6 +27,41 @@ export type ListBackupsParams = {
   size?: number;
   created_at?: string;
 };
+
+/** Колонка, для которой сервер отдаёт справочник значений попапера (#540). */
+export type BackupColumnValueField =
+  | "filename"
+  | "db_name"
+  | "backup_type"
+  | "size"
+  | "created_at"
+  | "comment";
+
+/**
+ * Параметры справочника — те же фильтры, что у списка, но без пагинации и
+ * сортировки: они меняют страницу, а не домен значений.
+ */
+export type BackupColumnValuesParams = {
+  column: BackupColumnValueField;
+  search?: string;
+  filename?: string;
+  db_name?: string;
+  comment?: string;
+  backup_type?: string;
+  size?: number;
+  created_at?: string;
+  limit?: number;
+};
+
+export async function fetchBackupColumnValues(
+  params: BackupColumnValuesParams,
+): Promise<ColumnValuesResponse> {
+  const { data } = await apiClient.get<ColumnValuesResponse>(
+    "/backups/column-values",
+    { params },
+  );
+  return data;
+}
 
 export type BackupsListResponse = {
   items: BackupInfo[];

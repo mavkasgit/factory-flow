@@ -483,6 +483,16 @@ export function SectionsTasksPage() {
     });
     return options;
   }, [boardColumnValuesQueries]);
+  // Сколько значений в домене до нарезки: попапер печатает «показаны первые
+  // N из M» вместо молчаливой обрезки (D1, #211).
+  const boardFilterValueTotals = useMemo(() => {
+    const totals: Partial<Record<TaskSortField, number>> = {};
+    BOARD_SERVER_VALUE_FIELDS.forEach((field, index) => {
+      const total = boardColumnValuesQueries[index]?.data?.total;
+      if (total !== undefined) totals[field] = total;
+    });
+    return totals;
+  }, [boardColumnValuesQueries]);
   const { data: dailyPlans, isLoading: dailyPlansLoading } = useQuery({
     queryKey: queryKeys.dailyPlans.list(sectionId as number),
     queryFn: () => listDailyPlans(sectionId as number, requestOptions),
@@ -1304,6 +1314,7 @@ export function SectionsTasksPage() {
                     total={displayedTasks.length}
                     isLoading={boardPending || selectedCompositionsLoading}
                     filterValueOptions={boardFilterValueOptions}
+                    filterValueTotals={boardFilterValueTotals}
                     mode={viewMode}
                     onModeChange={setViewMode}
                     onAction={openActionDialog}

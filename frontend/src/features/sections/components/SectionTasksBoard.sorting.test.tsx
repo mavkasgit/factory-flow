@@ -8,12 +8,14 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
-import type { SectionBoardTask } from "@/shared/api/shopfloor";
+import type { SectionBoardQueryParams, SectionBoardTask } from "@/shared/api/shopfloor";
 import type { PageLimitOption } from "@/shared/hooks/usePaginatedTableQuery";
 import { SectionTasksBoard } from "./SectionTasksBoard";
 import type { GroupingProfile } from "../lib/groupingProfiles";
 
 const PROFILE: GroupingProfile = { id: "sku", name: "sku", criteria: ["productSku"] };
+
+type ServerQuery = Pick<SectionBoardQueryParams, "search" | "product_sku" | "sort">;
 
 function makeTask(overrides: Partial<SectionBoardTask> = {}): SectionBoardTask {
   return {
@@ -58,8 +60,11 @@ function makeTask(overrides: Partial<SectionBoardTask> = {}): SectionBoardTask {
   } as SectionBoardTask;
 }
 
-function renderBoard(tasks: SectionBoardTask[]) {
-  return render(
+function renderBoard(
+  tasks: SectionBoardTask[],
+  onServerQueryChange: (query: ServerQuery) => void = vi.fn(),
+) {
+  render(
     <SectionTasksBoard
       tasks={tasks}
       total={tasks.length}
@@ -74,9 +79,10 @@ function renderBoard(tasks: SectionBoardTask[]) {
       setLimit={vi.fn()}
       totalPages={1}
       rangeLabel=""
-      onServerQueryChange={vi.fn()}
+      onServerQueryChange={onServerQueryChange}
     />,
   );
+  return onServerQueryChange;
 }
 
 /** Порядок строк доски по колонке «Артикул». */
@@ -152,74 +158,68 @@ describe("SectionTasksBoard: сортировка колонок", () => {
     expect(renderedSkuOrder()).toEqual(["BIG", "MID", "SML"]);
   });
 
-  it("клиентская сортировка по «План» упорядочивает строки в обе стороны", () => {
-    renderBoard([
-      makeTask({ id: 1, product_sku: "A", planned_quantity: "10" }),
-      makeTask({ id: 2, product_sku: "B", planned_quantity: "900" }),
-      makeTask({ id: 3, product_sku: "C", planned_quantity: "500" }),
-    ]);
+  it("числовая сортировка уходит в параметр запроса, а не переставляет строки", () => {
+    // План, выдача, остаток и прочие количества сортируются сервером по всей
+    // выборке: клиент отправляет `?sort=` и показывает пришедший порядок.
+    // Если бы массив переставлялся здесь, стрелка снова упорядочила бы только
+    // загруженную страницу.
+    const onServerQueryChange = vi.fn();
+    renderBoard(
+      [
+        makeTask({ id: 1, product_sku: "A", planned_quantity: "10" }),
+        makeTask({ id: 2, product_sku: "B", planned_quantity: "900" }),
+        makeTask({ id: 3, product_sku: "C", planned_quantity: "500" }),
+      ],
+      onServerQueryChange,
+    );
 
     clickSort("plannedQty");
-    expect(renderedSkuOrder()).toEqual(["B", "C", "A"]);
 
-    clickSort("plannedQty");
-    expect(renderedSkuOrder()).toEqual(["A", "C", "B"]);
+    expect(onServerQueryChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "planned_qty:desc" }),
+    );
+    expect(renderedSkuOrder()).toEqual(["A", "B", "C"]);
   });
 
-  it("клиентская сортировка по «План» упорядочивает строки одного артикула разных размеров", () => {
-    // Артикул+размер — принудительный критерий группировки: строки одного
-    // артикула разных размеров не склеиваются и сортируются независимо.
-    renderBoard([
-      makeTask({ id: 1, product_sku: "A", dimensions: { length_mm: 1000 }, planned_quantity: "10" }),
-      makeTask({ id: 2, product_sku: "A", dimensions: { length_mm: 2000 }, planned_quantity: "900" }),
-    ]);
-
-    clickSort("plannedQty");
-    clickSort("plannedQty"); // возрастание
-
-    expect(renderedColumnOrder("План")).toEqual(["10", "900"]);
-    expect(renderedColumnOrder("Размер")).toEqual(["1 м", "2 м"]);
-  });
-
-  it("клиентская сортировка накладывается поверх серверного порядка", () => {
-    // Строки приходят отсортированными сервером по размеру (1 м → 2 м), а
-    // выбранная «План» — клиентская колонка: порядок определяет она сама.
-    renderBoard([
-      makeTask({ id: 1, product_sku: "A", dimensions: { length_mm: 1000 }, planned_quantity: "900" }),
-      makeTask({ id: 2, product_sku: "B", dimensions: { length_mm: 2000 }, planned_quantity: "10" }),
-      makeTask({ id: 3, product_sku: "C", dimensions: { length_mm: 3000 }, planned_quantity: "500" }),
-    ]);
-
-    clickSort("plannedQty");
-
-    expect(renderedSkuOrder()).toEqual(["A", "C", "B"]);
-  });
-
-  it("второй приоритет по клиентской колонке тоже применяется", () => {
-    // Регресс: при двух выбранных колонках сортировалась только первая —
-    // у строк с равным планом порядок оставался прежним, а бейдж «2» в шапке
-    // обещал учёт второй колонки.
-    renderBoard([
-      makeTask({
-        id: 1,
-        product_sku: "A",
-        planned_quantity: "100",
-        cache: { ...makeTask().cache, issued_quantity: "5" },
-      }),
-      makeTask({
-        id: 2,
-        product_sku: "B",
-        planned_quantity: "100",
-        cache: { ...makeTask().cache, issued_quantity: "50" },
-      }),
-      makeTask({ id: 3, product_sku: "C", planned_quantity: "200" }),
-    ]);
+  it("второй числовой приоритет тоже уходит на сервер", () => {
+    const onServerQueryChange = vi.fn();
+    renderBoard(
+      [
+        makeTask({
+          id: 1,
+          product_sku: "A",
+          planned_quantity: "100",
+          cache: { ...makeTask().cache, issued_quantity: "5" },
+        }),
+        makeTask({
+          id: 2,
+          product_sku: "B",
+          planned_quantity: "100",
+          cache: { ...makeTask().cache, issued_quantity: "50" },
+        }),
+        makeTask({ id: 3, product_sku: "C", planned_quantity: "200" }),
+      ],
+      onServerQueryChange,
+    );
 
     clickSort("plannedQty");
     clickSort("issuedQty");
 
-    // План убыв.: C(200), затем равные 100 — по «Выдано» убыв.: B(50) раньше A(5).
-    expect(renderedSkuOrder()).toEqual(["C", "B", "A"]);
+    expect(onServerQueryChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "planned_qty:desc,issued_qty:desc" }),
+    );
+    expect(renderedSkuOrder()).toEqual(["A", "B", "C"]);
+  });
+
+  it("остаток сортируется сервером по полю remaining", () => {
+    const onServerQueryChange = vi.fn();
+    renderBoard([makeTask()], onServerQueryChange);
+
+    clickSort("remainingQty");
+
+    expect(onServerQueryChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "remaining:desc" }),
+    );
   });
 
   it("без сортировки — дефолт: остаток убыв., при равных — артикул по алфавиту", () => {

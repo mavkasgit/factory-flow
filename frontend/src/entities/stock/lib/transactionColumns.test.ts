@@ -149,4 +149,12 @@ describe("описание колонок ящика истории движен
       }
     }
   });
+
+  it("у каждой фильтруемой колонки объявлено поле справочника значений (#539)", () => {
+    for (const column of transactionColumns) {
+      if (column.filterField) {
+        expect(column.serverValueField, `колонка «${column.label}»`).toBeTruthy();
+      }
+    }
+  });
 });
