@@ -439,7 +439,11 @@ def _column_value_sources(product, route) -> dict[str, _ColumnValueSource]:
             column_values.text_value,
         ),
         "stage": _ColumnValueSource(
-            func.coalesce(_current_stage_section_name_expr(), "—"),
+            # Прочерк не попадает в список: фильтр `current_stage_section_name`
+            # ищет название участка и «—» не понимает — выбранное значение
+            # обещало бы фильтр, которого нет. Позиции без этапа остаются в
+            # таблице, но отдельным значением поповера не становятся.
+            _current_stage_section_name_expr(),
             column_values.text_value,
         ),
         "dimensions": _ColumnValueSource(

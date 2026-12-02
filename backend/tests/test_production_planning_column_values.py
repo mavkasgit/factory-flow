@@ -195,6 +195,62 @@ async def test_column_values_dimensions_match_cell_value(client, session: AsyncS
 
 
 @pytest.mark.asyncio
+async def test_column_values_route_value_gives_non_empty_selection(
+    client, session: AsyncSession
+):
+    """Значение «Маршрут» из справочника сужает строки, а не даёт пустоту."""
+    await _seed_positions(session, count=2, sku_prefix="CV-EXEC-ROUTE")
+
+    body = await _column_values(client, column="route")
+    assert body["values"] == ["Route CV-EXEC-ROUTE"]
+
+    filtered = await client.get(
+        "/api/production-planning/rows",
+        params={"route_name": body["values"][0], "limit": 50},
+    )
+    assert filtered.status_code == 200, filtered.text
+    assert filtered.json()["total"] == 2
+
+
+@pytest.mark.asyncio
+async def test_column_values_stage_offers_only_filterable_values(
+    client, session: AsyncSession
+):
+    """«—» этапа в списке нет: фильтр понимает только название участка.
+
+    Иначе попапер обещал бы фильтр, которого нет: выбор «—» не сузил бы
+    выборку. Каждое предложенное значение обязано давать непустой список.
+    """
+    _raw_section, target_section, route, raw_stage, target_stage = (
+        await _setup_two_stage_route(session)
+    )
+    await _seed_board_tasks(
+        session,
+        target_section=target_section,
+        route=route,
+        raw_stage=raw_stage,
+        target_stage=target_stage,
+        count=3,
+        sku_prefix="CV-EXEC-STAGE",
+    )
+    # Позиции без заданий: у них этапа нет, но отдельным значением он не
+    # становится.
+    await _seed_positions(session, count=2, sku_prefix="CV-EXEC-STAGE-NONE")
+
+    body = await _column_values(client, column="stage")
+    assert body["values"]
+    assert "—" not in body["values"]
+
+    for value in body["values"]:
+        filtered = await client.get(
+            "/api/production-planning/rows",
+            params={"current_stage_section_name": value, "limit": 50},
+        )
+        assert filtered.status_code == 200, filtered.text
+        assert filtered.json()["total"] > 0, value
+
+
+@pytest.mark.asyncio
 async def test_column_values_reject_unknown_column(client):
     """Колонка без справочника — 400, а не пустой список и не 422 по id."""
     response = await client.get(
@@ -298,4 +354,8 @@ async def test_column_values_match_list_cell_values(client, session: AsyncSessio
         if column == "name":
             # Пустое наименование в список не попадает (skipEmptyValues).
             expected.discard("")
+        if column == "stage":
+            # «—» (нет этапа) в справочник не попадает: фильтр понимает только
+            # название участка, и выбранный прочерк не сузил бы выборку.
+            expected.discard("—")
         assert set(body["values"]) == expected, column
