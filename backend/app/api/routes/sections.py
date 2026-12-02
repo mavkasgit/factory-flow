@@ -4,6 +4,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import REFERENCES_WRITER_ROLES, require_role
+from app.api.pagination import page_limit
 from app.core.database import get_db
 from app.models.route import ProductionRoute, RouteStage, SectionOperation
 from app.models.section import Section
@@ -100,7 +101,7 @@ class SectionsListOut(BaseModel):
 @router.get("", response_model=SectionsListOut)
 async def list_sections(
     db: AsyncSession = Depends(get_db),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     search: str | None = Query(default=None),
     sort: str | None = Query(

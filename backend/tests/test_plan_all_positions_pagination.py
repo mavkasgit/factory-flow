@@ -89,9 +89,10 @@ async def test_all_positions_default_limit_returns_total(client, session: AsyncS
     resp = await client.get("/api/production-plans/all-positions")
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert len(body["positions"]) == 50
+    # Дефолт страницы — 200 (#552): 65 позиций приезжают целиком.
+    assert len(body["positions"]) == 65
     assert body["total"] == 65
-    assert body["limit"] == 50
+    assert body["limit"] == 200
     assert body["offset"] == 0
 
 
@@ -758,8 +759,8 @@ async def test_all_positions_finds_position_by_id_beyond_current_page(
     _plan, positions = await _seed_planning_positions(session, count=60, sku_prefix="PAGE-JUMP")
     target = positions[-1]
 
-    # Без фильтра цель на третьей странице и в дефолтную первую не попадает.
-    default_page = await client.get("/api/production-plans/all-positions")
+    # Без фильтра цель на второй странице и в первую (limit=50) не попадает.
+    default_page = await client.get("/api/production-plans/all-positions?limit=50")
     assert default_page.status_code == 200, default_page.text
     assert all(p["id"] != target.id for p in default_page.json()["positions"])
 

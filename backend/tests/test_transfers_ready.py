@@ -195,7 +195,7 @@ async def test_ready_empty_total_zero(client, session) -> None:
     body = response.json()
     assert body["items"] == []
     assert body["total"] == 0
-    assert body["limit"] == 50
+    assert body["limit"] == 200
     assert body["offset"] == 0
 
 

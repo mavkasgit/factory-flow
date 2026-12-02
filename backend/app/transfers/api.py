@@ -41,6 +41,7 @@ from app.api.deps import (
     get_single_window_locked_section_id,
     require_role,
 )
+from app.api.pagination import page_limit
 from app.core.database import get_db
 from app.domain.dimensions import DimensionsValidationError
 from app.models.transfer import Transfer
@@ -116,7 +117,7 @@ async def create_transfer(
 async def ready_to_transfer(
     section_id: int | None = Query(default=None),
     spg_id: int | None = Query(default=None),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     search: str | None = Query(default=None),
     sort: str = Query(
@@ -191,7 +192,7 @@ async def incoming_transfers(
 async def transfer_history_generic(
     section_id: int | None = Query(default=None),
     spg_id: int | None = Query(default=None),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     search: str | None = Query(default=None),
     status: str | None = Query(default=None),
@@ -349,7 +350,7 @@ async def issue_cancel(
 )
 async def transfer_history(
     section_id: int,
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     search: str | None = Query(default=None),
     status: str | None = Query(default=None),

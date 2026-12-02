@@ -120,9 +120,10 @@ async def test_rows_default_limit_returns_total(client, session: AsyncSession):
     resp = await client.get("/api/production-planning/rows")
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert len(body["rows"]) == 50
+    # Дефолт страницы — 200 (#552): 65 строк приезжают целиком.
+    assert len(body["rows"]) == 65
     assert body["total"] == 65
-    assert body["limit"] == 50
+    assert body["limit"] == 200
     assert body["offset"] == 0
 
 

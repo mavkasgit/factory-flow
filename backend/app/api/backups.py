@@ -31,6 +31,7 @@ from openpyxl import Workbook
 from pydantic import BaseModel
 
 from app.api.deps import require_role
+from app.api.pagination import page_limit
 from app.core.config import settings
 from app.core.database import engine
 from app.core.sorting import SortClause, parse_sort, sort_items
@@ -1180,7 +1181,7 @@ async def update_backup_config(payload: BackupConfigUpdate) -> dict:
 
 @router.get("", response_model=BackupsListResponse)
 async def list_backups(
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     search: str | None = Query(default=None),
     sort: str | None = Query(

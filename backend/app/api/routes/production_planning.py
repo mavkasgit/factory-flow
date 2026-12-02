@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import READER_ROLES, WRITER_ROLES, get_current_user, require_role
+from app.api.pagination import page_limit
 from app.core.database import get_db
 from app.domain.dimensions import (
     DIMENSIONLESS_LABEL,
@@ -528,7 +529,7 @@ async def list_rows(
         default=None,
         description="Comma-separated sort rules: field:asc|desc, e.g. product_sku:asc,planned_qty:desc",
     ),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     plan_position_id: str | None = Query(default=None, description="Column filter: position id"),
     source_row_number: str | None = Query(default=None, description="Column filter: source row number"),
