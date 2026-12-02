@@ -31,7 +31,7 @@ export function TablePaginationFooter({
   limitOptions,
   embedded = false,
 }: TablePaginationFooterProps) {
-  if (total <= MIN_PAGE_LIMIT) {
+  if (total < MIN_PAGE_LIMIT) {
     return null;
   }
 

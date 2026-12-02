@@ -20,13 +20,13 @@ function renderFooter(total: number) {
 }
 
 describe("TablePaginationFooter", () => {
-  it("не рисуется на 200 строках — футер начинается там, где выбор размера осмыслен (#552)", () => {
-    const { container } = renderFooter(200);
+  it("не рисуется меньше 200 строк — порог футера равен минимальному размеру страницы (#552)", () => {
+    const { container } = renderFooter(199);
     expect(container.innerHTML).toBe("");
   });
 
-  it("появляется при 201 строке и не предлагает 50/100", async () => {
-    renderFooter(201);
+  it("появляется уже на 200 строках и не предлагает 50/100", async () => {
+    renderFooter(200);
 
     expect(screen.getByText("На странице:")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Количество записей на странице"));

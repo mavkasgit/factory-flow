@@ -142,9 +142,7 @@ describe("AuditLogsPage", () => {
     );
   });
 
-  it("выбор размера журнала упирается в потолок ручки — только 200 (#552)", async () => {
-    // Потолок `/api/audit-logs` — `le=200`: вариант 500 вернул бы 422,
-    // поэтому выбор честно показывает единственный размер.
+  it("выбор размера журнала — общие 200 и 500, как на остальных списках (#552)", async () => {
     vi.mocked(getAuditLogs).mockResolvedValue(
       makeResponse({ total: 201, counts: { all: 201, success: 1, error: 1, info: 1 } }),
     );
@@ -153,7 +151,7 @@ describe("AuditLogsPage", () => {
 
     fireEvent.click(screen.getByLabelText("Количество записей на странице"));
     const options = await screen.findAllByRole("option");
-    expect(options.map((option) => option.textContent)).toEqual(["200"]);
+    expect(options.map((option) => option.textContent)).toEqual(["200", "500"]);
   });
 
   it("фильтр статуса уезжает в параметры запроса", async () => {
