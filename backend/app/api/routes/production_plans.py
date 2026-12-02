@@ -1629,6 +1629,7 @@ def _apply_all_positions_filters(
     validation_status: str | None,
     source_sku: str | None,
     source_name: str | None,
+    route_name: str | None,
     has_route: str | None,
     has_errors: str | None,
     has_warnings: str | None,
@@ -1666,6 +1667,22 @@ def _apply_all_positions_filters(
         stmt = stmt.where(PlanPosition.source_sku.ilike(f"%{source_sku}%"))
     if source_name:
         stmt = stmt.where(PlanPosition.source_name.ilike(f"%{source_name}%"))
+
+    if route_name:
+        # То же значение, что отдаёт справочник колонки: позиция без маршрута
+        # подписана «Не назначен» (`_plan_position_column_value_sources`).
+        # Скалярный подзапрос вместо join — иначе фильтр и сортировка `route`
+        # сделали бы второй join к той же таблице.
+        route_name_expr = (
+            select(ProductionRoute.name)
+            .where(ProductionRoute.id == PlanPosition.route_id)
+            .scalar_subquery()
+        )
+        stmt = stmt.where(
+            sa_func.coalesce(route_name_expr, "Не назначен").ilike(
+                f"%{route_name}%"
+            )
+        )
 
     if dimensions:
         from app.domain.dimensions import parse_dimensions_filter
@@ -1782,12 +1799,12 @@ PLAN_POSITION_COLUMN_VALUE_FIELDS = frozenset(
 )
 
 #: Параметр фильтра списка, который снимается для своей колонки: список не
-#: должен схлопываться к уже выбранному значению. «Маршрут» фильтруется
-#: `has_route`, а значение колонки — имя маршрута.
+#: должен схлопываться к уже выбранному значению. «Маршрут» фильтруется по
+#: имени (`route_name`), а значение колонки — тоже имя маршрута.
 _PLAN_COLUMN_VALUE_OWN_FILTERS: dict[str, str] = {
     "source_sku": "source_sku",
     "source_name": "source_name",
-    "route": "has_route",
+    "route": "route_name",
     "status": "status",
     "validation_status": "validation_status",
     "errors": "has_errors",
@@ -1806,6 +1823,7 @@ async def _all_plan_positions_column_values(
     validation_status: str | None,
     source_sku: str | None,
     source_name: str | None,
+    route_name: str | None,
     has_route: str | None,
     has_errors: str | None,
     has_warnings: str | None,
@@ -1822,6 +1840,7 @@ async def _all_plan_positions_column_values(
         "validation_status": validation_status,
         "source_sku": source_sku,
         "source_name": source_name,
+        "route_name": route_name,
         "has_route": has_route,
         "has_errors": has_errors,
         "has_warnings": has_warnings,
@@ -1962,6 +1981,10 @@ async def all_plan_positions(
     validation_status: str | None = Query(default=None, description="Фильтр validation_status"),
     source_sku: str | None = Query(default=None, description="Column filter: ILIKE по source_sku"),
     source_name: str | None = Query(default=None, description="Column filter: ILIKE по source_name"),
+    route_name: str | None = Query(
+        default=None,
+        description="Column filter: ILIKE по имени маршрута; «Не назначен» — позиции без маршрута",
+    ),
     has_route: str | None = Query(default=None, description="Фильтр маршрута: yes | no"),
     has_errors: str | None = Query(default=None, description="Фильтр ошибок валидации: yes | no"),
     has_warnings: str | None = Query(default=None, description="Фильтр предупреждений импорта: yes | no"),
@@ -1996,6 +2019,7 @@ async def all_plan_positions(
         validation_status=validation_status,
         source_sku=source_sku,
         source_name=source_name,
+        route_name=route_name,
         has_route=has_route,
         has_errors=has_errors,
         has_warnings=has_warnings,
@@ -2045,6 +2069,10 @@ async def all_plan_positions_column_values(
     validation_status: str | None = Query(default=None, description="Фильтр validation_status"),
     source_sku: str | None = Query(default=None, description="Column filter: ILIKE по source_sku"),
     source_name: str | None = Query(default=None, description="Column filter: ILIKE по source_name"),
+    route_name: str | None = Query(
+        default=None,
+        description="Column filter: ILIKE по имени маршрута; «Не назначен» — позиции без маршрута",
+    ),
     has_route: str | None = Query(default=None, description="Фильтр маршрута: yes | no"),
     has_errors: str | None = Query(default=None, description="Фильтр ошибок валидации: yes | no"),
     has_warnings: str | None = Query(default=None, description="Фильтр предупреждений импорта: yes | no"),
@@ -2077,6 +2105,7 @@ async def all_plan_positions_column_values(
             validation_status=validation_status,
             source_sku=source_sku,
             source_name=source_name,
+            route_name=route_name,
             has_route=has_route,
             has_errors=has_errors,
             has_warnings=has_warnings,

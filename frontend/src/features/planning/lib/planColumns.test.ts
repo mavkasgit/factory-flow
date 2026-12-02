@@ -113,10 +113,12 @@ describe("справочник значений колонки (#539)", () => {
     }
   });
 
-  it("«Маршрут» отдаёт справочник по route, а фильтрует has_route", () => {
-    // Значение колонки — имя маршрута, а серверный фильтр умеет только
-    // «назначен/не назначен»: это разные поля контракта.
+  it("«Маршрут» отдаёт справочник по route и фильтрует сервером по имени", () => {
+    // Значение колонки — имя маршрута, и параметр фильтра — то же имя:
+    // конкретный маршрут больше не сужается на клиенте по загруженной странице.
     expect(column("route")?.serverValueField).toBe("route");
-    expect(column("route")?.apiParam).toBe("has_route");
+    expect(column("route")?.apiParam).toBe("route_name");
+    expect(column("route")?.clientOnly).toBeUndefined();
+    expect(column("route")?.mapValue).toBeUndefined();
   });
 });

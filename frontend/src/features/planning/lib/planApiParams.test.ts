@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPlanColumnApiParams, buildPlanPositionsQuery, buildPlanSortParam, mapPlanSortFieldToApi } from "./planApiParams";
-import { isRouteFilterClientSide, PLAN_CLIENT_FILTER_FIELDS, planColumns } from "./planColumns";
+import { PLAN_CLIENT_FILTER_FIELDS, planColumns } from "./planColumns";
 import type { PlanSortField } from "./plan-labels";
 
 /**
@@ -148,9 +148,9 @@ describe("buildPlanColumnApiParams", () => {
     });
   });
 
-  it("«Не назначен» в маршруте уезжает как отсутствие маршрута", () => {
-    expect(buildPlanColumnApiParams({ route: new Set(["Не назначен"]) }, {})).toEqual({ has_route: "no" });
-    expect(buildPlanColumnApiParams({ route: new Set(["Пиление"]) }, {})).toEqual({ has_route: "yes" });
+  it("«Не назначен» и конкретный маршрут уезжают именем — сервер фильтрует по нему", () => {
+    expect(buildPlanColumnApiParams({ route: new Set(["Не назначен"]) }, {})).toEqual({ route_name: "Не назначен" });
+    expect(buildPlanColumnApiParams({ route: new Set(["Пиление"]) }, {})).toEqual({ route_name: "Пиление" });
   });
 
   it("нулевые ошибки и предупреждения уезжат как их отсутствие", () => {
@@ -162,27 +162,6 @@ describe("buildPlanColumnApiParams", () => {
 
   it("без фильтров параметров не уезжает вовсе", () => {
     expect(buildPlanColumnApiParams({}, {})).toEqual({});
-  });
-});
-
-describe("isRouteFilterClientSide — куда уходит фильтр «Маршрут»", () => {
-  it("конкретный маршрут фильтруется на клиенте: сервер знает только «назначен или нет»", () => {
-    // В запрос ушёл бы `has_route=yes`, а это все строки с любым маршрутом:
-    // фильтр выглядел бы работающим и показывал лишнее.
-    expect(isRouteFilterClientSide({ route: new Set(["Пиление"]) }, {})).toBe(true);
-  });
-
-  it("поиск конкретного маршрута в поповере — тоже клиентский", () => {
-    expect(isRouteFilterClientSide({}, { route: "Пиление" })).toBe(true);
-  });
-
-  it("«Не назначен» — серверный фильтр, клиент вмешиваться не должен", () => {
-    expect(isRouteFilterClientSide({ route: new Set(["Не назначен"]) }, {})).toBe(false);
-  });
-
-  it("без выбранного маршрута фильтр не клиентский", () => {
-    expect(isRouteFilterClientSide({}, {})).toBe(false);
-    expect(isRouteFilterClientSide({ route: new Set() }, {})).toBe(false);
   });
 });
 
@@ -224,22 +203,24 @@ describe("buildPlanPositionsQuery", () => {
       .toBeUndefined();
   });
 
-  it("панельный фильтр имеет приоритет над фильтром колонки", () => {
+  it("панельный фильтр «назначен» не отменяет выбранный маршрут колонки", () => {
     const query = buildPlanPositionsQuery(
-      buildPlanColumnApiParams({ route: new Set(["Не назначен"]) }, {}),
+      buildPlanColumnApiParams({ route: new Set(["Пиление"]) }, {}),
       { ...base, panel: { ...noPanel, hasRoute: "yes" } },
     );
 
     expect(query.has_route).toBe("yes");
+    expect(query.route_name).toBe("Пиление");
   });
 
-  it("при пустой панели уезжает фильтр колонки", () => {
+  it("при пустой панели уезжает имя выбранного маршрута", () => {
     const query = buildPlanPositionsQuery(
       buildPlanColumnApiParams({ route: new Set(["Не назначен"]) }, {}),
       { ...base, panel: noPanel },
     );
 
-    expect(query.has_route).toBe("no");
+    expect(query.route_name).toBe("Не назначен");
+    expect(query.has_route).toBeUndefined();
   });
 
   it("поиск обрезается, а пустой не уезжает вовсе", () => {

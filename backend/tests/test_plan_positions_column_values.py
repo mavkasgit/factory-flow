@@ -180,12 +180,23 @@ async def test_column_values_status_ignores_own_filter(client, session: AsyncSes
 
 @pytest.mark.asyncio
 async def test_column_values_route_labels_unassigned(client, session: AsyncSession):
-    """Маршрут печатается подписью «Не назначен», как в ячейке."""
+    """Маршрут печатается подписью «Не назначен», как в ячейке.
+
+    Та же подпись работает фильтром: значение из справочника даёт непустую
+    выборку, а не пустую таблицу.
+    """
     await _seed_planning_positions(session, prefix="CV-PLAN-ROUTE", count=2)
 
     body = await _column_values(client, column="route")
 
     assert body["values"] == ["Не назначен"]
+
+    filtered = await client.get(
+        "/api/production-plans/all-positions",
+        params={"route_name": "Не назначен", "limit": 50},
+    )
+    assert filtered.status_code == 200, filtered.text
+    assert filtered.json()["total"] == 2
 
 
 @pytest.mark.asyncio

@@ -54,7 +54,7 @@ export function buildPlanSortParam(
  */
 export type PlanColumnApiParams = Pick<
   AllPlanPositionsParams,
-  "source_sku" | "source_name" | "has_route" | "has_errors" | "has_warnings" | "dimensions"
+  "source_sku" | "source_name" | "route_name" | "has_errors" | "has_warnings" | "dimensions"
 >;
 
 /** Значения панели фильтров плана: «all» — фильтр не выбран. */
@@ -106,11 +106,12 @@ export function buildPlanPositionsQuery(
     sort: options.sort,
     status: chosen(panel.status, undefined),
     validation_status: chosen(panel.validationStatus, undefined),
-    has_route: chosen(panel.hasRoute, columnApiParams.has_route),
+    has_route: chosen(panel.hasRoute, undefined),
     has_errors: chosen(panel.hasErrors, columnApiParams.has_errors),
     has_warnings: chosen(panel.hasWarnings, columnApiParams.has_warnings),
     source_sku: columnApiParams.source_sku,
     source_name: columnApiParams.source_name,
+    route_name: columnApiParams.route_name,
     dimensions: columnApiParams.dimensions,
   };
 }

@@ -36,7 +36,7 @@ import {
   validationFilterOptions,
 } from "../lib/plan-labels"
 import { buildPlanColumnApiParams, buildPlanPositionsQuery, buildPlanSortParam } from "../lib/planApiParams"
-import { planColumnLabels, planColumns, planServerValueField, PLAN_ACTIONS_COLUMN_WIDTH, PLAN_TABLE_MIN_WIDTH, PLAN_CLIENT_FILTER_FIELDS, isRouteFilterClientSide } from "../lib/planColumns"
+import { planColumnLabels, planColumns, planServerValueField, PLAN_ACTIONS_COLUMN_WIDTH, PLAN_TABLE_MIN_WIDTH, PLAN_CLIENT_FILTER_FIELDS } from "../lib/planColumns"
 import { planRowLinks } from "../lib/planRowLinks"
 import { useDebouncedValue } from "@/shared/lib/useDebouncedValue";
 import { TABLE_ROW_COMPACT } from "@/shared/lib/dataTableStyles"
@@ -205,6 +205,7 @@ export function PlanPage() {
       has_warnings: query.has_warnings,
       source_sku: query.source_sku,
       source_name: query.source_name,
+      route_name: query.route_name,
       dimensions: query.dimensions,
       limit: PLAN_COLUMN_VALUES_LIMIT,
     }
@@ -570,33 +571,24 @@ export function PlanPage() {
     [activePlan, duplicateConflictsByPosition, queryClient],
   )
 
-  // Список клиентских колонок и решение «уходит ли маршрут на клиент» — из
-  // описания колонок: пока они перечислялись здесь, переименование колонки
-  // ломало бы фильтрацию молча.
-  const needsClientRouteFilter = isRouteFilterClientSide(columnFilters, columnSearchQueries);
-  const clientFilterFields = useMemo(
-    () =>
-      needsClientRouteFilter
-        ? [...PLAN_CLIENT_FILTER_FIELDS, "route" as const]
-        : PLAN_CLIENT_FILTER_FIELDS,
-    [needsClientRouteFilter],
-  );
-
+  // Список клиентских колонок — из описания колонок: пока он перечислялся
+  // здесь, переименование колонки ломало бы фильтрацию молча. «Маршрут»
+  // фильтруется сервером по `route_name`, клиентского предиката у него нет.
   const clientOnlyColumnFilters = useMemo(() => {
     const result: Partial<Record<PlanSortField, Set<string>>> = {}
-    for (const field of clientFilterFields) {
+    for (const field of PLAN_CLIENT_FILTER_FIELDS) {
       if (columnFilters[field]?.size) result[field] = columnFilters[field]
     }
     return result
-  }, [columnFilters, clientFilterFields])
+  }, [columnFilters])
 
   const clientOnlyColumnSearch = useMemo(() => {
     const result: Partial<Record<PlanSortField, string>> = {}
-    for (const field of clientFilterFields) {
+    for (const field of PLAN_CLIENT_FILTER_FIELDS) {
       if (columnSearchQueries[field]?.trim()) result[field] = columnSearchQueries[field]
     }
     return result
-  }, [columnSearchQueries, clientFilterFields])
+  }, [columnSearchQueries])
 
   const clientOnlyFilterPredicate = useMemo(() => {
     const predicates: Array<(row: PlanPositionOut) => boolean> = []

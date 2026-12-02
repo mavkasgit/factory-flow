@@ -91,19 +91,12 @@ export const planColumns: PlanColumn[] = [
     // Сортировка — по имени маршрута (серверный join к ProductionRoute,
     // #544). Позиции без маршрута уезжают в конец в любом направлении.
     sortField: "route",
-    apiParam: "has_route",
-    mapValue: toYesNo("Не назначен"),
+    // Конкретный маршрут фильтруется сервером по имени, как и значение
+    // колонки справочника; «Не назначен» — та же подпись, что и в ячейке.
+    apiParam: "route_name",
     serverValueField: "route",
     width: "260px",
     cellValue: (row) => row.route_name ?? "Не назначен",
-    // Фильтр у этой колонки двойной. Сервер понимает только «назначен или
-    // нет» (`has_route`), а конкретный маршрут он не фильтрует: значение
-    // «Упаковка» превратилось бы в `has_route=yes` и выбрало бы все строки с
-    // любым маршрутом. Поэтому конкретный маршрут страница сужает у себя,
-    // а в запрос уходит только «назначен/не назначен». Проверка «уходит ли
-    // этот фильтр на клиент» живёт здесь, `isRouteFilterClientSide`, а не в
-    // странице: колонка одна, и её семантика не должна расходиться по двум
-    // файлам.
   },
   {
     id: "errors",
@@ -171,22 +164,4 @@ export function planServerValueField(
   field: PlanSortField,
 ): AllPlanPositionsColumnValueField | undefined {
   return planColumns.find((column) => column.filterField === field)?.serverValueField;
-}
-
-/**
- * Уходит ли фильтр колонки «Маршрут» на клиент.
- *
- * Истина для конкретного маршрута: сервер такого параметра не знает и вместо
- * фильтра вернул бы все строки с назначенным маршрутом. Ложь для
- * «Не назначен» — это `has_route=no`, и такой фильтр серверный.
- */
-export function isRouteFilterClientSide(
-  columnFilters: Partial<Record<PlanSortField, Set<string>>>,
-  columnSearchQueries: Partial<Record<PlanSortField, string>>,
-): boolean {
-  const value =
-    columnFilters.route?.size === 1
-      ? [...columnFilters.route][0]
-      : columnSearchQueries.route?.trim() || undefined;
-  return Boolean(value && value !== "Не назначен");
 }

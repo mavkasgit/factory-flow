@@ -354,18 +354,113 @@ async def test_all_positions_sort_by_route_across_pages_nulls_last(
 
 
 @pytest.mark.asyncio
-async def test_all_positions_sort_by_warnings_count(client, session: AsyncSession):
-    """`sort=warnings` — по числу предупреждений, тому же счётчику, что у `has_warnings`."""
-    plan = await _make_plan(session, plan_no="PLAN-WARN-SORT")
-    for index, count in enumerate((0, 3, 1, 2)):
-        product = await _make_product(session, f"PLAN-WARN-SORT-{index}")
+async def test_all_positions_filter_by_route_name_across_pages(
+    client, session: AsyncSession
+):
+    """`route_name` фильтрует по имени по всей выборке, а не по странице.
+
+    Данных больше лимита, и маршрут назначен только последним пяти позициям:
+    на первой странице таких строк нет. Фильтр, применённый к загруженной
+    странице, вернул бы пустую таблицу. «Не назначен» — та же подпись, что у
+    справочника колонки, и она находит позиции без назначения.
+    """
+    product = await _make_product(session, "PLAN-ROUTE-FILTER")
+    route = ProductionRoute(name="Route LATE", is_active=True)
+    # Активные маршруты подбираются позиции без сохранённого назначения, и
+    # тогда «Не назначен» не проверить: правило требует раздел, которого у
+    # тестового маршрута нет.
+    missing_section = Section(
+        code="PLAN-ROUTE-FILTER-ONLY",
+        name="ROUTE-FILTER only",
+        type="production",
+        is_active=True,
+    )
+    session.add_all([route, missing_section])
+    await session.flush()
+    session.add(
+        RouteSelectionRule(
+            code="plan-route-filter-no-candidate",
+            name="No candidate",
+            profile_id=None,
+            priority=100,
+            phase="route_select",
+            conditions=[],
+            actions=[
+                {
+                    "action": "require_section",
+                    "section_code": "PLAN-ROUTE-FILTER-ONLY",
+                }
+            ],
+        )
+    )
+    await session.flush()
+
+    plan = await _make_plan(session, plan_no="PLAN-ROUTE-FILTER")
+    for index in range(60):
         session.add(
             PlanPosition(
                 production_plan_id=plan.id,
                 product_id=product.id,
                 source_type=PlanSourceType.manual,
-                source_sku=f"PLAN-WARN-SORT-{index}",
-                source_name=f"Position {index}",
+                source_sku=f"PLAN-ROUTE-FILTER-{index:03d}",
+                source_name=f"Position {index:03d}",
+                quantity=Decimal(10),
+                source_payload={},
+                status=PlanPositionStatus.draft,
+                validation_status=PlanPositionValidationStatus.valid,
+                validation_errors=[],
+                route_id=route.id if index >= 55 else None,
+                source_row_number=index + 1,
+                period_start=plan.period_start,
+                period_end=plan.period_end,
+                has_pack_ops=False,
+            )
+        )
+    await session.commit()
+
+    first_page = await client.get(
+        "/api/production-plans/all-positions?limit=50&offset=0"
+    )
+    assert first_page.status_code == 200, first_page.text
+    assert all(row["route_name"] is None for row in first_page.json()["positions"])
+
+    assigned = await client.get(
+        "/api/production-plans/all-positions",
+        params={"route_name": "Route LATE", "limit": 50},
+    )
+    assert assigned.status_code == 200, assigned.text
+    body = assigned.json()
+    assert body["total"] == 5
+    assert {row["route_name"] for row in body["positions"]} == {"Route LATE"}
+
+    unassigned = await client.get(
+        "/api/production-plans/all-positions",
+        params={"route_name": "Не назначен", "limit": 100},
+    )
+    assert unassigned.status_code == 200, unassigned.text
+    unassigned_body = unassigned.json()
+    assert unassigned_body["total"] == 55
+    assert all(row["route_name"] is None for row in unassigned_body["positions"])
+
+
+@pytest.mark.asyncio
+async def test_all_positions_sort_by_warnings_count(client, session: AsyncSession):
+    """`sort=warnings` — по числу предупреждений, тому же счётчику, что у `has_warnings`.
+
+    Данных больше страницы (61 против 50): сортировка внутри одной страницы
+    вернула бы исходный порядок, поэтому порядок проверяется через две страницы.
+    """
+    plan = await _make_plan(session, plan_no="PLAN-WARN-SORT")
+    for index in range(61):
+        product = await _make_product(session, f"PLAN-WARN-SORT-{index:03d}")
+        count = index % 4
+        session.add(
+            PlanPosition(
+                production_plan_id=plan.id,
+                product_id=product.id,
+                source_type=PlanSourceType.manual,
+                source_sku=f"PLAN-WARN-SORT-{index:03d}",
+                source_name=f"Position {index:03d}",
                 quantity=Decimal(1),
                 source_payload={},
                 status=PlanPositionStatus.draft,
@@ -380,22 +475,22 @@ async def test_all_positions_sort_by_warnings_count(client, session: AsyncSessio
         )
     await session.commit()
 
-    by_warnings = await client.get(
-        "/api/production-plans/all-positions?sort=warnings:desc&limit=50"
-    )
-    assert by_warnings.status_code == 200, by_warnings.text
-    assert [
-        len(pos["validation_warnings"]) for pos in by_warnings.json()["positions"]
-    ] == [3, 2, 1, 0]
+    async def fetch(order: str) -> list[int]:
+        counts: list[int] = []
+        for offset in (0, 50):
+            resp = await client.get(
+                "/api/production-plans/all-positions",
+                params={"sort": f"warnings:{order}", "limit": 50, "offset": offset},
+            )
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+            assert body["total"] == 61
+            counts.extend(len(pos["validation_warnings"]) for pos in body["positions"])
+        return counts
 
-    by_warnings_asc = await client.get(
-        "/api/production-plans/all-positions?sort=warnings:asc&limit=50"
-    )
-    assert by_warnings_asc.status_code == 200, by_warnings_asc.text
-    assert [
-        len(pos["validation_warnings"])
-        for pos in by_warnings_asc.json()["positions"]
-    ] == [0, 1, 2, 3]
+    # 61 позиция, счётчики идут по кругу 0..3: 3 — 15, 2 — 15, 1 — 15, 0 — 16.
+    assert await fetch("desc") == [3] * 15 + [2] * 15 + [1] * 15 + [0] * 16
+    assert await fetch("asc") == [0] * 16 + [1] * 15 + [2] * 15 + [3] * 15
 
 
 @pytest.mark.asyncio

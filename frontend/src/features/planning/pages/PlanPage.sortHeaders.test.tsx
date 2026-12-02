@@ -27,6 +27,7 @@ vi.mock("@/shared/api/productionPlans", async (importOriginal) => ({
   listPlans: vi.fn(),
   allPlanPositions: vi.fn(),
   getPlanDuplicates: vi.fn(),
+  getAllPlanPositionsColumnValues: vi.fn(),
 }));
 
 vi.mock("@/shared/api/routes", async (importOriginal) => ({
@@ -47,6 +48,7 @@ vi.mock("@/shared/ui/use-toast", async (importOriginal) => ({
 import { listAllImportTemplates } from "@/shared/api/importTemplates";
 import {
   allPlanPositions,
+  getAllPlanPositionsColumnValues,
   getPlanDuplicates,
   listPlans,
   type PlanPositionOut,
@@ -119,6 +121,11 @@ beforeEach(() => {
   vi.mocked(listRoutes).mockResolvedValue([]);
   vi.mocked(listAllImportTemplates).mockResolvedValue([]);
   vi.mocked(getPlanDuplicates).mockResolvedValue([]);
+  vi.mocked(getAllPlanPositionsColumnValues).mockResolvedValue({
+    values: ["Маршрут из справочника"],
+    total: 1,
+    truncated: false,
+  });
   vi.mocked(allPlanPositions).mockResolvedValue({
     positions: [position()],
     total: 1,
@@ -168,6 +175,27 @@ describe("PlanPage: сортировка «Маршрут» и «Предупр�
 
     expect(allPlanPositions).toHaveBeenCalledWith(
       expect.objectContaining({ sort: undefined }),
+    );
+  });
+
+  it("выбранный маршрут из справочника уезжает в запрос, а не фильтруется на странице", async () => {
+    renderPage();
+    await screen.findByText("Сводная таблица позиций");
+
+    fireEvent.click(screen.getByRole("button", { name: "Маршрут" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Маршрут из справочника" }),
+    );
+
+    await waitFor(() =>
+      expect(allPlanPositions).toHaveBeenCalledWith(
+        expect.objectContaining({
+          route_name: "Маршрут из справочника",
+          // Клиентского предиката по маршруту больше нет: каждая строка
+          // страницы остаётся в таблице — фильтр выполнил сервер.
+          has_route: undefined,
+        }),
+      ),
     );
   });
 });

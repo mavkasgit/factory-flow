@@ -246,6 +246,8 @@ export type AllPlanPositionsParams = {
   validation_status?: string;
   source_sku?: string;
   source_name?: string;
+  /** Имя маршрута; «Не назначен» — позиции без маршрута (как в справочнике). */
+  route_name?: string;
   has_route?: string;
   has_errors?: string;
   has_warnings?: string;
