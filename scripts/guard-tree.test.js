@@ -78,6 +78,33 @@ test("KTM_WORKTREE не задан — явный no-op с текстом, а н
   }
 });
 
+test("linked worktree без KTM_WORKTREE — NO-GO, а не молчаливый no-op", () => {
+  const { root, repo } = scratchRepo();
+  const worktree = join(root, "linked");
+  try {
+    const add = spawnSync(
+      "git",
+      ["-C", repo, "worktree", "add", "-q", "-b", "linked-branch", worktree],
+      { encoding: "utf8", env: cleanGitEnv() },
+    );
+    assert.equal(add.status, 0, `git worktree add: ${add.stderr}`);
+
+    const env = cleanGitEnv();
+    delete env.KTM_WORKTREE;
+    const r = spawnSync(process.execPath, [GUARD, "--json"], {
+      cwd: worktree,
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(r.status, 1, `linked worktree обязан покраснеть: ${r.stdout}${r.stderr}`);
+    const json = JSON.parse(r.stdout);
+    assert.equal(json.verdict, "NO-GO");
+    assert.match(json.reason, /linked worktree/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("своё дерево проходит, чужое — красное с именами обоих", () => {
   const mine = scratchRepo();
   const foreign = scratchRepo();
