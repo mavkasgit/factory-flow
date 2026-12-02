@@ -1085,32 +1085,6 @@ async def incoming_transfers(
     return await get_section_incoming_transfers(db, section_id=section_id)
 
 
-def _board_qty_filters(
-    *,
-    planned_qty: Decimal | None,
-    issued_qty: Decimal | None,
-    completed_qty: Decimal | None,
-    rejected_qty: Decimal | None,
-    transferred_qty: Decimal | None,
-    remaining: Decimal | None,
-) -> dict[str, Decimal]:
-    """Непустые фильтры по количествам доски (#547).
-
-    Имена — серверные, те же, что у полей сортировки: одна величина — одно
-    имя. Значение — целое, которое печатает колонка (`fmtQty`); приведение
-    к целому делает сервис, чтобы попавер и фильтр считали одинаково.
-    """
-    values = {
-        "planned_qty": planned_qty,
-        "issued_qty": issued_qty,
-        "completed_qty": completed_qty,
-        "rejected_qty": rejected_qty,
-        "transferred_qty": transferred_qty,
-        "remaining": remaining,
-    }
-    return {name: value for name, value in values.items() if value is not None}
-
-
 @router.get(
     "/sections/{section_id}/board",
     response_model=SectionBoardOut,
@@ -1161,14 +1135,16 @@ async def section_board(
         search=search,
         product_sku=product_sku,
         dimensions=dimensions,
-        qty_filters=_board_qty_filters(
-            planned_qty=planned_qty,
-            issued_qty=issued_qty,
-            completed_qty=completed_qty,
-            rejected_qty=rejected_qty,
-            transferred_qty=transferred_qty,
-            remaining=remaining,
-        ),
+        # Пустые фильтры не отсеиваются здесь: сервис принимает None и
+        # пропускает его сам — одна копия правила на доску и её справочник.
+        qty_filters={
+            "planned_qty": planned_qty,
+            "issued_qty": issued_qty,
+            "completed_qty": completed_qty,
+            "rejected_qty": rejected_qty,
+            "transferred_qty": transferred_qty,
+            "remaining": remaining,
+        },
         sort=sort,
         limit=limit,
         offset=offset,
@@ -1217,14 +1193,14 @@ async def section_board_column_values(
         search=search,
         product_sku=product_sku,
         dimensions=dimensions,
-        qty_filters=_board_qty_filters(
-            planned_qty=planned_qty,
-            issued_qty=issued_qty,
-            completed_qty=completed_qty,
-            rejected_qty=rejected_qty,
-            transferred_qty=transferred_qty,
-            remaining=remaining,
-        ),
+        qty_filters={
+            "planned_qty": planned_qty,
+            "issued_qty": issued_qty,
+            "completed_qty": completed_qty,
+            "rejected_qty": rejected_qty,
+            "transferred_qty": transferred_qty,
+            "remaining": remaining,
+        },
         limit=limit,
     )
 

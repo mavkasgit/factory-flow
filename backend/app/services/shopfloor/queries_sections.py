@@ -129,7 +129,7 @@ def _build_section_board_query(
     search: str | None = None,
     product_sku: str | None = None,
     dimensions: str | None = None,
-    qty_filters: Mapping[str, Decimal] | None = None,
+    qty_filters: Mapping[str, Decimal | None] | None = None,
 ):
     """Base board query with SQL-first filters (no pagination/sort)."""
     query = select(
@@ -186,6 +186,8 @@ def _build_section_board_query(
         # и фильтр «12» обязан найти эту строку (ADR-0044 — список и фильтр
         # читают один домен).
         for column, value in qty_filters.items():
+            if value is None:
+                continue
             expression = _BOARD_QTY_FILTER_COLUMNS.get(column)
             if expression is None:
                 raise ValueError(
@@ -408,7 +410,7 @@ async def get_section_board_column_values(
     search: str | None = None,
     product_sku: str | None = None,
     dimensions: str | None = None,
-    qty_filters: Mapping[str, Decimal] | None = None,
+    qty_filters: Mapping[str, Decimal | None] | None = None,
     limit: int = DEFAULT_BOARD_LIMIT,
 ) -> dict:
     """Различные значения серверной колонки доски под текущими фильтрами.
