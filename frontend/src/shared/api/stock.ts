@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import type { ColumnValuesResponse } from "./columnValues";
 import { qualityStateLabels, stockReasonLabels } from "@/shared/lib/generated-labels";
+import { formatSkuGroupLabel } from "@/shared/lib/skuGroupLabel";
 
 export type QualityState = "GOOD" | "SCRAP" | "REWORK" | "FINAL_SCRAP";
 
@@ -112,7 +113,7 @@ export function balanceGroupSkus(balance: StockBalanceAlias): string[] {
 export function formatBalanceGroupLabel(balance: StockBalanceAlias): string {
   const skus = balanceGroupSkus(balance);
   if (skus.length === 0) return `#${balance.product_id}`;
-  return skus.join(", ");
+  return formatSkuGroupLabel(skus);
 }
 
 export function formatQualityStateLabel(state: string): string {

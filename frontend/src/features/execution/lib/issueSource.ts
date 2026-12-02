@@ -17,6 +17,7 @@ import type {
 } from "@/shared/api/productionPlans";
 import type { ShortageStrategy } from "@/shared/api/shopfloor";
 import { QTY_EMPTY, fmtServerQty, parseServerQty } from "@/shared/lib/quantityFormat";
+import { formatSkuGroupLabel } from "@/shared/lib/skuGroupLabel";
 
 /**
  * Снятая галочка → `excluded_balance_ids` этого вызова. Снятие живёт ровно
@@ -126,7 +127,7 @@ function groupSkuLabel(candidates: readonly IssuePreviewCandidate[]): string {
     }
   }
   if (skus.length === 0) return "—";
-  return skus.join(", ");
+  return formatSkuGroupLabel(skus);
 }
 
 /**
