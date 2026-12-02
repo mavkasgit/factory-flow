@@ -16,7 +16,6 @@
 | `pins` | fast | фактические версии языков против pin-файлов и engines | pre-push, локальный гейт | да | prove-checks 2026-11-03 |
 | `registry` | fast | реестр инструментов против схем и закреплений, включая SHA действий в `.github/workflows/**` | pre-push, локальный гейт, CI ci-lint.yml | да | prove-checks 2026-11-03 |
 | `freshness` | fast | возраст закреплений реестра: пин-файла нет — fail, пин не смотрели >180 дн. — warn | pre-push, cron freshness.yml (report-only) | только в strict и только по fail | prove-checks 2026-11-03 |
-| `codegraph-age` | fast | возраст codegraph-индекса против HEAD | локальный гейт | только в strict | prove-checks 2026-11-03 |
 | `docs-links` | fast | битые ссылки и карды документации | pre-commit, pre-push (docs), CI docs.yml | да | prove-checks 2026-11-03 |
 | `docs-lint` | fast | структурные дефекты Markdown: fence без языка, списки, заголовки, битые относительные ссылки (rumdl, правила — `.rumdl.toml`) | pre-push (docs), локальный гейт | да | prove-checks 2026-11-20 |
 | `catalog-register` | fast | реестр профилей не отстал от прод-БД (отпечаток БД и `review.json`); размер, взятый из имени артикула, — красное | pre-push (docs), локальный гейт | да; без прод-контейнера — «не проверено» | prove-checks 2026-12-02 |
@@ -47,11 +46,16 @@
 | `e2e-smoke` | e2e | Playwright smoke на своём клоне базы | CI e2e-smoke.yml | в CI | exempt: отдельный ярус |
 <!-- gates-steps:end -->
 
+Возраст codegraph-индекса в гейте не проверяется: индекс — локальный артефакт
+разведки, а не свойство кода, и устаревший индекс не делает правку неправильной.
+Состояние индекса печатает `npm run doctor` (`scripts/codegraph-age.mjs`), там же
+команда `init`/`sync`; гейт на нём не краснеет.
+
 ## Три яруса
 
 | Команда | Состав | Ориентир по времени | Когда |
 |---------|--------|---------------------|-------|
-| `npm run gate:fast` | 22 шага яруса fast | бюджет 60 с | `pre-commit` по staged-файлам; шаги fast — внутри `pre-push` по скоупу |
+| `npm run gate:fast` | 23 шага яруса fast | бюджет 60 с | `pre-commit` по staged-файлам; шаги fast — внутри `pre-push` по скоупу |
 | `npm run gate` | fast + backend-tests + frontend-unit + frontend-build | минуты | перед merge глубокой работы; CI — фоновый второй взгляд |
 | `npm run gate:e2e` | полный + Playwright smoke | минуты плюс слот семафора | отдельно: поднимает свой стенд |
 

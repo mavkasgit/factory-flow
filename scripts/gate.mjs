@@ -59,16 +59,6 @@ const STEPS = [
     what: " как давно смотрели в пины реестра (локально; версии апстрима — только с --online)",
   },
   {
-    name: "codegraph-age",
-    tier: "fast",
-    command: "node scripts/codegraph-age.mjs",
-    honorsStrict: true,
-    // `ci: null`: индекс `.codegraph` — локальный артефакт (codegraph из mise),
-    // в CI его не строят; возраст индекса важен только на машине агента.
-    ci: null,
-    what: " возраст codegraph-индекса против HEAD",
-  },
-  {
     name: "docs-links",
     tier: "fast",
     command: "npm run check:docs",

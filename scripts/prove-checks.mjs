@@ -117,15 +117,6 @@ const PROBES = [
     note: "реестр ссылается на несуществующее закрепление; без --strict шаг не блокирует",
   },
   {
-    step: "codegraph-age",
-    args: "--strict",
-    touch: [{ path: ".codegraph/codegraph.db", mtime: new Date("2000-01-01T00:00:00Z") }],
-    expect: /stale|старше HEAD/i,
-    note: "индекс отброшен в 2000-й год; без --strict шаг только предупреждает",
-    skip_if_absent: ".codegraph/codegraph.db",
-    skip_reason: "индекса нет — пробник устаревания нечего накладывать (отдельная ветка текста в самом шаге)",
-  },
-  {
     step: "docs-links",
     mutate: [{ path: "docs/quality/hooks.md", from: "## Установка и проверка", to: "## Установка и проверка\n\n[ушедший документ](../no/such/doc.md)\n" }],
     expect: /бит[ыю]/i,
