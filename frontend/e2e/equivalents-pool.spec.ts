@@ -461,7 +461,7 @@ test.describe("@ui @ui-narrow эквиваленты: общий пул оста
     await expect(
       page.locator('tr[data-testid^="stock-balance-article-"]'),
     ).toHaveCount(1);
-    await expect(articleRow).toContainText(`${SKU_A}, ${SKU_B} (эквиваленты)`);
+    await expect(articleRow).toContainText(`${SKU_A}, ${SKU_B}`);
     await expect(articleRow.getByTestId("stock-balance-article-qty")).toHaveText("100");
 
     // Раскрытие артикула — складские строки; куча A+B — одна из них.

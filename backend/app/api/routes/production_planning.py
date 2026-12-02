@@ -171,7 +171,7 @@ class IssuePreviewOut(BaseModel):
 
     position_id: int
     product_id: int
-    #: группа эквивалентов позиции: подпись «A, B (эквиваленты)»; для
+    #: группа эквивалентов позиции: подпись-перечисление «A, B»; для
     #: неразрешённой группы — сам артикул задания (группа из одного)
     group_key: int | None = None
     group_skus: list[str] = []

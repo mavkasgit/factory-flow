@@ -156,7 +156,7 @@ describe("IssueSourceDialog: группа эквивалентов одной с
     mountDialog();
     const row = await screen.findByTestId("issue-candidate-group-5-10-0");
 
-    expect(row.textContent).toContain("A, B (эквиваленты)");
+    expect(row.textContent).toContain("A, B");
     // Артикул задания помечен: строка-эквивалент — не ошибка.
     expect(row.textContent).toContain("артикул задания");
     // Суммы серверных значений, а не пересчёт: 10 + 5.

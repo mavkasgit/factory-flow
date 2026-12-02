@@ -1328,8 +1328,8 @@ def _balance_operations_value(view: _BalanceGroupView) -> str:
 
 
 def _balance_sku_values(*, views: list[_BalanceGroupView], **_kwargs: Any) -> tuple[list[str], bool]:
-    # Значение списка — отдельные SKU группы, а не подпись «A, B
-    # (эквиваленты)»: фильтр ищет их по строкам кучи.
+    # Значение списка — отдельные SKU группы, а не склеенная подпись
+    # «A, B»: фильтр ищет их по строкам кучи.
     return [sku for view in views for sku in view.group.skus if sku], False
 
 

@@ -71,7 +71,7 @@ export const stockBalanceColumns: StockBalanceColumn[] = [
     filterField: "sku",
     sortField: "sku",
     mapValue: dropNumericPlaceholder,
-    // Ячейка группы — её подпись «A, B (эквиваленты)», а не одна SKU-строка:
+    // Ячейка группы — перечисление её артикулов «A, B», а не одна SKU-строка:
     // сервер уже сложил кучу, и колонка читает поля группы.
     cellValue: (balance) => formatBalanceGroupLabel(balance),
     // Список фильтра — отдельные SKU группы: сервер ищет `?sku=` по строкам

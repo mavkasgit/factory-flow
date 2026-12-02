@@ -185,7 +185,7 @@ describe("StockBalancesPanel: группы эквивалентов приход
 
   it("рисует группу одной строкой-итогом, а одиночный SKU — обычной строкой", async () => {
     renderPanel([1]);
-    const summary = await screen.findByText("SKU-A, SKU-B (эквиваленты)");
+    const summary = await screen.findByText("SKU-A, SKU-B");
     // E2E читает показания по data-testid (#398), а не по тексту строки.
     const groupRow = screen.getByTestId("stock-balance-group-1");
     expect(groupRow).toBe(summary.closest("tr"));
@@ -201,12 +201,12 @@ describe("StockBalancesPanel: группы эквивалентов приход
     // Одиночная куча — без шапки-раскрытия и без пометки «эквиваленты».
     const soloRow = screen.getByText("SKU-SOLO").closest("tr");
     expect(soloRow?.textContent).toContain("10");
-    expect(screen.getAllByText(/эквиваленты/)).toHaveLength(1);
+    expect(screen.queryByText(/эквиваленты/)).toBeNull();
   });
 
   it("раскрывает группу до фактических SKU с их количествами", async () => {
     renderPanel([1]);
-    fireEvent.click(await screen.findByText("SKU-A, SKU-B (эквиваленты)"));
+    fireEvent.click(await screen.findByText("SKU-A, SKU-B"));
 
     await waitFor(() => expect(screen.getByText("1159")).toBeTruthy());
     expect(screen.getByText("396")).toBeTruthy();
@@ -218,7 +218,7 @@ describe("StockBalancesPanel: группы эквивалентов приход
     const onSelectProduct = vi.fn();
     const onShowHistory = vi.fn();
     renderPanel([1], { onSelectProduct, onShowHistory });
-    fireEvent.click(await screen.findByText("SKU-A, SKU-B (эквиваленты)"));
+    fireEvent.click(await screen.findByText("SKU-A, SKU-B"));
     await waitFor(() => expect(screen.getByText("SKU-B")).toBeTruthy());
 
     const itemRow = screen.getByText("SKU-B").closest("tr")!;
@@ -231,7 +231,7 @@ describe("StockBalancesPanel: группы эквивалентов приход
 
   it("куча из одного SKU без раскрытия показывает артикул-представитель", async () => {
     // Группа эквивалентов из двух артикулов, но на этих осях лежит только A:
-    // раскрывать нечего, и шапки «(эквиваленты)» быть не должно.
+    // раскрывать нечего, и пометки «эквиваленты» быть не должно.
     const single = entry(5, {
       product_id: 5,
       product_sku: "SKU-ONLY-A",
@@ -456,9 +456,9 @@ describe("StockBalancesPanel: подписи операций", () => {
 
   it("итог группы называет операции, когда они есть", async () => {
     renderPanel([1]);
-    await screen.findByText("SKU-MIX, SKU-MIX-2 (эквиваленты)");
+    await screen.findByText("SKU-MIX, SKU-MIX-2");
 
-    const text = operationsCell("SKU-MIX, SKU-MIX-2 (эквиваленты)").textContent ?? "";
+    const text = operationsCell("SKU-MIX, SKU-MIX-2").textContent ?? "";
     expect(text).toContain("Сверловка");
     expect(text).not.toContain("—");
     expect(text).not.toContain(OPERATIONS_EMPTY_LABEL);

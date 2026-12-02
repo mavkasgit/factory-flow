@@ -946,7 +946,7 @@ export type IssuePreviewOut = {
   product_id: number;
   /** Группа эквивалентов позиции; `null` — группа не разрешена (из одного). */
   group_key: number | null;
-  /** SKU группы по возрастанию id — подпись «A, B (эквиваленты)». */
+  /** SKU группы по возрастанию id — подпись-перечисление «A, B». */
   group_skus: string[];
   required: string;
   required_dimensions: Record<string, unknown> | null;

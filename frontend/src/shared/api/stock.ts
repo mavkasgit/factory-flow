@@ -103,17 +103,16 @@ export function balanceGroupSkus(balance: StockBalanceAlias): string[] {
 }
 
 /**
- * Подпись группы эквивалентов: «A, B (эквиваленты)».
+ * Подпись группы эквивалентов: «A, B» — просто перечисление артикулов.
  *
  * Список SKU — серверный и по возрастанию `product_id`: канонического
- * артикула нет, и клиент не выбирает «главный». Один SKU подписи-пометки не
- * получает — это обычная строка артикула.
+ * артикула нет, и клиент не выбирает «главный». Отдельной пометки «эквиваленты»
+ * нет: группа и так видна по числу артикулов и раскрытию.
  */
 export function formatBalanceGroupLabel(balance: StockBalanceAlias): string {
   const skus = balanceGroupSkus(balance);
   if (skus.length === 0) return `#${balance.product_id}`;
-  if (skus.length === 1) return skus[0];
-  return `${skus.join(", ")} (эквиваленты)`;
+  return skus.join(", ");
 }
 
 export function formatQualityStateLabel(state: string): string {
