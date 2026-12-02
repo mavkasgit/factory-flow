@@ -1,4 +1,5 @@
 import { apiClient } from "@/shared/api/client"
+import type { ColumnValuesResponse } from "@/shared/api/columnValues"
 import type { User, UserRole } from "@/entities/auth"
 
 export interface CreateUserInput {
@@ -95,13 +96,6 @@ export type EmployeeColumnValuesParams = {
   limit?: number
 }
 
-export type EmployeeColumnValuesResponse = {
-  values: string[]
-  /** Сколько различных значений в выборке — до нарезки `values` лимитом. */
-  total: number
-  truncated: boolean
-}
-
 export type EmployeeListResponse = {
   employees: Employee[]
   total: number
@@ -146,8 +140,8 @@ export async function listEmployees(params: ListEmployeesParams = {}): Promise<E
 /** Справочник значений колонки сотрудников — по всей выборке, а не по странице */
 export async function getEmployeeColumnValues(
   params: EmployeeColumnValuesParams,
-): Promise<EmployeeColumnValuesResponse> {
-  const { data } = await apiClient.get<EmployeeColumnValuesResponse>(
+): Promise<ColumnValuesResponse> {
+  const { data } = await apiClient.get<ColumnValuesResponse>(
     "/employees/column-values",
     { params },
   )

@@ -1,11 +1,6 @@
 import { useQuery, type QueryKey } from "@tanstack/react-query";
 
-/** Минимальный контракт справочника значений колонки (#538). */
-export type ColumnValuesData = {
-  values: string[];
-  total: number;
-  truncated: boolean;
-};
+import type { ColumnValuesResponse } from "@/shared/api/columnValues";
 
 /**
  * Справочник значений колонки попапера — запрос по его открытию.
@@ -20,7 +15,7 @@ export type ColumnValuesData = {
  * «загружаем значения…» вместо «Нет значений»: пустой список на доли секунды
  * читается как «такого значения нет» (#539).
  */
-export function useColumnValues<TData extends ColumnValuesData>({
+export function useColumnValues<TData extends ColumnValuesResponse>({
   queryKey,
   queryFn,
   enabled,

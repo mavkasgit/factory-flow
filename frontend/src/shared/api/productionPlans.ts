@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { ColumnValuesResponse } from "./columnValues";
 import type { CutLayout } from "./cutLayout";
 import type { ImportOperationStep } from "./stock";
 import type { ShortageStrategy } from "./shopfloor";
@@ -296,17 +297,10 @@ export type AllPlanPositionsColumnValuesParams = Omit<
   limit?: number;
 };
 
-export type AllPlanPositionsColumnValuesResponse = {
-  values: string[];
-  /** Сколько различных значений в выборке — до нарезки `values` лимитом. */
-  total: number;
-  truncated: boolean;
-};
-
 export async function getAllPlanPositionsColumnValues(
   params: AllPlanPositionsColumnValuesParams,
-) {
-  const { data } = await apiClient.get<AllPlanPositionsColumnValuesResponse>(
+): Promise<ColumnValuesResponse> {
+  const { data } = await apiClient.get<ColumnValuesResponse>(
     "/production-plans/all-positions/column-values",
     { params },
   );
@@ -816,17 +810,10 @@ export type ProductionPlanningColumnValuesParams = Pick<
   search?: string;
 };
 
-export type ProductionPlanningColumnValuesResponse = {
-  values: string[];
-  /** Сколько различных значений в выборке — до нарезки `values` лимитом. */
-  total: number;
-  truncated: boolean;
-};
-
 export async function getProductionPlanningColumnValues(
   params: ProductionPlanningColumnValuesParams,
-) {
-  const { data } = await apiClient.get<ProductionPlanningColumnValuesResponse>(
+): Promise<ColumnValuesResponse> {
+  const { data } = await apiClient.get<ColumnValuesResponse>(
     "/production-planning/rows/column-values",
     { params },
   );

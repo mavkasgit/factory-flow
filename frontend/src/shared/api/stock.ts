@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { ColumnValuesResponse } from "./columnValues";
 import { qualityStateLabels, stockReasonLabels } from "@/shared/lib/generated-labels";
 
 export type QualityState = "GOOD" | "SCRAP" | "REWORK" | "FINAL_SCRAP";
@@ -429,16 +430,9 @@ export type StockTransactionColumnValuesParams = Omit<
   limit?: number;
 };
 
-export type StockColumnValuesResponse = {
-  values: string[];
-  /** Сколько различных значений в выборке — до нарезки `values` лимитом. */
-  total: number;
-  truncated: boolean;
-};
-
 export async function getStockBalanceColumnValues(
   params: StockBalanceColumnValuesParams,
-): Promise<StockColumnValuesResponse> {
+): Promise<ColumnValuesResponse> {
   const search = new URLSearchParams();
   search.set("column", params.column);
   if (params.product_id !== undefined) search.set("product_id", String(params.product_id));
@@ -457,7 +451,7 @@ export async function getStockBalanceColumnValues(
   if (params.operations) search.set("operations", params.operations);
   if (params.group_by) search.set("group_by", params.group_by);
   if (params.limit !== undefined) search.set("limit", String(params.limit));
-  const { data } = await apiClient.get<StockColumnValuesResponse>(
+  const { data } = await apiClient.get<ColumnValuesResponse>(
     `/stock/balance/column-values?${search.toString()}`,
   );
   return data;
@@ -465,7 +459,7 @@ export async function getStockBalanceColumnValues(
 
 export async function getStockTransactionColumnValues(
   params: StockTransactionColumnValuesParams,
-): Promise<StockColumnValuesResponse> {
+): Promise<ColumnValuesResponse> {
   const search = new URLSearchParams();
   search.set("column", params.column);
   if (params.product_id !== undefined) search.set("product_id", String(params.product_id));
@@ -487,7 +481,7 @@ export async function getStockTransactionColumnValues(
   if (params.date_from) search.set("date_from", params.date_from);
   if (params.date_to) search.set("date_to", params.date_to);
   if (params.limit !== undefined) search.set("limit", String(params.limit));
-  const { data } = await apiClient.get<StockColumnValuesResponse>(
+  const { data } = await apiClient.get<ColumnValuesResponse>(
     `/stock/transactions/column-values?${search.toString()}`,
   );
   return data;

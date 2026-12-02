@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { ColumnValuesResponse } from "./columnValues";
 
 /** Клиент журнала действий /actions (ADR-0019, тикет #117).
  *  Типы зеркальны backend/app/reversal/schemas.py. */
@@ -66,13 +67,6 @@ export type ActionColumnValuesParams = Pick<
 > & {
   column: ActionColumnValueField;
   limit?: number;
-};
-
-export type ActionColumnValuesResponse = {
-  values: string[];
-  /** Сколько различных значений в выборке — до нарезки `values` лимитом. */
-  total: number;
-  truncated: boolean;
 };
 
 export type ActionsListResponse = {
@@ -151,8 +145,10 @@ export async function getActions(params: GetActionsParams) {
   return data;
 }
 
-export async function getActionColumnValues(params: ActionColumnValuesParams) {
-  const { data } = await apiClient.get<ActionColumnValuesResponse>(
+export async function getActionColumnValues(
+  params: ActionColumnValuesParams,
+): Promise<ColumnValuesResponse> {
+  const { data } = await apiClient.get<ColumnValuesResponse>(
     "/actions/column-values",
     { params },
   );

@@ -1,4 +1,5 @@
 import { apiClient } from "@/shared/api/client";
+import type { ColumnValuesResponse } from "@/shared/api/columnValues";
 import { saveBlobAsFile } from "@/shared/lib/downloadFile";
 
 import type { BackupInfo, BackupJob, BackupPreview, BackupRestoreRequest } from "./types";
@@ -52,17 +53,10 @@ export type BackupColumnValuesParams = {
   limit?: number;
 };
 
-export type BackupColumnValuesResponse = {
-  values: string[];
-  /** Сколько различных значений в выборке — до нарезки `values` лимитом. */
-  total: number;
-  truncated: boolean;
-};
-
 export async function fetchBackupColumnValues(
   params: BackupColumnValuesParams,
-): Promise<BackupColumnValuesResponse> {
-  const { data } = await apiClient.get<BackupColumnValuesResponse>(
+): Promise<ColumnValuesResponse> {
+  const { data } = await apiClient.get<ColumnValuesResponse>(
     "/backups/column-values",
     { params },
   );

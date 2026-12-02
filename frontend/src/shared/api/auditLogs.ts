@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { ColumnValuesResponse } from "./columnValues";
 
 export type AuditLogEntry = {
   id: number;
@@ -103,15 +104,10 @@ export type AuditLogColumnValuesParams = Pick<
   limit?: number;
 };
 
-export type AuditLogColumnValuesResponse = {
-  values: string[];
-  /** Сколько различных значений в выборке — до нарезки `values` лимитом. */
-  total: number;
-  truncated: boolean;
-};
-
-export async function getAuditLogColumnValues(params: AuditLogColumnValuesParams) {
-  const { data } = await apiClient.get<AuditLogColumnValuesResponse>(
+export async function getAuditLogColumnValues(
+  params: AuditLogColumnValuesParams,
+): Promise<ColumnValuesResponse> {
+  const { data } = await apiClient.get<ColumnValuesResponse>(
     "/audit-logs/column-values",
     { params },
   );
