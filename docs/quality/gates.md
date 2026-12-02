@@ -19,6 +19,8 @@
 | `codegraph-age` | fast | возраст codegraph-индекса против HEAD | локальный гейт | только в strict | prove-checks 2026-11-03 |
 | `docs-links` | fast | битые ссылки и карды документации | pre-commit, pre-push (docs), CI docs.yml | да | prove-checks 2026-11-03 |
 | `docs-lint` | fast | структурные дефекты Markdown: fence без языка, списки, заголовки, битые относительные ссылки (rumdl, правила — `.rumdl.toml`) | pre-push (docs), локальный гейт | да | prove-checks 2026-11-20 |
+| `catalog-register` | fast | реестр профилей не отстал от прод-БД (отпечаток БД и `review.json`); размер, взятый из имени артикула, — красное | pre-push (docs), локальный гейт | да; без прод-контейнера — «не проверено» | prove-checks 2026-12-02 |
+| `catalog-reviews` | fast | обзоры каталога: разметка ↔ карточка ↔ storage, алиасы, реестр ↔ каталог, кнопки фильтров ↔ теги карточек | pre-push (docs), локальный гейт | да; без прод-контейнера — «не проверено» | prove-checks 2026-12-02 |
 | `typos` | fast | латинские опечатки во всём дереве (allowlist — `_typos.toml` с причиной на запись; кириллица не проверяется — словарь английский) | pre-commit, pre-push (любой скоуп), локальный гейт | да | prove-checks 2026-12-01 |
 | `adr-index` | fast | уникальность номеров ADR, шаблон заголовка, Дата/Статус | CI docs.yml | да | prove-checks 2026-11-03 |
 | `scripts-tests` | fast | юнит-тесты node-скриптов корня | CI docs.yml | да | prove-checks 2026-11-03 |
@@ -84,12 +86,12 @@ docs-links, guard-tree, typos). `pre-push`
 
 | Diff | Скоуп | Что бежит | Замер |
 |------|-------|-----------|-------|
-| `docs/**`, `**.md` | `docs` | `docs-links`, `docs-lint`, `typos`, `adr-index`, `ci-lint` | ~2 с |
+| `docs/**`, `**.md` | `docs` | `docs-links`, `docs-lint`, `typos`, `adr-index`, `ci-lint`, `catalog-register`, `catalog-reviews` | ~6 с |
 | `backend/**` | `backend` | `pins`, `ruff`, `typos`, `backend-tests`, `backend-test-count`, `test-hygiene`, `labels-check`, `seeds-validate`, `profile-settings-manifest` | ~4,5 мин |
 | `frontend/**` | `frontend` | `pins`, `typos`, `frontend-types`, `frontend-types-e2e`, `frontend-lint`, `frontend-unit`, `frontend-test-count`, `frontend-build`, `reactuse-diff`, `modern-web`, `dev-deps` | ~3 мин |
 | обе зоны, `.github/**`, `scripts/**`, зависимости, неизвестный путь, нет базы | `full` | полный `npm run gate -- --strict` | ~7,6 мин |
 
-Замеры — 2026-11-20 на этой машине. `alembic-drift` локально не запускается
+Замеры — 2026-11-20 на этой машине (docs — 2026-12-02, с шагами каталога ~6 с). `alembic-drift` локально не запускается
 (накатывает миграции на dev-БД) и остаётся за `migrations.yml`; `e2e` — отдельный
 ярус `npm run gate:e2e`, в pre-push не входит. Неизвестный путь, пустой diff,
 недоступная база и git-ошибка ведут в `full`, а не в «наверное, пронесёт».
@@ -103,7 +105,7 @@ docs-links, guard-tree, typos). `pre-push`
 | Коммит | `pre-commit` по staged-файлам | то же |
 | Push | умный `pre-push`: только скоуп правки | `npm run gate -- --strict` до merge, затем merge в `main` и push (pre-push прогонит full) |
 | CI | фон, можно не ждать | фон, можно не ждать |
-| Время | ~2 с (docs) … ~4,5 мин (backend) | ~7,6 мин один раз перед merge |
+| Время | ~6 с (docs) … ~4,5 мин (backend) | ~7,6 мин один раз перед merge |
 
 Мелкий фикс по коду — это не «пропустить проверки»: бегут все шаги затронутой
 зоны. Глубокая работа получает полный гейт один раз, а не на каждый коммит.

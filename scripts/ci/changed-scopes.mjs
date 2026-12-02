@@ -19,8 +19,16 @@ const FRONTEND = /^frontend\//;
  * `typos` входит во все три набора: он сканирует дерево целиком (0,3 с) и
  * проверяет текст, а не зону, поэтому скоуп правки для него не важен.
  */
-/** Шаги для docs-only правки: ~2 с. */
-export const DOCS_STEPS = ["docs-links", "docs-lint", "typos", "adr-index", "ci-lint"];
+/** Шаги для docs-only правки: ~2 с, с прод-БД — ~8 с (реестр и обзоры каталога). */
+export const DOCS_STEPS = [
+  "docs-links",
+  "docs-lint",
+  "typos",
+  "adr-index",
+  "ci-lint",
+  "catalog-register",
+  "catalog-reviews",
+];
 
 /** Шаги для backend: миграционные быстрые проверки + тесты. */
 export const BACKEND_STEPS = [

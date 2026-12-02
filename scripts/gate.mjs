@@ -95,6 +95,28 @@ const STEPS = [
     what: " структурные дефекты Markdown (fences без языка, списки, заголовки) и битые относительные ссылки",
   },
   {
+    name: "catalog-register",
+    tier: "fast",
+    // `ci: null` — источник прод-БД и storage есть только на dev-машине
+    // (ADR-0078); без контейнера шаг говорит «не проверено» и не притворяется
+    // защитой, которой здесь нет.
+    check: () =>
+      catalogCheck("python scripts/build-profile-register.py --check", "реестр профилей"),
+    ci: null,
+    what: " реестр профилей не отстал от прод-БД (отпечаток БД и review.json)",
+  },
+  {
+    name: "catalog-reviews",
+    tier: "fast",
+    // Та же причина `ci: null`, что у `catalog-register`: прод-БД и storage
+    // локальные. Проверка рендера ловит кнопку фильтра, которая обещает
+    // карточки, но не находит их по тегам (поймано вручную 2026-12-02).
+    check: () =>
+      catalogCheck("python scripts/build-catalog-reviews.py --check", "обзоры каталога"),
+    ci: null,
+    what: " обзоры каталога: разметка ↔ карточка ↔ storage, кнопки фильтров ↔ теги",
+  },
+  {
     name: "typos",
     tier: "fast",
     // Скан всего дерева: 0,3 с (2026-12-01), поэтому дешевле проверять корпус
@@ -311,6 +333,7 @@ const E2E_STEP = {
 const INFRA = {
   "test-postgres": { container: "ktm2000-postgres-test", hint: "npm run test:db:up" },
   "dev-postgres": { container: "ktm2000-postgres", hint: "docker compose --env-file .env.dev -f infra/compose/docker-compose.dev.yml up -d" },
+  "prod-postgres": { container: "ktm2000-postgres-prod", hint: "docker compose --env-file .env.prod -f infra/compose/docker-compose.prod.yml up -d (прод-БД и storage живут только на dev-машине)" },
 };
 
 const TIER_ORDER = { fast: 0, full: 1, e2e: 2 };
@@ -393,6 +416,26 @@ const PINNED = [
   { label: "node", file: ".nvmrc", command: "node -v" },
   { label: "python", file: ".python-version", command: `${quotePath(PYTHON.exe)} -V` },
 ];
+
+/**
+ * Реестр профилей и обзоры каталога собираются из прод-БД и storage: их нет ни
+ * в CI, ни в чистом клоне (ADR-0078). На dev-машине шаг обязателен — там, где
+ * контейнера нет, он пишет «не проверено», а не притворяется зелёным: иначе
+ * шаг выглядел бы защитой, которой на этой машине не было.
+ */
+function catalogCheck(command, label) {
+  if (!probeInfra()("prod-postgres")) {
+    return {
+      ok: true,
+      detail: "не проверено: нет ktm2000-postgres-prod (прод-БД и storage живут на dev-машине)",
+    };
+  }
+  const { code, out, error } = shell(withProjectPython(command), ".", {});
+  if (error) return { ok: false, detail: String(error.message) };
+  return code === 0
+    ? { ok: true, detail: `${label}: совпадает с прод-БД` }
+    : { ok: false, detail: `${label}: код ${code}\n${tail(out)}` };
+}
 
 function checkPins() {
   const seen = [];

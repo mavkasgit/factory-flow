@@ -16,17 +16,31 @@ change-set'ов. Это артефакт, а не документ: меняет
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from reviews import aliases as aliases_page
-from reviews import cli, common, index, visual
+from reviews import cli, common, index, template, visual
 from reviews import lengths as lengths_page
 from reviews import skipped as skipped_page
 
 CHOICES = ("all", "visual", "skipped", "aliases", "lengths")
+
+
+def filter_found(page: str, markup: str) -> list[dict]:
+    """Кнопки фильтров сходятся с тегами карточек — на собранной странице.
+
+    Проверка данных этого не видит: кнопка берёт число из статистики, а карточка
+    получает тег в шаблоне, и разъехаться они могут только в рендере (баг
+    2026-12-02: «периметр не подтверждён (58)» прятал раздел целиком).
+    """
+    return [
+        {"key": page, "kind": "фильтр", "text": text}
+        for text in template.filter_problems(markup)
+    ]
 
 
 def main() -> int:
@@ -42,6 +56,10 @@ def main() -> int:
     want_skipped = args.only in ("all", "skipped")
     want_aliases = args.only in ("all", "aliases")
     want_lengths = args.only in ("all", "lengths")
+    if args.check:
+        # Проверка рендера не собирает base64-превью: они стоят секунды PIL, а
+        # тегам, кнопкам и цифрам не нужны.
+        os.environ["KTM_REVIEWS_NO_THUMBS"] = "1"
 
     products = common.load_products()
     found: list[dict] = []
@@ -68,6 +86,9 @@ def main() -> int:
         cli.show_problems(visual_found)
         if not args.check:
             visual_stats = visual.write(args.out, products, truth, register, visual_found)
+        else:
+            markup, _ = visual.render(products, truth, register, visual_found)
+            found.extend(filter_found("visual-review", markup))
 
     if want_skipped:
         rows, source = common.load_skipped()
@@ -77,6 +98,9 @@ def main() -> int:
         cli.show_problems(skipped_found)
         if not args.check:
             skipped_stats = skipped_page.write(args.out, rows, source, products, skipped_found)
+        else:
+            markup, _ = skipped_page.render(rows, skipped_found, source)
+            found.extend(filter_found("skipped-review", markup))
 
     if want_aliases:
         data = aliases_page.analyze(products, truth, register)
@@ -92,6 +116,9 @@ def main() -> int:
         cli.show_problems(alias_found)
         if not args.check:
             alias_stats = aliases_page.write(args.out, data)
+        else:
+            markup = aliases_page.render(data, args.out)
+            found.extend(filter_found("alias-review", markup))
 
     if want_lengths:
         length_data = lengths_page.analyze(

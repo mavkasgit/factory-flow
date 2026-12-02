@@ -377,6 +377,39 @@ const PROBES = [
     expect: /ручных примитивов/i,
     note: "новый локальный matchMedia вместо useMediaQuery из ReactUse",
   },
+  {
+    step: "catalog-register",
+    // Генератор снова помечает размер источником «name» — проверка обязана
+    // назвать это догадкой из имени, а не измерением (GLOSSARY → «Габарит
+    // профиля»).
+    mutate: [
+      {
+        path: "scripts/build-profile-register.py",
+        from: '"linear_source": size_source,',
+        to: '"linear_source": "name",',
+      },
+    ],
+    expect: /из имени артикула/i,
+    note: "генератор снова пишет размер из имени артикула",
+    skip_if_no_container: "ktm2000-postgres-prod",
+    skip_reason: "нет прод-БД: шаг каталога без контейнера честно пропускает проверку",
+  },
+  {
+    step: "catalog-reviews",
+    // Карточки теряют тег раздела (ровно баг 2026-12-02): кнопка обещает 41 и
+    // 58 карточек, а фильтр не находит ни одной.
+    mutate: [
+      {
+        path: "scripts/reviews/lengths.py",
+        from: '"perim_none" if item["perimeter"] is None else "perim_weak",',
+        to: '"perimeter" if item["perimeter"] is None else "perimeter",',
+      },
+    ],
+    expect: /обещает|не находит|тегом раздела/i,
+    note: "теги карточек разошлись с кнопками фильтра — проверка рендера краснеет",
+    skip_if_no_container: "ktm2000-postgres-prod",
+    skip_reason: "нет прод-БД: шаг каталога без контейнера честно пропускает проверку",
+  },
 ];
 
 function parseArgs(argv) {
@@ -440,6 +473,16 @@ const backups = new Map();
 const created = [];
 const touched = new Map();
 
+/** Есть ли контейнер: шаги каталога без прод-БД не запускаются, и пробник тоже. */
+function containerUp(name) {
+  const r = spawnSync("docker", ["ps", "--format", "{{.Names}}"], { encoding: "utf8" });
+  if (r.status !== 0) return false;
+  return String(r.stdout || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .includes(name);
+}
+
 function apply(probe) {
   for (const w of probe.write || []) {
     const path = join(ROOT, w.path);
@@ -499,6 +542,9 @@ function rollback() {
 
 function runProbe(probe) {
   if (probe.skip_if_absent && !existsSync(join(ROOT, probe.skip_if_absent))) {
+    return { step: probe.step, status: "skip", detail: probe.skip_reason };
+  }
+  if (probe.skip_if_no_container && !containerUp(probe.skip_if_no_container)) {
     return { step: probe.step, status: "skip", detail: probe.skip_reason };
   }
   try {

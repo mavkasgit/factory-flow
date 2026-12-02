@@ -216,8 +216,11 @@ GitHub Actions — фоновый второй взгляд. Готовност�
   свободный вопрос отдаёт десятки символов обрезками и всё равно тянет Read.
   Grep/read — для точечной строки или когда инструмента нет в сессии.
 - Внешние best practices — **Exa MCP** (`web_search_exa` / `web_search`).
-- Машинное окружение — toolchain и версии CLI, профиль PowerShell, кириллица в
-  выводе shell, обновление инструментов — `../harness/docs/INDEX.md`
+- Файлы с кириллицей читать `read`/`grep`, а не через shell: `Select-String` и
+  `Get-Content` печатают cp866-кракозябры. Без shell не обойтись —
+  `mise run sh -- "<команда>"` (или `… | Out-File -Encoding utf8 tmp; Get-Content
+  -Encoding utf8 tmp`). Остальное машинное окружение — toolchain и версии CLI,
+  профиль PowerShell, обновление инструментов — `../harness/docs/INDEX.md`
   §«Операционные ветки» (mise → `stack/toolchain.md` §7; профиль и глобальный
   mise-конфиг генерируются harness).
 - Полная матрица MCP → [`docs/agent-registry.md`](docs/agent-registry.md).

@@ -1588,6 +1588,16 @@ def main() -> int:
     data = build()
 
     if args.check:
+        named = [row["sku"] for row in data["products"] if row.get("linear_source") == "name"]
+        if named:
+            print(
+                "реестр снова выводит размер из имени артикула: "
+                f"{len(named)} шт. ({', '.join(named[:5])}{'…' if len(named) > 5 else ''}). "
+                "Имя — не измерение (GLOSSARY → «Габарит профиля»): линейный размер "
+                "берётся с чертежа, из архива или плаката, иначе остаётся пустым.",
+                file=sys.stderr,
+            )
+            return 1
         if not JSON_PATH.exists():
             print("реестр ещё не собран", file=sys.stderr)
             return 1

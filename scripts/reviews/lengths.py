@@ -881,17 +881,24 @@ def analyze(
 
 
 def problems(data: dict) -> list[dict]:
-    """Пустая страница — повод проверить источник: «нет данных» и «нет вопросов»
-    выглядят одинаково, а это разные вещи."""
+    """Пустая страница и разъехавшийся фильтр — две поломки витрины.
+
+    «Нет данных» и «нет вопросов» выглядят одинаково, а это разные вещи;
+    кнопка фильтра, которая обещает карточки и не находит их по тегам, прячет
+    раздел целиком (поймано вручную 2026-12-02).
+    """
+    found: list[dict] = []
     if not data["stats"]["cards"]:
-        return [
+        found.append(
             {
                 "key": "lengths-open-questions",
                 "kind": "пустая страница",
                 "text": "ни одного артикула: проверь прод-БД и product_lengths",
             }
-        ]
-    return []
+        )
+    for text in template.filter_problems(data.get("body") or ""):
+        found.append({"key": "lengths-open-questions", "kind": "фильтр", "text": text})
+    return found
 
 
 def render(data: dict) -> str:

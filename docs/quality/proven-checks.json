@@ -134,6 +134,16 @@
       "proven_at": "2026-12-01",
       "note": "новый файл с латинской опечаткой: typos печатает её и отдаёт exit 2 (#520)",
       "how": "npm run prove-checks -- --only=typos"
+    },
+    "catalog-register": {
+      "proven_at": "2026-12-02",
+      "note": "генератор снова пишет размер из имени артикула",
+      "how": "npm run prove-checks -- --only=catalog-register,catalog-reviews --record"
+    },
+    "catalog-reviews": {
+      "proven_at": "2026-12-02",
+      "note": "теги карточек разошлись с кнопками фильтра — проверка рендера краснеет",
+      "how": "npm run prove-checks -- --only=catalog-register,catalog-reviews --record"
     }
   },
   "exempt": {
@@ -156,5 +166,5 @@
       "expires": "2027-05-01"
     }
   },
-  "updated": "2026-12-01"
+  "updated": "2026-12-02"
 }

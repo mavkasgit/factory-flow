@@ -260,7 +260,13 @@ def file_state(rel: str | None) -> str:
 
 
 def thumb_data_uri(rel: str | None, cache: dict[str, str | None], max_side: int = 420) -> str | None:
-    """base64-превью файла; `None`, если файла нет или не установлен Pillow."""
+    """base64-превью файла; `None`, если файла нет или не установлен Pillow.
+
+    `KTM_REVIEWS_NO_THUMBS=1` — проверка обзоров: теги, кнопки и цифры от
+    миниатюр не зависят, а PIL на 200+ карточках стоит секунды.
+    """
+    if os.environ.get("KTM_REVIEWS_NO_THUMBS") == "1":
+        return None
     if not rel:
         return None
     if rel in cache:

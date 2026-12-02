@@ -8,6 +8,8 @@ CSS и клиентский фильтр живут здесь — иначе д
 from __future__ import annotations
 
 import html
+import re
+from collections import Counter
 from datetime import datetime
 
 from . import common
@@ -202,8 +204,50 @@ def problem_table(problems: list[dict], first_column: str) -> str:
     )
 
 
-def page(title: str, subtitle: str, body: str, script: str = "") -> str:
-    return f"""<!doctype html>
+# Кнопка фильтра: `<button data-f="X">подпись (N)</button>` или `… · N`.
+_FILTER_BUTTON = re.compile(r'<button data-f="([^"]+)"[^>]*>([^<]*)</button>')
+_CARD_TAGS = re.compile(r'data-tags="([^"]*)"')
+_SECTION = re.compile(r'<section id="([^"]+)">([\s\S]*?)</section>')
+_LABEL_COUNT = re.compile(r"(?:\(|·)\s*(\d+)\s*\)?$")
+
+
+def filter_problems(markup: str) -> list[str]:
+    """Кнопка фильтра и теги карточек говорят одно и то же.
+
+    Число в подписи (`периметр (58)`, `фото · 3`) обязано совпадать с числом
+    карточек с этим тегом: иначе клик прячет всё, а подпись обещает карточки.
+    Нулевая кнопка разрешена — пустая ветка это состояние, а не ошибка.
+    """
+    tags = Counter()
+    for match in _CARD_TAGS.finditer(markup):
+        tags.update(match.group(1).split())
+    problems: list[str] = []
+    for match in _FILTER_BUTTON.finditer(markup):
+        value, label = match.group(1), match.group(2).strip()
+        if value == "all":
+            continue
+        claimed = _LABEL_COUNT.search(label)
+        actual = tags.get(value, 0)
+        if claimed and int(claimed.group(1)) != actual:
+            problems.append(
+                f"кнопка «{label}» обещает {claimed.group(1)}, "
+                f"а карточек с тегом {value}: {actual}"
+            )
+        elif not claimed and actual == 0:
+            problems.append(f"кнопка «{label}» не находит ни одной карточки (тег {value})")
+    for match in _SECTION.finditer(markup):
+        section_id, inner = match.group(1), match.group(2)
+        if "data-tags=" not in inner:
+            continue
+        if section_id not in tags:
+            problems.append(
+                f"раздел {section_id}: карточки есть, но ни одна не помечена "
+                f"тегом раздела — фильтр по id спрячет его целиком"
+            )
+    return problems
+
+
+def page(title: str, subtitle: str, body: str, script: str = "") -> str:    return f"""<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)}</title><style>{CSS}</style></head>
