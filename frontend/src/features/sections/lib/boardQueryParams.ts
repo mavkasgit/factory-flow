@@ -106,7 +106,7 @@ export function buildBoardServerQueryParams(opts: {
 export const BOARD_SERVER_VALUE_FIELDS: readonly TaskSortField[] = ["productSku", "dimensions"];
 
 /** Сколько значений справочника запрашивать: срез сверху, признак — `truncated`. */
-export const BOARD_COLUMN_VALUES_LIMIT = 200;
+export const BOARD_COLUMN_VALUES_LIMIT = 1000;
 
 /**
  * Параметры запроса справочника значений колонки: те же фильтры, что у доски

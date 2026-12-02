@@ -1145,7 +1145,7 @@ async def section_board_column_values(
     search: str | None = Query(None, description="ILIKE: product_sku, task id, operation_name"),
     product_sku: str | None = Query(None, description="Column filter: ILIKE on product/source/output sku"),
     dimensions: str | None = Query(None, description="Column filter: exact JSON match on task dimensions"),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
     locked_section_id: int | None = Depends(get_single_window_locked_section_id),
 ) -> dict:

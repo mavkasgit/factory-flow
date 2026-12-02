@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from datetime import datetime
 
 from sqlalchemy import Date, String, case, cast, exists, func, or_, select
@@ -22,6 +21,7 @@ from app.models.work_task import (
     WorkTask,
     WorkTaskStatus,
 )
+from app.services import column_values
 from app.stock.models import QualityState, Reason, StockBalance, StockTransaction
 
 from .board_row import BoardRowContext, build_board_task_row
@@ -366,7 +366,6 @@ async def get_section_board_column_values(
     value_expr = _board_value_expression(column)
     if value_expr is None:
         raise ValueError(f"колонка {column!r} не отдаёт справочник значений")
-    limit = min(max(limit, 1), MAX_BOARD_LIMIT)
     query = _build_section_board_query(
         section_id=section_id,
         date_from=date_from,
@@ -376,38 +375,27 @@ async def get_section_board_column_values(
         product_sku=None if column == "product_sku" else product_sku,
         dimensions=None if column == "dimensions" else dimensions,
     )
-    stmt = (
-        query.with_only_columns(value_expr, maintain_column_froms=True)
-        .order_by(None)
-        .distinct()
-        # «—» (безразмерные) — всегда первой строкой списка: безразмерное
-        # значение хранится и как SQL `NULL`, и как JSON `null`, а их
-        # натуральный порядок в Postgres разный (SQL NULL — в конец при ASC).
-        .order_by(value_expr.nulls_first())
-        .limit(limit + 1)
+    # Общий справочник (#538): ``values`` — срез, ``total`` — сколько значений
+    # до нарезки, поэтому поповер печатает «показаны первые N из M», а не
+    # молчит об обрезке.
+    effective_limit = min(
+        max(limit, 1), column_values.MAX_COLUMN_VALUES_LIMIT
     )
-    rows = (await db.execute(stmt)).scalars().all()
-    if column == "dimensions":
+    values = await column_values.get_column_values(
+        db,
+        stmt=query,
+        value_expr=value_expr,
+        limit=effective_limit,
         # Габарит уезжает в параметр фильтра JSON-строкой — в том же виде, что
         # собирает страничный список поповера: `{"length_mm":2700}`, у
         # безразмерных — `null` (отдельное выбираемое значение, «—»).
-        # Безразмерные хранятся и как SQL `NULL`, и как JSON `null`: для
-        # `DISTINCT` это разные значения, для оператора — одно «—», поэтому
-        # сличаем уже сериализованные строки.
-        values = list(
-            dict.fromkeys(
-                json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-                for value in rows
-            )
-        )[:limit]
-    else:
-        values = [value for value in rows[:limit] if value is not None]
-    return {
-        "column": column,
-        "values": values,
-        "limit": limit,
-        "truncated": len(rows) > limit,
-    }
+        render=(
+            column_values.json_value
+            if column == "dimensions"
+            else column_values.text_value
+        ),
+    )
+    return {"column": column, "limit": effective_limit, **values}
 
 
 async def get_sections_summary(db: AsyncSession) -> dict:

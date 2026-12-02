@@ -10,7 +10,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BOARD_COLUMN_VALUES_LIMIT,
   buildBoardColumnApiParams,
+  buildBoardColumnValuesParams,
   buildBoardServerQueryParams,
   isServerSortField,
   mapTaskSortFieldToApi,
@@ -153,5 +155,19 @@ describe("параметры фильтров колонок доски", () => 
     );
 
     expect(Object.keys(all).sort()).toEqual(["dimensions", "product_sku"]);
+  });
+});
+
+describe("справочник колонки доски", () => {
+  it("запрашивает до 1000 значений — один потолок с ручкой и попапером", () => {
+    // D1: справочник не обрезается на 200, а показывает срез сверху и
+    // предупреждает об обрезке строкой «показаны первые N из M».
+    expect(BOARD_COLUMN_VALUES_LIMIT).toBe(1000);
+    expect(
+      buildBoardColumnValuesParams({
+        column: "product_sku",
+        filters: { date_from: undefined, date_to: undefined, status: undefined, search: undefined, product_sku: undefined, dimensions: undefined },
+      }).limit,
+    ).toBe(1000);
   });
 });

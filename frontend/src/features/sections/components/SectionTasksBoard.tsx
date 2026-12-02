@@ -898,6 +898,11 @@ type SectionTasksBoardProps = {
    * нет — иначе «Нет значений» означало бы «нет на этой странице».
    */
   filterValueOptions?: Partial<Record<TaskSortField, string[]>>;
+  /**
+   * Размер полного домена серверной колонки. Больше числа в `filterValueOptions`
+   * — попапер печатает «показаны первые N из M» (D1).
+   */
+  filterValueTotals?: Partial<Record<TaskSortField, number>>;
   page: number;
   setPage: (page: number) => void;
   limit: PageLimitOption;
@@ -977,6 +982,7 @@ export function SectionTasksBoard({
   hasPackaging,
   toolbar,
   filterValueOptions,
+  filterValueTotals,
   page,
   setPage,
   limit,
@@ -1624,6 +1630,9 @@ export function SectionTasksBoard({
                             column.filterField
                               ? filterValueOptions?.[column.filterField] ?? uniqueValues[column.filterField]
                               : undefined
+                          }
+                          valuesTotal={
+                            column.filterField ? filterValueTotals?.[column.filterField] : undefined
                           }
                           currentSorts={sortConfigs}
                           onSortChange={handleSortChange}
