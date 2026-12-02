@@ -52,7 +52,7 @@ test("отчёт красный на отставании и называет р
     ],
   });
   assert.equal(report.ok, false);
-  assert.match(report.text, /рабочее дерево грязное/);
+  assert.match(report.text, /входы сборки грязные/);
   assert.match(report.text, /отстаёт на 2 коммита/);
   assert.match(report.text, /итог: прод НЕ совпадает с HEAD/);
 });

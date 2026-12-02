@@ -12,7 +12,7 @@
 // Сверка после сборки — `npm run prod:status`.
 
 import { spawnSync } from "node:child_process";
-import { revisionFromHead } from "./prod-provenance-core.mjs";
+import { BUILD_INPUT_PATHS, revisionFromHead } from "./prod-provenance-core.mjs";
 
 const USAGE = "использование: node scripts/prod-up.mjs [--allow-dirty] [--profile <name>]";
 
@@ -46,14 +46,15 @@ for (let i = 0; i < args.length; i += 1) {
 }
 
 const sha = git("rev-parse", "--short", "HEAD");
-const dirty = git("status", "--porcelain").length > 0;
+// Грязь вне входов сборки (чужой WIP в `scripts/`) образ не меняет.
+const dirty = git("status", "--porcelain", "--", ...BUILD_INPUT_PATHS).length > 0;
 const revision = revisionFromHead(sha, dirty);
 
 if (dirty && !allowDirty) {
-  const changed = git("status", "--short");
+  const changed = git("status", "--short", "--", ...BUILD_INPUT_PATHS);
   fail(
     1,
-    "рабочее дерево грязное — в образ уедет незакоммиченный код.\n" +
+    "входы сборки грязные — в образ уедет незакоммиченный код.\n" +
       `${changed}\n` +
       "Закоммить правку (гейт) либо собери осознанно: npm run prod:up -- --allow-dirty\n" +
       "Тогда метка получит суффикс -dirty.",
@@ -70,7 +71,7 @@ const compose = [
 if (profile) compose.push("--profile", profile);
 compose.push("up", "-d", "--build");
 
-console.log(`prod:up: ревизия ${revision}${dirty ? " (грязное дерево: --allow-dirty)" : ""}`);
+console.log(`prod:up: ревизия ${revision}${dirty ? " (грязные входы: --allow-dirty)" : ""}`);
 
 const up = spawnSync("docker", compose, {
   stdio: "inherit",

@@ -104,8 +104,10 @@ npm run prod:status
 
 - `git rev-parse --short HEAD` уходит в `build.args` → Dockerfile
   `LABEL org.opencontainers.image.revision`;
-- грязное дерево — отказ: в образ уехал бы незакоммиченный код. Осознанная
-  сборка — `npm run prod:up -- --allow-dirty`, метка получает `-dirty`;
+- грязные входы сборки (`backend/`, `frontend/`, compose-файл) — отказ: в
+  образ уехал бы незакоммиченный код. Осознанная сборка —
+  `npm run prod:up -- --allow-dirty`, метка получает `-dirty`; чужой WIP вне
+  этих путей сборку не блокирует;
 - после `up` на образы вешается тег ревизии (`ktm2000-backend:<rev>`,
   `ktm2000-frontend:<rev>`) — та же конвенция, что у прежних выкаток.
 

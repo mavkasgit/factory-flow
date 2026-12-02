@@ -10,6 +10,16 @@
 export const REVISION_LABEL = "org.opencontainers.image.revision";
 export const UNKNOWN_REVISION = "unknown";
 
+/**
+ * Что реально уходит в образ и его запуск. Грязь вне этих путей (например,
+ * `scripts/` соседнего агента) сборку не портит и метку `-dirty` не заслуживает.
+ */
+export const BUILD_INPUT_PATHS = [
+  "backend",
+  "frontend",
+  "infra/compose/docker-compose.prod.yml",
+];
+
 /** Ревизия, которую получит образ: `abc1234` или `abc1234-dirty`. */
 export function revisionFromHead(sha, dirty) {
   return dirty ? `${sha}-dirty` : sha;
@@ -50,7 +60,7 @@ function stateNote(state, surface, distance) {
  * считает вызывающий код по git. `ok` — все поверхности на HEAD.
  */
 export function formatStatusReport({ head, dirty, services }) {
-  const lines = [`HEAD: ${head}${dirty ? " (рабочее дерево грязное)" : ""}`];
+  const lines = [`HEAD: ${head}${dirty ? " (входы сборки грязные)" : ""}`];
   let ok = true;
 
   for (const service of services) {

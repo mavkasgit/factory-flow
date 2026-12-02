@@ -7,6 +7,7 @@
 
 import { spawnSync } from "node:child_process";
 import {
+  BUILD_INPUT_PATHS,
   REVISION_LABEL,
   formatStatusReport,
 } from "./prod-provenance-core.mjs";
@@ -50,7 +51,8 @@ if (!headResult.ok) {
   process.exit(2);
 }
 const head = headResult.out;
-const dirty = git("status", "--porcelain").out.length > 0;
+// Та же граница, что у `prod-up`: грязь вне входов сборки образ не меняет.
+const dirty = git("status", "--porcelain", "--", ...BUILD_INPUT_PATHS).out.length > 0;
 
 /** «отстаёт на N коммитов» / «впереди на N» — только для известного SHA. */
 function distanceToHead(actual) {
