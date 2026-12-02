@@ -103,6 +103,36 @@ describe("copyPhoto", () => {
     expect(execCommand).toHaveBeenCalledWith("copy");
   });
 
+  it("снимает user-select: none с предков — иначе Chrome копирует пусто", async () => {
+    stubFetch(pngBlob());
+    vi.stubGlobal("ClipboardItem", undefined);
+    setClipboardWrite(null);
+
+    const overlay = document.createElement("div");
+    overlay.style.userSelect = "none";
+    const image = document.createElement("img");
+    overlay.appendChild(image);
+    document.body.appendChild(overlay);
+    const seen: Array<string | undefined> = [];
+    const execCommand = vi.fn(() => {
+      seen.push(overlay.style.userSelect, image.style.userSelect);
+      return true;
+    });
+    Object.defineProperty(document, "execCommand", { configurable: true, value: execCommand });
+
+    try {
+      await copyPhoto("/static/products/033_205_full.png?v=10-20", image);
+    } finally {
+      overlay.remove();
+    }
+
+    // На момент copy поддерево без `none`: Chrome иначе возвращает true, а
+    // буфер не меняет.
+    expect(seen).toEqual(["text", "text"]);
+    expect(overlay.style.userSelect).toBe("none");
+    expect(image.style.userSelect).toBe("");
+  });
+
   it("бросает ошибку, когда оба пути недоступны", async () => {
     stubFetch(pngBlob());
     vi.stubGlobal("ClipboardItem", undefined);

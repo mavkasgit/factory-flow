@@ -88,10 +88,34 @@ async function copyViaClipboardApi(blob: Blob): Promise<boolean> {
 }
 
 /**
+ * Снять `user-select: none` с предков цели на время выделения.
+ *
+ * Chrome отказывается копировать выделение внутри поддерева с
+ * `user-select: none`, даже если у самой картинки `user-select: text`:
+ * `execCommand("copy")` возвращает `true`, а буфер остаётся прежним.
+ * Полноэкранный контейнер помечен `select-none`, поэтому без этого копирование
+ * по HTTP молча «срабатывает» и ничего не кладёт. Возвращает восстановление.
+ */
+function releaseUserSelect(target: Element): () => void {
+  const saved: Array<[HTMLElement, string]> = [];
+  for (
+    let node = target.parentElement;
+    node && node !== document.body;
+    node = node.parentElement
+  ) {
+    saved.push([node, node.style.userSelect]);
+    node.style.userSelect = "text";
+  }
+  return () => {
+    for (const [node, value] of saved) node.style.userSelect = value;
+  };
+}
+
+/**
  * Запасной путь для HTTP: выделить картинку и отдать `execCommand("copy")`.
- * В полноэкранном контейнере стоит `user-select: none`, поэтому на время
- * выделения оно снимается с самой картинки; если элемента под рукой нет,
- * картинка грузится во временный узел.
+ * `user-select: none` снимается и с самой картинки, и со всех её предков до
+ * `body` — иначе Chrome не копирует (см. `releaseUserSelect`). Если элемента
+ * под рукой нет, картинка грузится во временный узел.
  */
 async function copyViaSelection(src: string, image?: HTMLImageElement | null): Promise<boolean> {
   let target: HTMLImageElement;
@@ -114,6 +138,7 @@ async function copyViaSelection(src: string, image?: HTMLImageElement | null): P
 
   const previousUserSelect = target.style.userSelect;
   target.style.userSelect = "text";
+  const restoreAncestors = releaseUserSelect(target);
   try {
     const selection = window.getSelection();
     if (!selection) return false;
@@ -130,6 +155,7 @@ async function copyViaSelection(src: string, image?: HTMLImageElement | null): P
     return false;
   } finally {
     target.style.userSelect = previousUserSelect;
+    restoreAncestors();
     holder?.remove();
   }
 }
