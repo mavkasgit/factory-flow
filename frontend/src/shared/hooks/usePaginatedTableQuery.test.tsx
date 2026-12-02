@@ -4,25 +4,30 @@ import { describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { usePaginatedTableQuery } from "./usePaginatedTableQuery";
+import {
+  DEFAULT_LIMIT_OPTIONS,
+  usePaginatedTableQuery,
+  type PaginatedTableLimit,
+} from "./usePaginatedTableQuery";
 
 interface HarnessResult {
   page: number;
   limit: number;
+  limitOptions: readonly PaginatedTableLimit[];
   offset: number;
   getTotalPages: (total: number) => number;
   getRangeLabel: (shown: number, total: number) => string;
   setPage: (page: number) => void;
-  setLimit: (limit: 50 | 100 | 200 | 500) => void;
+  setLimit: (limit: PaginatedTableLimit) => void;
 }
 
-function mountHarness(resetPageDeps?: readonly unknown[]) {
+function mountHarness(options: { resetPageDeps?: readonly unknown[] } = {}) {
   const container = document.createElement("div");
   const root: Root = createRoot(container);
   const state: { current: HarnessResult | null } = { current: null };
 
   function Harness() {
-    const hook = usePaginatedTableQuery({ resetPageDeps });
+    const hook = usePaginatedTableQuery({ resetPageDeps: options.resetPageDeps });
     state.current = hook;
     return null;
   }
@@ -45,19 +50,33 @@ function mountHarness(resetPageDeps?: readonly unknown[]) {
 }
 
 describe("usePaginatedTableQuery", () => {
-  it("computes offset from page and limit", () => {
+  it("начинает с 200 строк — минимум, при котором страница осмысленна (#552)", () => {
     const harness = mountHarness();
     const hook = harness.getResult();
 
     expect(hook.page).toBe(1);
-    expect(hook.limit).toBe(50);
+    expect(hook.limit).toBe(200);
     expect(hook.offset).toBe(0);
+    expect(hook.limitOptions).toEqual([200, 500]);
+
+    // 50/100 убраны из выбора: страница на 50 строк — источник жалобы
+    // «вижу только первые 50».
+    expect(hook.limitOptions).not.toContain(50);
+    expect(hook.limitOptions).not.toContain(100);
+    expect(DEFAULT_LIMIT_OPTIONS).toEqual([200, 500]);
+
+    harness.unmount();
+  });
+
+  it("computes offset from page and limit", () => {
+    const harness = mountHarness();
+    const hook = harness.getResult();
 
     act(() => {
       hook.setPage(3);
     });
 
-    expect(harness.getResult().offset).toBe(100);
+    expect(harness.getResult().offset).toBe(400);
     harness.unmount();
   });
 
@@ -71,10 +90,10 @@ describe("usePaginatedTableQuery", () => {
     expect(harness.getResult().page).toBe(4);
 
     act(() => {
-      harness.getResult().setLimit(100);
+      harness.getResult().setLimit(500);
     });
     expect(harness.getResult().page).toBe(1);
-    expect(harness.getResult().limit).toBe(100);
+    expect(harness.getResult().limit).toBe(500);
     harness.unmount();
   });
 
@@ -82,8 +101,9 @@ describe("usePaginatedTableQuery", () => {
     const harness = mountHarness();
     const hook = harness.getResult();
 
-    expect(hook.getTotalPages(124)).toBe(3);
-    expect(hook.getRangeLabel(50, 124)).toBe("Показано 50 из 124 записей");
+    expect(hook.getTotalPages(124)).toBe(1);
+    expect(hook.getTotalPages(401)).toBe(3);
+    expect(hook.getRangeLabel(200, 124)).toBe("Показано 200 из 124 записей");
     harness.unmount();
   });
 });

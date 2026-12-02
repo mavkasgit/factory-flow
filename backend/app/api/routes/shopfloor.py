@@ -39,6 +39,7 @@ from app.services.shopfloor.board_row import SectionBoardTaskOut
 from app.services.shopfloor.common import _require_mutable_task
 from app.services.shopfloor.operations_skipped import skip_stage
 from app.services.shopfloor.operations_tasks import return_remainder_to_stock
+from app.services.shopfloor.queries_sections import DEFAULT_BOARD_LIMIT, MAX_BOARD_LIMIT
 from app.services.shopfloor_service import (
     BOARD_COLUMN_VALUE_FIELDS,
     add_defect_item,
@@ -1133,7 +1134,7 @@ async def section_board(
         default=None,
         description="Comma-separated sort rules: field:asc|desc, e.g. sequence:asc,due_date:asc",
     ),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = Query(default=DEFAULT_BOARD_LIMIT, ge=1, le=MAX_BOARD_LIMIT),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
     locked_section_id: int | None = Depends(get_single_window_locked_section_id),

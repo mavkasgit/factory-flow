@@ -1,4 +1,7 @@
-import type { PageLimitOption } from "@/shared/hooks/usePaginatedTableQuery";
+import {
+  DEFAULT_LIMIT_OPTIONS,
+  type PageLimitOption,
+} from "@/shared/hooks/usePaginatedTableQuery";
 import {
   Select,
   SelectContent,
@@ -7,7 +10,7 @@ import {
   SelectValue,
 } from "@/shared/ui/select";
 
-const DEFAULT_PAGE_LIMIT_OPTIONS: PageLimitOption[] = [50, 100, 200, 500];
+const DEFAULT_PAGE_LIMIT_OPTIONS: PageLimitOption[] = [...DEFAULT_LIMIT_OPTIONS];
 
 export interface PageLimitSelectProps {
   value: PageLimitOption;

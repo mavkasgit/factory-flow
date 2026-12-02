@@ -120,8 +120,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getStockBalances).mockResolvedValue({
     balances: Array.from({ length: 50 }, (_, i) => entry(i + 1)),
-    total: 120,
-    limit: 50,
+    total: 420,
+    limit: 200,
     offset: 0,
   });
   vi.mocked(getStockBalanceColumnValues).mockResolvedValue({
@@ -137,7 +137,7 @@ describe("StockBalancesPanel: страница и набор складов", ()
     await screen.findByText("SKU-1");
 
     fireEvent.click(screen.getByLabelText("Следующая страница"));
-    await waitFor(() => expect(offsetsRequested()).toContain(50));
+    await waitFor(() => expect(offsetsRequested()).toContain(200));
 
     // Новый массив — тот же набор складов: refetch списка складов у родителя
     // пересоздаёт ссылку, но фильтр не менялся (ADR-0060 п.4).
@@ -149,7 +149,7 @@ describe("StockBalancesPanel: страница и набор складов", ()
     );
     await delay(50);
 
-    expect(lastOffset()).toBe(50);
+    expect(lastOffset()).toBe(200);
   });
 });
 

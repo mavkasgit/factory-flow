@@ -221,7 +221,9 @@ class AuditLogsResponse(BaseModel):
 
 @router.get("", response_model=AuditLogsResponse)
 async def get_audit_logs(
-    limit: int = Query(50, ge=1, le=100),
+    # Потолок поднят до минимального размера страницы (#552): экран журнала
+    # шлёт `limit=200`, и прежний `le=100` отбивал его `422`.
+    limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     status: str | None = Query(None),
     section_id: int | None = Query(None),

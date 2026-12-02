@@ -501,6 +501,10 @@ class ImportRecentOut(BaseModel):
 
 @router.get("/recent", response_model=list[ImportRecentOut], dependencies=[Depends(require_role(list(READER_ROLES)))])
 async def list_recent_imports(
+    # Исключение из минимального размера страницы 200 (#552): это не
+    # пагинированный экран, а фиксированный список последних импортов для
+    # виджета. Тело тяжёлое (summary + route_selection_diagnostics на строку),
+    # поэтому потолок остаётся 50, а страницы с выбором размера здесь нет.
     limit: int = Query(10, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
 ) -> list[ImportRecentOut]:

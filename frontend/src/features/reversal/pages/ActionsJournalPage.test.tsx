@@ -93,6 +93,11 @@ describe("ActionsJournalPage", () => {
     expect(screen.getByText("Отменено")).toBeTruthy();
     expect(screen.getByText("#42")).toBeTruthy();
     expect(getActions).toHaveBeenCalledTimes(1);
+    // Журнал действий пагинируется своей парой page/page_size: минимальный
+    // размер страницы — 200, как и у остальных списков (#552).
+    expect(getActions).toHaveBeenCalledWith(
+      expect.objectContaining({ page_size: 200 }),
+    );
   });
 
   it("неизвестный тип действия с сервера показывается как есть", async () => {

@@ -133,6 +133,29 @@ describe("AuditLogsPage", () => {
     expect(cells[0]!.className).toContain(ROW_TONE_STRIPE.ok);
   });
 
+  it("просит минимум 200 строк на страницу (#552)", async () => {
+    renderPage();
+    await screen.findByTestId("audit-row-1");
+
+    expect(getAuditLogs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ limit: 200 }),
+    );
+  });
+
+  it("выбор размера журнала упирается в потолок ручки — только 200 (#552)", async () => {
+    // Потолок `/api/audit-logs` — `le=200`: вариант 500 вернул бы 422,
+    // поэтому выбор честно показывает единственный размер.
+    vi.mocked(getAuditLogs).mockResolvedValue(
+      makeResponse({ total: 201, counts: { all: 201, success: 1, error: 1, info: 1 } }),
+    );
+    renderPage();
+    await screen.findByTestId("audit-row-1");
+
+    fireEvent.click(screen.getByLabelText("Количество записей на странице"));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["200"]);
+  });
+
   it("фильтр статуса уезжает в параметры запроса", async () => {
     renderPage();
     await screen.findByTestId("audit-row-1");

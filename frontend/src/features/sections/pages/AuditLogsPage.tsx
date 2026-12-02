@@ -13,7 +13,7 @@ import { queryKeys } from "@/shared/api/queryKeys";
 import { DateRangePicker, DataTableColumnHeader, TableCornerResetHeader, TableCornerResetCell, TablePaginationFooter, DATA_TABLE_STYLES, FiltersPanel, JournalTabs, Badge, Button, TABLE_ROW_DENSE, type FiltersPanelField } from "@/shared/ui";
 import type { BadgeProps } from "@/shared/ui/badge";
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable";
-import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
+import { MIN_PAGE_LIMIT, usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
 import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields";
 import type { SortConfig } from "@/shared/hooks/useTableQueryEngine";
 import { buildSortParam } from "@/shared/lib/sortQueryParam";
@@ -161,7 +161,9 @@ export function AuditLogsPage() {
   const effectiveSortConfigs = sortConfigs.length > 0 ? sortConfigs : LOG_DEFAULT_SORT;
 
   const pagination = usePaginatedTableQuery({
-    limitOptions: [50, 100],
+    // Потолок `/api/audit-logs` — `le=200` (#552): 500 вернул бы 422,
+    // поэтому выбор размера для журнала — единственный честный вариант.
+    limitOptions: [MIN_PAGE_LIMIT],
     resetPageDeps: [debouncedSearch, statusFilter, dateFrom, dateTo, columnFilters, debouncedColumnSearchQueries, sortConfigs],
   });
   const { page, setPage, limit, setLimit, limitOptions, offset, getTotalPages, getRangeLabel } = pagination;

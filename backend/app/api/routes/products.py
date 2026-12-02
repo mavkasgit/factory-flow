@@ -1081,6 +1081,8 @@ async def product_search_suggestions(
     db: AsyncSession = Depends(get_db),
     q: str = Query(..., min_length=1),
     field: str = Query("sku", pattern="^(sku|name|profile_type|alloy|color)$"),
+    # Исключение из минимального размера страницы 200 (#552): автодополнение
+    # поиска, а не таблица со страницами — свой потолок остаётся.
     limit: int = Query(20, ge=1, le=100),
 ) -> list[str]:
     """Return distinct values for autocomplete."""
@@ -1110,6 +1112,8 @@ async def search_products(
     exclude_sku: str | None = Query(None, description="Exclude this SKU (current product)"),
     exclude_aliases: str | None = Query(None, description="Comma-separated alias SKUs to exclude"),
     paired_only: bool = Query(False, description="Only return paired profiles"),
+    # Исключение из минимального размера страницы 200 (#552): подбор пары в
+    # карточке артикула, а не таблица со страницами.
     limit: int = Query(20, ge=1, le=100),
 ) -> list[AliasSuggestion]:
     """Search products by SKU/name with prefix prioritization."""

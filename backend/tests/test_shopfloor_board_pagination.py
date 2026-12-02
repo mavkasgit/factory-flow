@@ -179,15 +179,17 @@ async def test_board_default_limit_returns_total(client, session: AsyncSession):
         route=route,
         raw_stage=raw_stage,
         target_stage=target_stage,
-        count=65,
+        count=205,
     )
 
     resp = await client.get(f"/api/shopfloor/sections/{target_section.id}/board")
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert len(body["tasks"]) == 50
-    assert body["total"] == 65
-    assert body["limit"] == 50
+    # Минимальный размер страницы — 200 (#552): доска без явного limit
+    # отдаёт те же 200 строк, что и экран.
+    assert len(body["tasks"]) == 200
+    assert body["total"] == 205
+    assert body["limit"] == 200
     assert body["offset"] == 0
 
 

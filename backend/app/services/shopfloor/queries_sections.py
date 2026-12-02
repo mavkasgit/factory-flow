@@ -114,7 +114,9 @@ _BOARD_QTY_FILTER_COLUMNS: dict[str, object] = {
 #: объявить параметр и не резолвить его нельзя.
 BOARD_QTY_FILTER_FIELDS = frozenset(_BOARD_QTY_FILTER_COLUMNS)
 
-DEFAULT_BOARD_LIMIT = 50
+# Минимальный размер страницы — 200 (#552): доска — пагинированный экран,
+# и 50 строк на ней означали «вижу только первые 50».
+DEFAULT_BOARD_LIMIT = 200
 MAX_BOARD_LIMIT = 500
 
 
