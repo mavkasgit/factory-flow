@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import Date, String, case, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -90,6 +92,28 @@ _BOARD_SORT_NULLS_LAST_FIELDS = ("due_date", "dimensions")
 # не бывает NULL (server_default 0), поэтому NULLS LAST для него не нужен.
 _BOARD_SORT_DEFAULT = SortClause("remaining", "desc")
 
+#: Числовые колонки доски: серверное имя параметра фильтра → выражение SQL.
+#: Выражения берутся из `_BOARD_SORT_COLUMNS`, а не переписываются: фильтр и
+#: ORDER BY одной колонки обязаны читать одно и то же поле, иначе выбранное в
+#: поповере значение сузит не те строки, которые колонка сортирует. «Остаток»
+#: называется `remaining` — так же, как в сортировке: у одной величины одно
+#: серверное имя, а второе (`remaining_qty`) читалось бы как другая колонка.
+_BOARD_QTY_FILTER_COLUMNS: dict[str, object] = {
+    name: _BOARD_SORT_COLUMNS[name]
+    for name in (
+        "planned_qty",
+        "issued_qty",
+        "completed_qty",
+        "rejected_qty",
+        "transferred_qty",
+        "remaining",
+    )
+}
+
+#: Контракт фильтра по количествам для фронта. Выводится из таблицы выше:
+#: объявить параметр и не резолвить его нельзя.
+BOARD_QTY_FILTER_FIELDS = frozenset(_BOARD_QTY_FILTER_COLUMNS)
+
 DEFAULT_BOARD_LIMIT = 50
 MAX_BOARD_LIMIT = 500
 
@@ -103,6 +127,7 @@ def _build_section_board_query(
     search: str | None = None,
     product_sku: str | None = None,
     dimensions: str | None = None,
+    qty_filters: Mapping[str, Decimal] | None = None,
 ):
     """Base board query with SQL-first filters (no pagination/sort)."""
     query = select(
@@ -153,6 +178,20 @@ def _build_section_board_query(
         dims_active, dims = parse_dimensions_filter(dimensions)
         if dims_active:
             query = query.where(dimensions_match_clause(WorkTask.dimensions, dims))
+    if qty_filters:
+        # Значение параметра — то же целое, что печатает ячейка (`fmtQty`), а не
+        # сырое количество строки: дробный кэш 12.4 в колонке показывает «12»,
+        # и фильтр «12» обязан найти эту строку (ADR-0044 — список и фильтр
+        # читают один домен).
+        for column, value in qty_filters.items():
+            expression = _BOARD_QTY_FILTER_COLUMNS.get(column)
+            if expression is None:
+                raise ValueError(
+                    f"колонка {column!r} не фильтруется по количеству"
+                )
+            query = query.where(
+                func.round(expression) == column_values.quantity_number(value)
+            )
     if search:
         search_like = f"%{search}%"
         route_op_search = exists(
@@ -210,6 +249,7 @@ async def get_section_board(
     search: str | None = None,
     product_sku: str | None = None,
     dimensions: str | None = None,
+    qty_filters: Mapping[str, Decimal] | None = None,
     sort: str | None = None,
     limit: int = DEFAULT_BOARD_LIMIT,
     offset: int = 0,
@@ -240,6 +280,7 @@ async def get_section_board(
         search=search,
         product_sku=product_sku,
         dimensions=dimensions,
+        qty_filters=qty_filters,
     )
 
     count_stmt = select(func.count()).select_from(
@@ -326,7 +367,12 @@ async def get_section_board(
 #: сравнивает фильтр доски и по которому идёт её сортировка (#286). Вход
 #: трансформирующего этапа (`input_dimensions`) в колонку не протекает: его
 #: раскрой «вход → выходы» несёт колонка «Операция» (ADR-0058, ADR-0063).
-BOARD_COLUMN_VALUE_FIELDS: frozenset[str] = frozenset({"product_sku", "dimensions"})
+#:
+#: Количества (#547) объявлены таблицей фильтров: справочник отдаёт их целыми,
+#: как печатает `fmtQty`, и тем же выражением, по которому фильтрует доска.
+BOARD_COLUMN_VALUE_FIELDS: frozenset[str] = frozenset(
+    {"product_sku", "dimensions", *BOARD_QTY_FILTER_FIELDS}
+)
 
 
 def _board_value_expression(column: str):
@@ -341,6 +387,11 @@ def _board_value_expression(column: str):
         )
     if column == "dimensions":
         return WorkTask.dimensions
+    qty_expression = _BOARD_QTY_FILTER_COLUMNS.get(column)
+    if qty_expression is not None:
+        # Округление здесь, а не только в рендере: `DISTINCT` по сырым 12.0 и
+        # 12.4 дал бы два значения, которые ячейка печатает одинаково.
+        return func.round(qty_expression)
     return None
 
 
@@ -355,13 +406,15 @@ async def get_section_board_column_values(
     search: str | None = None,
     product_sku: str | None = None,
     dimensions: str | None = None,
+    qty_filters: Mapping[str, Decimal] | None = None,
     limit: int = DEFAULT_BOARD_LIMIT,
 ) -> dict:
     """Различные значения серверной колонки доски под текущими фильтрами.
 
     Фильтр САМОЙ колонки не применяется: список не должен схлопываться к уже
     выбранному значению. Прочие фильтры (окно дат, статус, поиск, соседняя
-    колонка) сохраняются — справочник живёт в тех же границах, что и доска.
+    колонка, другое количество) сохраняются — справочник живёт в тех же
+    границах, что и доска.
     """
     value_expr = _board_value_expression(column)
     if value_expr is None:
@@ -374,6 +427,11 @@ async def get_section_board_column_values(
         search=search,
         product_sku=None if column == "product_sku" else product_sku,
         dimensions=None if column == "dimensions" else dimensions,
+        qty_filters={
+            name: value
+            for name, value in (qty_filters or {}).items()
+            if name != column
+        },
     )
     # Общий справочник (#538): ``values`` — срез, ``total`` — сколько значений
     # до нарезки, поэтому поповер печатает «показаны первые N из M», а не
@@ -389,10 +447,15 @@ async def get_section_board_column_values(
         # Габарит уезжает в параметр фильтра JSON-строкой — в том же виде, что
         # собирает страничный список поповера: `{"length_mm":2700}`, у
         # безразмерных — `null` (отдельное выбираемое значение, «—»).
+        # Количества печатаются целыми, как `fmtQty` в ячейке.
         render=(
             column_values.json_value
             if column == "dimensions"
-            else column_values.text_value
+            else (
+                column_values.quantity_value
+                if column in BOARD_QTY_FILTER_FIELDS
+                else column_values.text_value
+            )
         ),
     )
     return {"column": column, "limit": effective_limit, **values}

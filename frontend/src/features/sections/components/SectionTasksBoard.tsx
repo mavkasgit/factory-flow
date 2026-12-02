@@ -42,6 +42,7 @@ import { getAriaSort } from "@/shared/lib/multiSort";
 import { isFirstRowsLoad } from "@/shared/lib/tableQueryPlaceholder";
 import {
   buildBoardServerQueryParams,
+  type BoardQtyApiParam,
   type TaskSortField,
 } from "../lib/boardQueryParams";
 import { toggleSelectionOnRowKey } from "../lib/boardRowKeydown";
@@ -910,7 +911,10 @@ type SectionTasksBoardProps = {
   totalPages: number;
   rangeLabel: string;
   onServerQueryChange: (
-    query: Pick<SectionBoardQueryParams, "search" | "product_sku" | "sort">,
+    query: Pick<
+      SectionBoardQueryParams,
+      "search" | "product_sku" | "dimensions" | BoardQtyApiParam | "sort"
+    >,
   ) => void;
 };
 

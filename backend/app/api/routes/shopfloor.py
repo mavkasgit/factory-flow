@@ -1084,6 +1084,32 @@ async def incoming_transfers(
     return await get_section_incoming_transfers(db, section_id=section_id)
 
 
+def _board_qty_filters(
+    *,
+    planned_qty: Decimal | None,
+    issued_qty: Decimal | None,
+    completed_qty: Decimal | None,
+    rejected_qty: Decimal | None,
+    transferred_qty: Decimal | None,
+    remaining: Decimal | None,
+) -> dict[str, Decimal]:
+    """Непустые фильтры по количествам доски (#547).
+
+    Имена — серверные, те же, что у полей сортировки: одна величина — одно
+    имя. Значение — целое, которое печатает колонка (`fmtQty`); приведение
+    к целому делает сервис, чтобы попавер и фильтр считали одинаково.
+    """
+    values = {
+        "planned_qty": planned_qty,
+        "issued_qty": issued_qty,
+        "completed_qty": completed_qty,
+        "rejected_qty": rejected_qty,
+        "transferred_qty": transferred_qty,
+        "remaining": remaining,
+    }
+    return {name: value for name, value in values.items() if value is not None}
+
+
 @router.get(
     "/sections/{section_id}/board",
     response_model=SectionBoardOut,
@@ -1097,6 +1123,12 @@ async def section_board(
     search: str | None = Query(None, description="ILIKE: product_sku, task id, operation_name"),
     product_sku: str | None = Query(None, description="Column filter: ILIKE on product/source/output sku"),
     dimensions: str | None = Query(None, description="Column filter: exact JSON match on task dimensions, e.g. {\"length_mm\":2700} or null"),
+    planned_qty: Decimal | None = Query(None, description="Column filter: planned quantity, whole pieces"),
+    issued_qty: Decimal | None = Query(None, description="Column filter: issued quantity, whole pieces"),
+    completed_qty: Decimal | None = Query(None, description="Column filter: completed quantity, whole pieces"),
+    rejected_qty: Decimal | None = Query(None, description="Column filter: rejected quantity, whole pieces"),
+    transferred_qty: Decimal | None = Query(None, description="Column filter: transferred quantity, whole pieces"),
+    remaining: Decimal | None = Query(None, description="Column filter: remaining quantity, whole pieces"),
     sort: str | None = Query(
         default=None,
         description="Comma-separated sort rules: field:asc|desc, e.g. sequence:asc,due_date:asc",
@@ -1128,6 +1160,14 @@ async def section_board(
         search=search,
         product_sku=product_sku,
         dimensions=dimensions,
+        qty_filters=_board_qty_filters(
+            planned_qty=planned_qty,
+            issued_qty=issued_qty,
+            completed_qty=completed_qty,
+            rejected_qty=rejected_qty,
+            transferred_qty=transferred_qty,
+            remaining=remaining,
+        ),
         sort=sort,
         limit=limit,
         offset=offset,
@@ -1145,7 +1185,13 @@ async def section_board_column_values(
     search: str | None = Query(None, description="ILIKE: product_sku, task id, operation_name"),
     product_sku: str | None = Query(None, description="Column filter: ILIKE on product/source/output sku"),
     dimensions: str | None = Query(None, description="Column filter: exact JSON match on task dimensions"),
-    limit: int = Query(default=50, ge=1, le=1000),
+    planned_qty: Decimal | None = Query(None, description="Column filter: planned quantity, whole pieces"),
+    issued_qty: Decimal | None = Query(None, description="Column filter: issued quantity, whole pieces"),
+    completed_qty: Decimal | None = Query(None, description="Column filter: completed quantity, whole pieces"),
+    rejected_qty: Decimal | None = Query(None, description="Column filter: rejected quantity, whole pieces"),
+    transferred_qty: Decimal | None = Query(None, description="Column filter: transferred quantity, whole pieces"),
+    remaining: Decimal | None = Query(None, description="Column filter: remaining quantity, whole pieces"),
+    limit: int = Query(default=1000, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
     locked_section_id: int | None = Depends(get_single_window_locked_section_id),
 ) -> dict:
@@ -1170,6 +1216,14 @@ async def section_board_column_values(
         search=search,
         product_sku=product_sku,
         dimensions=dimensions,
+        qty_filters=_board_qty_filters(
+            planned_qty=planned_qty,
+            issued_qty=issued_qty,
+            completed_qty=completed_qty,
+            rejected_qty=rejected_qty,
+            transferred_qty=transferred_qty,
+            remaining=remaining,
+        ),
         limit=limit,
     )
 

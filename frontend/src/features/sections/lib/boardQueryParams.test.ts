@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BOARD_COLUMN_VALUES_LIMIT,
+  BOARD_SERVER_VALUE_FIELDS,
   buildBoardColumnApiParams,
   buildBoardColumnValuesParams,
   buildBoardServerQueryParams,
@@ -19,7 +20,8 @@ import {
   type TaskSortField,
 } from "./boardQueryParams";
 import { boardColumns } from "./boardColumns";
-import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
+import type { SectionBoardQueryParams, SectionBoardTask } from "@/shared/api/shopfloor";
+import { buildTypedColumnApiParams } from "@/shared/lib/columnSpecs";
 
 function buildParams(sortConfigs: { field: TaskSortField; order: "asc" | "desc" }[]) {
   return buildBoardServerQueryParams({
@@ -125,36 +127,62 @@ describe("параметры фильтров колонок доски", () => 
     expect(buildBoardColumnApiParams({}, { productSku: "АРТ" })).toEqual({ product_sku: "АРТ" });
   });
 
-  it("клиентские количества и статус в запрос не уезжают", () => {
-    // Сервер фильтров по ним не знает, а значение колонки подписано
-    // («Годные», «12 шт.») — отправка сузила бы выборку до пустой.
+  it("количества уезжают серверными параметрами, а статус остаётся клиентским", () => {
+    // #547: фильтр количества сужает выборку на сервере. Клиентские колонки
+    // доска по-прежнему фильтрует сама: значение «Готово» сервер параметром
+    // `status` не понимает (там код статуса задания).
     expect(
       buildBoardColumnApiParams(
         {
-          plannedQty: new Set(["12 шт."]),
-          completedQty: new Set(["Годные"]),
+          plannedQty: new Set(["12"]),
+          completedQty: new Set(["5"]),
           status: new Set(["Готово"]),
         },
         {},
       ),
-    ).toEqual({});
+    ).toEqual({ planned_qty: 12, completed_qty: 5 });
+  });
+
+  it("остаток уезжает параметром `remaining`, а не клиентским предикатом", () => {
+    expect(buildBoardColumnApiParams({ remainingQty: new Set(["4"]) }, {})).toEqual({
+      remaining: 4,
+    });
   });
 
   it("ни один ключ описания не выходит за пределы контракта запроса", () => {
-    // Обёртка `buildBoardColumnApiParams` отдаёт ровно два поля по типу, и
-    // сверять с ней бесполезно: опечатку в `apiParam` поймал бы лишь сборщик,
-    // отдающий ключи как есть.
-    const all = buildColumnApiParams(
+    // Обёртка `buildBoardColumnApiParams` отдаёт ровно объявленные поля по
+    // типу, и сверять с ней бесполезно: опечатку в `apiParam` поймал бы лишь
+    // сборщик, отдающий ключи как есть. Количества объявили `paramKind`, поэтому
+    // ключи собирает типизированный сборщик — значение колонки даём то, которое
+    // он умеет привести.
+    const all = buildTypedColumnApiParams<
+      TaskSortField,
+      SectionBoardQueryParams,
+      TaskSortField,
+      SectionBoardTask
+    >(
       Object.fromEntries(
         boardColumns
           .filter((column) => column.filterField)
-          .map((column) => [column.filterField, new Set(["значение"])]),
+          .map((column) => [
+            column.filterField,
+            new Set([column.paramKind === "number" ? "1" : "значение"]),
+          ]),
       ),
       {},
       boardColumns,
     );
 
-    expect(Object.keys(all).sort()).toEqual(["dimensions", "product_sku"]);
+    expect(Object.keys(all).sort()).toEqual([
+      "completed_qty",
+      "dimensions",
+      "issued_qty",
+      "planned_qty",
+      "product_sku",
+      "rejected_qty",
+      "remaining",
+      "transferred_qty",
+    ]);
   });
 });
 
@@ -169,5 +197,30 @@ describe("справочник колонки доски", () => {
         filters: { date_from: undefined, date_to: undefined, status: undefined, search: undefined, product_sku: undefined, dimensions: undefined },
       }).limit,
     ).toBe(1000);
+  });
+
+  it("значения спрашиваются и для числовых колонок — они больше не страничные", () => {
+    expect([...BOARD_SERVER_VALUE_FIELDS]).toEqual([
+      "productSku",
+      "dimensions",
+      "plannedQty",
+      "issuedQty",
+      "completedQty",
+      "rejectedQty",
+      "transferredQty",
+      "remainingQty",
+    ]);
+  });
+
+  it("соседние фильтры, включая количества, сужают домен справочника", () => {
+    // Свой фильтр колонки сервер отбрасывает сам: список не схлопывается к
+    // выбранному значению. Остальные фильтры обязаны доехать — иначе
+    // справочник обещал бы значения вне текущей выборки.
+    expect(
+      buildBoardColumnValuesParams({
+        column: "issued_qty",
+        filters: { issued_qty: 12, remaining: 4 },
+      }),
+    ).toMatchObject({ column: "issued_qty", issued_qty: 12, remaining: 4 });
   });
 });

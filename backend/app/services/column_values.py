@@ -39,11 +39,22 @@ def empty_text_value(value: Any) -> str:
     return "" if value is None else str(value)
 
 
+def quantity_number(value: Any) -> int:
+    """Количество в целых штуках — как ``fmtQty`` (``Math.round``).
+
+    Одно правило на печать значения (``quantity_value``) и на разбор значения
+    из фильтра: попавер обещает, что выбранное целое найдёт строки, которые
+    ячейка печатает этим же целым. Своя округлялка в фильтре разошлась бы с
+    подписью на дробных количествах.
+    """
+    return int(Decimal(value).to_integral_value(rounding=ROUND_HALF_UP))
+
+
 def quantity_value(value: Any) -> str | None:
     """Количество в целых штуках — как ``fmtQty`` (``Math.round``)."""
     if value is None:
         return None
-    return str(int(Decimal(value).to_integral_value(rounding=ROUND_HALF_UP)))
+    return str(quantity_number(value))
 
 
 def json_value(value: Any) -> str:
