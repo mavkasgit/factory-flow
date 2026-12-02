@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.models.import_template import ImportTemplate
 from app.models.route import RouteRuleProfile, RouteSelectionRule
 from app.models.section import Section
+from app.services.position_route_snapshot import refresh_profile_route_snapshots
 from app.services.route_builder import build_route_from_profile
 
 router = APIRouter(prefix="/route-rule-profiles", tags=["route-rule-profiles"])
@@ -101,6 +102,8 @@ async def create_route_rule_profile(
     db.add(profile)
     await db.flush()
     await db.refresh(profile)
+    # Пересчёт не нужен: у нового профиля ещё нет позиций (route_profile_id у
+    # существующих строк не меняется). Материализация случится при импорте.
     return await _profile_out(profile, db)
 
 
@@ -148,6 +151,9 @@ async def update_route_rule_profile(
     profile.route_sections = payload.route_sections or []
     await db.flush()
     await db.refresh(profile)
+    # Разделы и шаблон имени меняют пересобранный маршрут — пересчитываем
+    # материализованный резолв позиций профиля (#548).
+    await refresh_profile_route_snapshots(db, profile.id)
     return await _profile_out(profile, db)
 
 

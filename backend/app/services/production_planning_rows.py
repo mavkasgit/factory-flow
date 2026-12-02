@@ -59,13 +59,34 @@ CLOSED_STATUS_VALUES = {status.value for status in CLOSED_WORK_TASK_STATUSES}
 
 
 def _route_name_expr(route):
-    """Имя маршрута — та же колонка и join, что у фильтра ``route_name``.
+    """Имя маршрута — одно значение для ячейки, фильтра, сортировки и списка.
+
+    Материализованный резолв (#548) — то же значение, что печатает ячейка.
+    Строка, которую ещё не материализовали (старый INSERT, демо-сид), падает
+    обратно на сохранённое назначение — поведение до #548.
 
     Фильтр подписывает позицию без маршрута как «Не назначен» (``coalesce``),
     но подпись — не значение сортировки: сортируем саму колонку, чтобы пустое
     место уходило в конец в любом направлении (``_ROWS_SORT_NULLS_LAST_FIELDS``).
     """
-    return route.name
+    return case(
+        (PlanPosition.route_resolved_at.isnot(None), PlanPosition.route_resolved_name),
+        else_=route.name,
+    )
+
+
+def effective_route_fields(
+    position: PlanPosition, route_info: ResolvedRouteInfo
+) -> tuple[int | None, str | None]:
+    """``(route_id, route_name)`` для ответа: материализованный резолв.
+
+    Ячейка обязана читать то же, что фильтр и справочник, иначе расхождение
+    #548 вернётся с другой стороны. Резолвер остаётся источником диагностики
+    (``route_source``/``route_error``), а пара id+имя берётся из позиции.
+    """
+    if position.route_resolved_at is not None:
+        return position.route_resolved_id, position.route_resolved_name
+    return route_info.route_id, route_info.route_name
 
 
 def _sort_columns(product, route) -> dict[str, object]:
@@ -445,7 +466,7 @@ def _column_value_sources(product, route) -> dict[str, _ColumnValueSource]:
             ("quantity",),
         ),
         "route": _ColumnValueSource(
-            func.coalesce(route.name, "Не назначен"),
+            func.coalesce(_route_name_expr(route), "Не назначен"),
             column_values.text_value,
             ("route_name",),
         ),
@@ -990,6 +1011,7 @@ async def _build_planning_rows_for_positions(db: AsyncSession, positions: list[P
         figures = position_stock_figures.get(
             pos.id, PositionStockFigures(None, None, None)
         )
+        route_id, route_name = effective_route_fields(pos, route_info)
         result.append(
             {
                 "plan_position_id": pos.id,
@@ -1014,8 +1036,8 @@ async def _build_planning_rows_for_positions(db: AsyncSession, positions: list[P
                 "validation_status": pos.validation_status.value
                 if hasattr(pos.validation_status, "value")
                 else str(pos.validation_status),
-                "route_id": route_info.route_id,
-                "route_name": route_info.route_name,
+                "route_id": route_id,
+                "route_name": route_name,
                 "route_source": route_info.source,
                 "route_origin": route_info.route_origin,
                 "route_match_quality": route_info.route_match_quality,
@@ -1673,6 +1695,8 @@ async def get_production_planning_row_detail(db: AsyncSession, position_id: int)
             )
         )[pos.id]
 
+    route_id, route_name = effective_route_fields(pos, route_info)
+
     return {
         "plan_position_id": pos.id,
         "production_plan_id": pos.production_plan_id,
@@ -1682,8 +1706,8 @@ async def get_production_planning_row_detail(db: AsyncSession, position_id: int)
         "quantity": _to_float(pos.quantity),
         "position_status": pos.status.value if hasattr(pos.status, "value") else str(pos.status),
         "validation_status": pos.validation_status.value if hasattr(pos.validation_status, "value") else str(pos.validation_status),
-        "route_id": route_info.route_id,
-        "route_name": route_info.route_name,
+        "route_id": route_id,
+        "route_name": route_name,
         "route_source": route_info.source,
         "route_origin": route_info.route_origin,
         "route_match_quality": route_info.route_match_quality,

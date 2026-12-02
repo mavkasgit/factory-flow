@@ -590,6 +590,7 @@ async def create_excel_import_change_set(
         ).scalars().all()
 
     sku_index = await _load_products_by_sku(db)
+    routes_before = await db.scalar(select(func.count(ProductionRoute.id)))
     item_payloads, route_selection_diagnostics = await _make_change_items(
         db,
         change_set.id,
@@ -605,6 +606,18 @@ async def create_excel_import_change_set(
     for item in item_payloads:
         db.add(item)
     await db.flush()
+
+    # Подготовка импорта могла создать новые маршруты (динамическая сборка).
+    # Новый маршрут — новый кандидат подбора для ВСЕХ позиций, не только строк
+    # этого файла: иначе материализованный «Маршрут» замер бы на старом
+    # значении там, где до #548 ячейка обновлялась резолвом (#548).
+    routes_after = await db.scalar(select(func.count(ProductionRoute.id)))
+    if (routes_after or 0) != (routes_before or 0):
+        from app.services.position_route_snapshot import (
+            refresh_selection_reachable_route_snapshots,
+        )
+
+        await refresh_selection_reachable_route_snapshots(db)
 
     # Update batch with diagnostics
     import_batch.route_selection_diagnostics = route_selection_diagnostics

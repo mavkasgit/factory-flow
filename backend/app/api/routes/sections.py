@@ -8,6 +8,9 @@ from app.core.database import get_db
 from app.models.route import ProductionRoute, RouteStage, SectionOperation
 from app.models.section import Section
 from app.models.spg import SpgSection, StorageProductionGroup
+from app.services.position_route_snapshot import (
+    refresh_dynamic_build_route_snapshots,
+)
 from app.services.sections_queries import list_sections_paginated
 
 router = APIRouter(prefix="/sections", tags=["sections"])
@@ -293,6 +296,10 @@ async def patch_section(section_id: int, payload: SectionPatch, db: AsyncSession
     
     data = payload.model_dump(exclude_unset=True)
     spg_id = data.pop("spg_id", None)
+    # Тип и активность участка входят в пересобранный маршрут (складской шаг
+    # становится транзитным, шаги/сигнатура меняются). Остальные поля карточки
+    # резолв не читает (#548).
+    affects_routes = bool({"type", "is_active"} & set(data))
 
     if spg_id is not None:
         existing_spg = await db.get(StorageProductionGroup, spg_id)
@@ -308,6 +315,8 @@ async def patch_section(section_id: int, payload: SectionPatch, db: AsyncSession
 
     await db.flush()
     await db.refresh(item)
+    if affects_routes:
+        await refresh_dynamic_build_route_snapshots(db)
     return SectionOut.model_validate(item, from_attributes=True)
 
 
@@ -464,6 +473,8 @@ async def create_operation_group(
     db.add(op)
     await db.flush()
     await db.refresh(op)
+    # Справочник операций участка читает сборка маршрута (имя/состав) — #548.
+    await refresh_dynamic_build_route_snapshots(db)
 
     return OperationGroupOut(
         group_code=op.group_code,
@@ -518,6 +529,8 @@ async def update_operation_group(
 
     await db.flush()
     await db.refresh(ops[0])
+    # Имена и порядок операций группы входят в пересобранный маршрут (#548).
+    await refresh_dynamic_build_route_snapshots(db)
 
     return OperationGroupOut(
         group_code=ops[0].group_code,
@@ -567,6 +580,8 @@ async def delete_operation_group(
         await db.delete(op)
 
     await db.flush()
+    # Удалённая группа меняет состав пересобранного маршрута (#548).
+    await refresh_dynamic_build_route_snapshots(db)
 
 
 @router.put(
@@ -603,4 +618,6 @@ async def move_operation_to_group(
     op.group_name = target_group.group_name
 
     await db.flush()
+    # Перенос операции меняет первую операцию группы — а её берёт сборка (#548).
+    await refresh_dynamic_build_route_snapshots(db)
 

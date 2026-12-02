@@ -31,6 +31,9 @@ from app.models.user import User
 from app.services.audit_log_service import log_action
 from app.services.import_storage import schedule_import_file_purge
 from app.services.plan_validation import validate_plan_position
+from app.services.position_route_snapshot import (
+    refresh_position_route_snapshots,
+)
 
 
 class PlanDeleteBlocked(Exception):
@@ -528,6 +531,10 @@ async def apply_change_set(db: AsyncSession, change_set_id: int, *, skip_invalid
     skipped_invalid = 0
     duplicates = 0
     pending_position_links: list = []
+    # Позиции, которых коснулся сет: после flush материализуем им «Маршрут»
+    # (#548) тем же резолвером, что и читатели. Иначе позиция, подобранная
+    # правилами, показывала бы маршрут, а фильтр и справочник не находили бы её.
+    touched_positions: list[PlanPosition] = []
     for item in items:
         if item.status == PlanChangeItemStatus.applied:
             continue
@@ -608,6 +615,7 @@ async def apply_change_set(db: AsyncSession, change_set_id: int, *, skip_invalid
                         PlanPositionValidationStatus.invalid if validation_errors else PlanPositionValidationStatus.valid
                     )
                     position.status = PlanPositionStatus.invalid if validation_errors else PlanPositionStatus.draft
+                    touched_positions.append(position)
             item.status = PlanChangeItemStatus.applied
             updated += 1
             continue
@@ -674,6 +682,7 @@ async def apply_change_set(db: AsyncSession, change_set_id: int, *, skip_invalid
                 position.deleted_at = None
                 position.deleted_by = None
                 position.delete_reason = None
+            touched_positions.append(position)
             item.status = PlanChangeItemStatus.applied
             created += 1
             continue
@@ -684,6 +693,9 @@ async def apply_change_set(db: AsyncSession, change_set_id: int, *, skip_invalid
     await db.flush()
     for linked_item, linked_position in pending_position_links:
         linked_item.plan_position_id = linked_position.id
+    # Материализация «Маршрута» — после flush: у новых позиций есть id, и
+    # резолвер видит ровно то состояние, которое уйдёт в БД (#548).
+    await refresh_position_route_snapshots(db, touched_positions)
     change_set.status = PlanChangeSetStatus.applied
     change_set.applied_at = datetime.now(UTC)
     if change_set.import_batch_id:
@@ -731,6 +743,7 @@ async def rollback_change_set(db: AsyncSession, change_set_id: int, changed_by: 
         await db.execute(select(PlanChangeItem).where(PlanChangeItem.change_set_id == change_set_id))
     ).scalars().all()
 
+    touched_positions: list[PlanPosition] = []
     for item in items:
         if item.change_action == PlanChangeAction.create_position and item.plan_position_id:
             position = await db.get(PlanPosition, item.plan_position_id)
@@ -738,6 +751,7 @@ async def rollback_change_set(db: AsyncSession, change_set_id: int, changed_by: 
                 raise ValueError("Cannot rollback: position already released")
             if position:
                 position.status = PlanPositionStatus.cancelled
+                touched_positions.append(position)
         elif item.change_action == PlanChangeAction.update_draft_position and item.plan_position_id:
             position = await db.get(PlanPosition, item.plan_position_id)
             if position and item.before_data:
@@ -746,10 +760,12 @@ async def rollback_change_set(db: AsyncSession, change_set_id: int, changed_by: 
                 position.source_name = item.before_data.get("source_name", position.source_name)
                 position.has_pack_ops = _bool_or_none(item.before_data.get("has_pack_ops"))
                 position.status = PlanPositionStatus.draft
+                touched_positions.append(position)
         elif item.change_action == PlanChangeAction.cancel_draft_position and item.plan_position_id:
             position = await db.get(PlanPosition, item.plan_position_id)
             if position:
                 position.status = PlanPositionStatus.draft
+                touched_positions.append(position)
 
         restore_item_applicable_status(item)
 
@@ -759,6 +775,11 @@ async def rollback_change_set(db: AsyncSession, change_set_id: int, changed_by: 
         batch = await db.get(ImportBatch, change_set.import_batch_id)
         if batch:
             batch.status = ImportBatchStatus.cancelled
+
+    # Откат вернул payload/количество: маршрут мог пересобраться — обновляем
+    # материализованный резолв, иначе ячейка разойдётся с фильтром (#548).
+    await db.flush()
+    await refresh_position_route_snapshots(db, touched_positions)
 
     # Запись лога аудита (откат импорта)
     user = await db.get(User, changed_by) if changed_by else None

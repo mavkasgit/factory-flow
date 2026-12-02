@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import String, cast, or_, select, text
+from sqlalchemy import case as sa_case
 from sqlalchemy import func as sa_func
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +54,9 @@ from app.services.plan_position_hanger import resolve_positions_hanger
 from app.services.plan_validation import format_validation_error
 from app.services.position_remainders import PositionStockFigures
 from app.services.position_route_batch import resolve_position_routes_batch
+from app.services.position_route_snapshot import (
+    refresh_position_route_snapshots,
+)
 from app.services.product_pair_resolver import PairResolutionCache
 from app.services.production_plan_service import (
     BATCH_DELETE_SAFE_ACTION,
@@ -1551,10 +1555,10 @@ _ALL_POSITIONS_SORT_COLUMNS: dict[str, object] = {
     "errors": lambda: sa_func.coalesce(
         sa_func.jsonb_array_length(PlanPosition.validation_errors), 0
     ),
-    # Имя маршрута — join к ProductionRoute по сохранённому назначению позиции
-    # (тот же путь, что у строк плана, #543): у позиции без маршрута значения
-    # нет, и она уходит в конец (_ALL_POSITIONS_SORT_NULLS_LAST_FIELDS).
-    "route": lambda: ProductionRoute.name,
+    # Имя маршрута — материализованный резолв позиции (тот же, что в ячейке и
+    # в фильтре, #548). У позиции без маршрута значения нет, и она уходит в
+    # конец (_ALL_POSITIONS_SORT_NULLS_LAST_FIELDS).
+    "route": lambda: _position_route_name_expr(),
     # Счётчик предупреждений — тот же, что фильтр has_warnings.
     "warnings": lambda: sa_func.coalesce(
         sa_func.jsonb_array_length(PlanPosition.validation_warnings), 0
@@ -1575,20 +1579,6 @@ _ALL_POSITIONS_SORT_NULLS_LAST_FIELDS = ("dimensions", "source_name", "route")
 # Сортировка по умолчанию — порядок строк импорта (тот же, что был до
 # перехода на общий контракт ``?sort=``).
 _ALL_POSITIONS_SORT_DEFAULT = SortClause("source_row_number", "asc")
-
-
-def _apply_all_positions_sort_joins(stmt, sort_clauses: list[SortClause]):
-    """Дотянуть join'ы, нужные выбранной сортировке.
-
-    Маршрут — только ``outerjoin``: позиция без маршрута обязана остаться в
-    выборке (она уходит в конец по ``NULLS LAST``), а связь 1:1 по PK не
-    размножает строки — ``total`` и страницы не меняются.
-    """
-    if any(clause.field == "route" for clause in sort_clauses):
-        stmt = stmt.outerjoin(
-            ProductionRoute, ProductionRoute.id == PlanPosition.route_id
-        )
-    return stmt
 
 
 # Длина/габарит задания позиции в SQL — общий с execution-страницей:
@@ -1612,6 +1602,38 @@ class AllPlanPositionsListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+def _position_route_name_expr():
+    """Имя «Маршрута» — одно значение для фильтра, сортировки и справочника.
+
+    Материализованный резолв (#548) — то же, что печатает ячейка. Строка без
+    материализации (старый INSERT, демо-сид) падает обратно на сохранённое
+    назначение: скалярный подзапрос вместо join — фильтр, сортировка и
+    справочник не должны тянуть второй join к той же таблице.
+    """
+    return sa_case(
+        (
+            PlanPosition.route_resolved_at.isnot(None),
+            PlanPosition.route_resolved_name,
+        ),
+        else_=(
+            select(ProductionRoute.name)
+            .where(ProductionRoute.id == PlanPosition.route_id)
+            .scalar_subquery()
+        ),
+    )
+
+
+def _position_route_id_expr():
+    """Действующий ``route_id`` — то же, что у имени выше (для ``has_route``)."""
+    return sa_case(
+        (
+            PlanPosition.route_resolved_at.isnot(None),
+            PlanPosition.route_resolved_id,
+        ),
+        else_=PlanPosition.route_id,
+    )
 
 
 def _apply_all_positions_filters(
@@ -1664,15 +1686,8 @@ def _apply_all_positions_filters(
     if route_name:
         # То же значение, что отдаёт справочник колонки: позиция без маршрута
         # подписана «Не назначен» (`_plan_position_column_value_sources`).
-        # Скалярный подзапрос вместо join — иначе фильтр и сортировка `route`
-        # сделали бы второй join к той же таблице.
-        route_name_expr = (
-            select(ProductionRoute.name)
-            .where(ProductionRoute.id == PlanPosition.route_id)
-            .scalar_subquery()
-        )
         stmt = stmt.where(
-            sa_func.coalesce(route_name_expr, "Не назначен").ilike(
+            sa_func.coalesce(_position_route_name_expr(), "Не назначен").ilike(
                 f"%{route_name}%"
             )
         )
@@ -1688,9 +1703,9 @@ def _apply_all_positions_filters(
             )
 
     if has_route == "yes":
-        stmt = stmt.where(PlanPosition.route_id.is_not(None))
+        stmt = stmt.where(_position_route_id_expr().is_not(None))
     elif has_route == "no":
-        stmt = stmt.where(PlanPosition.route_id.is_(None))
+        stmt = stmt.where(_position_route_id_expr().is_(None))
 
     errors_len = sa_func.coalesce(sa_func.jsonb_array_length(PlanPosition.validation_errors), 0)
     if has_errors == "yes":
@@ -1758,10 +1773,10 @@ def _plan_position_column_value_sources() -> dict[
             "source_name",
         ),
         "route": (
-            # Сохранённое назначение позиции — тот же join, что у сортировки
-            # `route` (#544). Динамически подобранный резолвом маршрут в SQL не
-            # выразить; в планируемых статусах назначение приходит из импорта.
-            sa_func.coalesce(ProductionRoute.name, "Не назначен"),
+            # Материализованный резолв позиции — тот же, что печатает ячейка и
+            # читает фильтр `route_name` (#548). Динамически подобранный маршрут
+            # в SQL не выразить, поэтому он сохраняется в позицию.
+            sa_func.coalesce(_position_route_name_expr(), "Не назначен"),
             column_values.text_value,
             False,
             "route_name",
@@ -1860,11 +1875,10 @@ async def _all_plan_positions_column_values(
     own_filter = _PLAN_COLUMN_VALUE_OWN_FILTERS.get(column)
     if own_filter is not None:
         filters[own_filter] = None
-    # Фильтры списка не исключают позицию без маршрута — outerjoin тем более:
-    # связь 1:1 по PK не размножает строки.
-    stmt = select(PlanPosition).outerjoin(
-        ProductionRoute, ProductionRoute.id == PlanPosition.route_id
-    )
+    # Маршрут читается из самой позиции (материализованный резолв, #548),
+    # поэтому join к `production_routes` больше не нужен: связь 1:1 по PK
+    # ничего не размножала, но была лишним чтением.
+    stmt = select(PlanPosition)
     stmt = _apply_all_positions_filters(stmt, **filters)
     expression, render, skip_empty, _own_filter = (
         _plan_position_column_value_sources()[column]
@@ -1889,6 +1903,15 @@ def _build_plan_position_out(
     from app.services.plan_position_hanger import position_dimensions_for_task
 
     task_dims = position_dimensions_for_task(p)
+    # Ячейка «Маршрута» читает материализованный резолв — то же значение, что
+    # фильтр, сортировка и справочник (#548). Строка без материализации
+    # (прямой INSERT, демо-сид) падает обратно на резолвер, как до #548.
+    if p.route_resolved_at is not None:
+        route_id = p.route_resolved_id
+        route_name = p.route_resolved_name
+    else:
+        route_id = route_info.route_id
+        route_name = route_info.route_name
     return PlanPositionOut(
         id=p.id,
         production_plan_id=p.production_plan_id,
@@ -1903,9 +1926,9 @@ def _build_plan_position_out(
         source_row_numbers=_source_row_numbers_from_position(p),
         source_ref=p.source_ref,
         product_id=p.product_id,
-        route_id=route_info.route_id,
+        route_id=route_id,
         route_profile_id=p.route_profile_id,
-        route_name=route_info.route_name,
+        route_name=route_name,
         route_source=route_info.source,
         route_origin=route_info.route_origin,
         route_match_quality=route_info.route_match_quality,
@@ -2046,7 +2069,6 @@ async def all_plan_positions(
     # Сортировка разбирается до выполнения запроса: неизвестное поле — 400, а не
     # пустая выборка. Приоритеты слева направо, в конце tiebreaker по PK.
     sort_clauses = parse_sort(sort, default=_ALL_POSITIONS_SORT_DEFAULT)
-    stmt = _apply_all_positions_sort_joins(stmt, sort_clauses)
     stmt = apply_sort(
         stmt,
         sort_clauses,
@@ -2222,6 +2244,11 @@ async def batch_assign_route_global(
             pos.route_assigned_at = now
             pos.route_manual_confirmed_at = now
 
+    # Ячейка, фильтр, сортировка и справочник читают материализованный резолв
+    # (#548). Назначение — руками; сброс (`route_id = NULL`) возвращает позицию
+    # правилам, и материализация обязана это отразить здесь же.
+    await refresh_position_route_snapshots(db, positions)
+
     # Запись лога аудита (назначение маршрута)
     from app.models.audit_log import AuditAction, AuditEntityType
     from app.services.audit_log_service import log_action
@@ -2303,6 +2330,9 @@ async def batch_assign_route(
             pos.route_match_reason = None
             pos.route_assigned_at = now
             pos.route_manual_confirmed_at = now
+
+    # То же, что у глобальной ручки: назначение/сброс — новая точка резолва.
+    await refresh_position_route_snapshots(db, positions)
 
     # Запись лога аудита (назначение маршрута)
     from app.models.audit_log import AuditAction, AuditEntityType

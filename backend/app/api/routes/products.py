@@ -63,6 +63,7 @@ from app.services.hanger_quantity_calc import (
     compute_sheet_hanger_quantity,
 )
 from app.services.import_normalization import normalize_sku, sku_loose, sku_loose_sql
+from app.services.position_route_snapshot import refresh_product_route_snapshots
 from app.services.product_photo_version import (
     PhotoVersions,
     photo_file_versions,
@@ -192,6 +193,28 @@ class ProductPatch(BaseModel):
     aliases: list[str] | None = None
     processing_flag_codes: list[str] | None = None
     is_laminated: bool | None = None
+
+
+#: Поля карточки, которые читает резолв маршрута позиции (правила подбора и
+#: динамическая сборка): #548 пересчитывает материализованный «Маршрут» только
+#: когда тронуто одно из них, иначе правка фото/нормы подвеса платила бы за
+#: пересборку маршрутов впустую.
+_ROUTING_PRODUCT_FIELDS = frozenset(
+    {
+        "sku",
+        "name",
+        "type",
+        "is_active",
+        "profile_type",
+        "alloy",
+        "color",
+        "anod_type",
+        "is_catalog_item",
+        "skip_shot_blast",
+        "processing_flag_codes",
+        "is_laminated",
+    }
+)
 
 
 # ─── Состав ГП (#147, #152): нормативные компоненты продукта ────────────────
@@ -1606,6 +1629,14 @@ async def patch_product(
             encoded = base64.b64encode(",".join(activated).encode()).decode()
             response.headers["X-Activated-Aliases"] = encoded
         await db.flush()
+
+    # Поля артикула читают правила подбора и динамическая сборка маршрута:
+    # правка карточки — точка инвалидации материализованного «Маршрута» (#548).
+    # Правка фотографий/нормы подвеса резолв не меняет, поэтому пересчёт —
+    # только когда тронуто поле из набора выше.
+    if _ROUTING_PRODUCT_FIELDS & payload.model_fields_set:
+        await db.flush()
+        await refresh_product_route_snapshots(db, product_id)
 
     # Коммит ДО ответа — см. пояснение в create_product.
     await db.commit()
