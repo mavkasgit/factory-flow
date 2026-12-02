@@ -43,9 +43,11 @@ React 18.3 + TypeScript + Vite + Tailwind CSS + shadcn/ui + TanStack Query/Virtu
 - **Обзоры каталога на dev-стенде.** `npm run docs:reviews` пишет статические
   страницы в `data/reviews` (вне корня Vite). Плагин `catalogReviewsPlugin`
   в [`vite.config.ts`](vite.config.ts) отдаёт их в dev по `/reviews/<файл>`,
-  а dev-раздел сайдбара ссылается на «Нерешённые вопросы». В сборку это не
-  попадает: `configureServer` работает только в dev, а пункт меню появляется
-  под `import.meta.env.DEV`.
+  а сами файлы каталога (чертежи, фото) — по `/review-files/<путь>` из
+  `data/storage-prod`: ссылку `file:///` Chrome со страницы, открытой по http,
+  блокирует. dev-раздел сайдбара ссылается на «Нерешённые вопросы». В сборку
+  это не попадает: `configureServer` работает только в dev, а пункт меню
+  появляется под `import.meta.env.DEV`.
 
 ## Свежесть данных
 

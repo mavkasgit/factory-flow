@@ -42,7 +42,10 @@ def main() -> int:
         f"групп алиасов {stats['aliases']}; пресс-профилей {stats['press']}; "
         f"зазор 250 — {stats['gap']}; без длин {stats['no_lengths']}; "
         f"основная не максимальная {stats['primary']}; "
-        f"периметр не 100 % — {stats['perimeter']} (без опоры {stats['no_support']}); "
+        f"габарит ≠ подвес {stats['gauge']}; "
+        f"периметра нет {stats['perimeter_missing']}; "
+        f"периметр не подтверждён {stats['perimeter_weak']} "
+        f"(опора не 100 % {stats['no_support']}); "
         f"карточек {stats['cards']}; замечаний {len(found)}"
     )
     cli.show_problems(found)

@@ -104,7 +104,10 @@ def main() -> int:
             f"нерешённые вопросы: групп алиасов {stats['aliases']}, "
             f"пресс-профилей {stats['press']}, зазор 250 — {stats['gap']}, "
             f"без длин {stats['no_lengths']}, основная не максимальная {stats['primary']}, "
-            f"периметр не 100 % — {stats['perimeter']} (без опоры {stats['no_support']}), "
+            f"габарит ≠ подвес {stats['gauge']}, "
+            f"периметра нет {stats['perimeter_missing']}, "
+            f"периметр не подтверждён {stats['perimeter_weak']} "
+            f"(опора не 100 % {stats['no_support']}), "
             f"карточек {stats['cards']}, замечаний {len(lengths_found)}"
         )
         cli.show_problems(lengths_found)

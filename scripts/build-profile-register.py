@@ -294,31 +294,6 @@ def series_of(sku: str) -> str:
     return "other"
 
 
-def parse_size_from_name(sku: str, name: str) -> str:
-    text = name.replace(",", ".")
-    match = re.search(r"(\d+(?:\.\d+)?)\s*[*x×]\s*(\d+(?:\.\d+)?)", text)
-    if match:
-        return f"{match.group(1)}×{match.group(2)}"
-    match = re.search(r"Кр\.труба\s*(\d+(?:\.\d+)?)", text) or re.search(
-        r"[ØD]\s*(\d+(?:\.\d+)?)", text
-    )
-    if match:
-        return f"Ø{match.group(1)}"
-    match = re.search(r"SSZ-(\d+(?:\.\d+)?)", text)
-    if match:
-        return f"SSZ-{match.group(1)}"
-    if re.fullmatch(r"\d{4}", sku) and sku in {"1010", "1212", "1515", "2020", "2525", "4040"}:
-        return f"{sku[:2]}×{sku[2:]}"
-    if re.fullmatch(r"У\d{4}", sku):
-        return f"{sku[1:3]}×{sku[3:5]}"
-    match = re.search(r"(\d+(?:\.\d+)?)\s*мм", text)
-    if match:
-        return match.group(1)
-    if sku in {"60", "80", "95", "10"}:
-        return sku
-    return ""
-
-
 def profile_type_of(sku: str, name: str, group: str, overrides: dict) -> str:
     key = _sku_key(sku)
     if key in overrides and overrides[key].get("profile_type"):
@@ -752,9 +727,10 @@ def build():
         family = primary_family.get(sku)
         size_text = mdim.get("size") or dim.get("linear_best") or ""
         size_source = "чертёж" if mdim.get("size") else (dim.get("source_best") or "")
-        if not size_text:
-            size_text = parse_size_from_name(sku, name)
-            size_source = "name"
+        if not size_text or size_source == "name":
+            # Имя артикула — не измерение: «20×20» в названии не делает сечение
+            # известным. Решение заказчика 02.12.2026: из имени размер не берём.
+            size_text, size_source = "", ""
 
         # special applied sizes (the audit's linear_best may be an old edition)
         applied_size = {

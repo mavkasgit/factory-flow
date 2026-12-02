@@ -41,6 +41,14 @@ GAP_MM = 250
 WEAK_SOURCES = ("плакат", "—")
 WEAK_STATUSES = ("no_archive", "no_data", "db_empty")
 
+# Машинные статусы реестра — по-русски на странице.
+STATUS_LABELS = {
+    "confirmed": "подтверждено",
+    "probable": "вероятно",
+    "unknown": "неизвестно",
+    "needs_review": "к проверке",
+}
+
 # Пресс «окно» / «гребёнка»: в каталоге Excel у всех восемь нормальная длина
 # 2700, в живом проде — 2750/2780. Оба чтения записаны, данные не менялись.
 PRESS = {
@@ -104,6 +112,9 @@ SUGGESTED = {
 
 # ─── Мелочи разметки ─────────────────────────────────────────────────────────
 
+# Число в строке габарита: `26.8`, `0,9`, `79`. Минус и тысячи не встречаются.
+_DIM_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+
 
 def _fmt(value) -> str:
     try:
@@ -117,9 +128,24 @@ def _fmt(value) -> str:
     return f"{int(integral):,}".replace(",", " ") + (f",{frac}" if frac else "")
 
 
+def _max_number(text: str) -> float | None:
+    """Самое большое число строки размера: `100×6, t0,9` → 100."""
+    numbers = [float(match.group().replace(",", ".")) for match in _DIM_NUMBER.finditer(text or "")]
+    return max(numbers) if numbers else None
+
+
 def _gauge(text: str) -> str:
-    """Габарит из реестра: `26.8×11.1` → `26,8×11,1`."""
-    return re.sub(r"(\d)\.(\d)", r"\1,\2", text)
+    """Габарит — самый большой линейный размер, без состава сечения.
+
+    Реестр пишет габарит как придётся: `100×6, t0,9`, `Ø16 (стенка 1)`,
+    `15/20/50`, `84×14,5 (79)`. Для карточки нужен один размер, поэтому из
+    строки берётся максимальное число и печатается как остальные миллиметры:
+    `100`, `16`, `50`, `84`.
+    """
+    number = _max_number(text)
+    if number is None:
+        return "—"
+    return _fmt(number)
 
 
 def _search(*parts: str) -> str:
@@ -131,18 +157,49 @@ def _dims(register: dict[str, dict], perimeters: dict[str, dict]) -> dict[str, d
 
     Периметр и ширина нужны на каждой карточке: по ним считают площадь окраски
     и норму подвеса, и без них спор о длине не читается.
+
+    Габарит — наибольший линейный размер профиля (та сторона, которой изделие
+    ложится на клюшку). Размер **из имени артикула** не берём: «20×20» в
+    названии — догадка, а не измерение (решение заказчика).
     """
     result: dict[str, dict] = {}
     for sku in {*register, *perimeters}:
         row = register.get(sku) or {}
         live = perimeters.get(sku) or {}
+        linear = (row.get("linear_best") or "").strip()
+        linear_source = (row.get("linear_source") or "").strip()
+        if linear_source == "name":
+            linear, linear_source = "", ""
+        width = (live.get("mount_width_mm") or row.get("mount_width_mm") or "").strip()
         result[sku] = {
             "perimeter": _num(live.get("perimeter_mm")) or _num(row.get("perimeter_mm")),
-            "gauge": (row.get("linear_best") or "").strip()
-            or (live.get("mount_width_mm") or row.get("mount_width_mm") or "").strip(),
+            "gauge": linear or width,
+            "gauge_source": _size_source(linear_source) if linear else ("ширина подвеса" if width else ""),
+            "linear_text": linear,
+            "linear_max": _max_number(linear) if linear else None,
+            "width": _num(width),
+            "width_text": width,
             "source": (row.get("perimeter_source") or "").strip(),
         }
     return result
+
+
+# Откуда взят линейный размер реестра: человеческое слово для подписи карточки.
+SIZE_SOURCES = {
+    "archive": "архив",
+    "poster": "плакат",
+    "чертёж": "чертёж",
+    "чертёж/решение": "чертёж/решение",
+}
+
+
+def _size_source(source: str) -> str:
+    return SIZE_SOURCES.get(source, source)
+
+
+# Слабые опоры габарита: плакат — картинка, а не измерение (ADR-0078);
+# ширина подвеса — другое поле, а не линейный размер профиля.
+WEAK_SIZE_SOURCES = ("плакат", "ширина подвеса")
 
 
 def _dims_line(sku: str, dims: dict[str, dict]) -> str:
@@ -150,13 +207,45 @@ def _dims_line(sku: str, dims: dict[str, dict]) -> str:
     item = dims.get(sku) or {}
     perimeter = item.get("perimeter")
     perimeter_text = _fmt(perimeter) if perimeter is not None else "—"
-    gauge = item.get("gauge") or "—"
+    gauge = _gauge(item.get("gauge") or "")
+    source = item.get("gauge_source") or ""
+    meta = ""
+    if gauge != "—" and source:
+        weak = " weak" if source in WEAK_SIZE_SOURCES else ""
+        meta = f' <span class="src{weak}">· {html.escape(source)}</span>'
     return (
         '<div class="dims">'
         f"<span>Периметр, мм <b>{perimeter_text}</b></span>"
-        f"<span>Габарит, мм <b>{html.escape(_gauge(gauge))}</b></span>"
+        f"<span>Габарит, мм <b>{gauge}</b>{meta}</span>"
         "</div>"
     )
+
+
+def _gauge_conflicts(dims: dict[str, dict]) -> list[dict]:
+    """Артикулы, где габарит с источника и ширина подвеса в карточке расходятся.
+
+    Габарит — наибольший линейный размер с чертежа/архива/плаката; ширина
+    подвеса — поле карточки, по которому считается норма подвеса. Пока числа
+    разные, одно из них неверно, и решать это человеку.
+    """
+    result: list[dict] = []
+    for sku, item in dims.items():
+        linear = item.get("linear_max")
+        width = item.get("width")
+        if linear is None or width is None or abs(linear - width) < 0.05:
+            continue
+        result.append(
+            {
+                "sku": sku,
+                "linear": linear,
+                "linear_text": item.get("linear_text") or "",
+                "source": item.get("gauge_source") or "",
+                "width": width,
+                "delta": width - linear,
+            }
+        )
+    result.sort(key=lambda item: (-abs(item["delta"]), item["sku"]))
+    return result
 
 
 def _inline(text: str) -> str:
@@ -229,6 +318,43 @@ def _card(
     {_dims_line(sku, dims)}
     {_table(rows)}
     {note_html}
+  </div>
+</article>"""
+
+
+def _gauge_card(
+    item: dict,
+    by_sku: dict[str, dict],
+    lengths: dict[str, list[dict]],
+    truth: dict[str, dict],
+    thumbs: dict[str, str | None],
+    dims: dict[str, dict],
+) -> str:
+    """Карточка расхождения: габарит с источника против ширины подвеса."""
+    sku = item["sku"]
+    product = by_sku.get(sku) or {}
+    name = product.get("name") or "—"
+    source = item["source"] or "источник не записан"
+    composite = (
+        " Сечение записано составным — сначала решить, что в нём габарит."
+        if "+" in item["linear_text"]
+        else ""
+    )
+    note = (
+        f"С источника — {_fmt(item['linear'])} ({source}), ширина подвеса в карточке — "
+        f"{_fmt(item['width'])}; расхождение {_fmt(abs(item['delta']))} мм.{composite} "
+        "Решение: какое число истинный габарит — поправить `mount_width_mm` в карточке "
+        "артикула (от него считается норма подвеса) или линейный размер в реестре."
+    )
+    return f"""<article class="card" data-filterable data-tags="gauge" data-search="{_search(sku, name)}">
+  <div class="body">
+    {_pic(sku, product, truth.get(sku, {}), thumbs)}
+    <div class="sku">{html.escape(sku)}</div>
+    <div class="name">{html.escape(name)}</div>
+    {_dims_line(sku, dims)}
+    <div class="dims"><span>Ширина подвеса, мм <b>{_fmt(item['width'])}</b></span></div>
+    {_table(lengths.get(sku) or [])}
+    <div class="note">{_inline(note)}</div>
   </div>
 </article>"""
 
@@ -394,6 +520,7 @@ def _perimeter_questions(
     register: dict[str, dict],
     perimeters: dict[str, dict],
     lengths: dict[str, list[dict]],
+    dims: dict[str, dict],
 ) -> list[dict]:
     """Периметр, габарит и площадь с причиной, почему им не 100 %."""
     result: list[dict] = []
@@ -418,6 +545,7 @@ def _perimeter_questions(
             notes.append(
                 f"в реестре {_fmt(row.get('perimeter_mm'))}, в карточке прода {_fmt(perimeter)}"
             )
+        size = dims.get(sku) or {}
         result.append(
             {
                 "sku": sku,
@@ -427,8 +555,8 @@ def _perimeter_questions(
                 "poster": poster,
                 "best": _num(row.get("perimeter_best")),
                 "source": (row.get("perimeter_source") or "—").strip(),
-                "width": (live.get("mount_width_mm") or row.get("mount_width_mm") or "").strip(),
-                "linear": (row.get("linear_best") or "").strip(),
+                "gauge": size.get("gauge") or "",
+                "gauge_source": size.get("gauge_source") or "",
                 "length": length,
                 "area": area,
                 "why": _why(row, notes),
@@ -438,6 +566,32 @@ def _perimeter_questions(
         )
     result.sort(key=lambda item: (_confidence(item["row"]), item["sku"]))
     return result
+
+
+def _perimeter_source(item: dict) -> tuple[str, str]:
+    """Подпись и цвет бейджа: откуда периметр и можно ли ему верить.
+
+    Ярлыки аудита («чертёж 325», «контур 10×10») — не текст для карточки:
+    печатаем их одной фразой с источником, а не сырой строкой реестра.
+    """
+    source = item["source"]
+    if item["perimeter"] is None:
+        return "периметра нет", "none"
+    if source == "—":
+        return "периметр без источника", "plakat"
+    if source == "плакат":
+        return "периметр с плаката", "plakat"
+    if source == "БД":
+        return "периметр из БД", "plakat"
+    if source == "чертёж":
+        return "периметр с чертежа", "drawing"
+    if source == "чертёж/решение":
+        return "периметр с чертежа или решения", "drawing"
+    if source.startswith("чертёж "):
+        return f"периметр с чертежа {source.removeprefix('чертёж ')}", "drawing"
+    if source.startswith("контур"):
+        return f"периметр: {source}", "drawing"
+    return f"периметр: {source}", "none"
 
 
 def _alias_card(
@@ -496,11 +650,9 @@ def _perimeter_card(
     product = by_sku.get(sku) or {}
     name = product.get("name") or row.get("name") or "—"
     source = item["source"]
-    src_class = {"чертёж": "drawing", "плакат": "plakat"}.get(source, "none")
-    source_label = "нет опоры" if source in WEAK_SOURCES else source
+    source_label, src_class = _perimeter_source(item)
     conf = _confidence(row)
-    dim_conf = _dimension_confidence(row)
-    status = row.get("overall_status") or "—"
+    status = STATUS_LABELS.get(row.get("overall_status") or "", row.get("overall_status") or "—")
     conf_class = "problem" if conf < 60 else ("plakat" if conf < 100 else "drawing")
     perim = _fmt(item["perimeter"]) if item["perimeter"] is not None else "—"
     extra = []
@@ -511,8 +663,17 @@ def _perimeter_card(
     perim_cell = perim + (f" ({'; '.join(extra)})" if extra else "")
     area = f"{item['area']:.3f}".replace(".", ",") + " м²" if item["area"] else "не считается"
     length = _fmt(item["length"]) if item["length"] else "—"
-    gauge = item["linear"] or item["width"] or "—"
-    tags = "perimeter" + (" nosupport" if item["no_support"] else "")
+    gauge = _gauge(item["gauge"] or "")
+    meta = ""
+    if gauge != "—" and item["gauge_source"]:
+        weak = " weak" if item["gauge_source"] in WEAK_SIZE_SOURCES else ""
+        meta = f' <span class="src{weak}">· {html.escape(item["gauge_source"])}</span>'
+    tags = " ".join(
+        [
+            "perim_none" if item["perimeter"] is None else "perim_weak",
+            *(["nosupport"] if item["no_support"] else []),
+        ]
+    )
     why = item["why"] or "причина в источнике не записана"
     return f"""<article class="card" data-filterable data-tags="{tags}"
  data-search="{_search(sku, name, source, status)}">
@@ -520,12 +681,11 @@ def _perimeter_card(
     {_pic(sku, product, truth.get(sku, {}), thumbs)}
     <div class="sku">{html.escape(sku)}</div>
     <div class="name">{html.escape(name)}</div>
-    <table><thead><tr><th>Периметр</th><th>Габарит</th><th>Площадь 1 шт</th></tr></thead>
-    <tbody><tr><td class="code">{perim_cell}</td><td class="code">{html.escape(_gauge(gauge))}</td>
+    <table><thead><tr><th>Периметр</th><th>Габарит, мм</th><th>Площадь 1 шт</th></tr></thead>
+    <tbody><tr><td class="code">{perim_cell}</td><td class="code">{gauge}{meta}</td>
     <td class="code">{area}{f" · {length} мм" if item["area"] else f" при {length}"}</td></tr></tbody></table>
     <div class="badges">
-      <span class="b {src_class}">источник: {html.escape(source_label)}</span>
-      <span class="b {conf_class}">размер {dim_conf} %</span>
+      <span class="b {src_class}">{html.escape(source_label)}</span>
       <span class="b {conf_class}">уверенность {conf} %</span>
       <span class="b none">{html.escape(status)}</span>
     </div>
@@ -588,11 +748,20 @@ def analyze(
     jup009_cards = [
         _card(sku, by_sku, lengths, truth, thumbs, dims, "jup009", NOTES.get(sku, "")) for sku in jup009
     ]
-    perimeter_items = _perimeter_questions(register, perimeters, lengths)
-    perimeter_cards = [
-        _perimeter_card(item, by_sku, truth, thumbs) for item in perimeter_items
+    perimeter_items = _perimeter_questions(register, perimeters, lengths, dims)
+    perimeter_missing = [item for item in perimeter_items if item["perimeter"] is None]
+    perimeter_weak = [item for item in perimeter_items if item["perimeter"] is not None]
+    perimeter_missing_cards = [
+        _perimeter_card(item, by_sku, truth, thumbs) for item in perimeter_missing
+    ]
+    perimeter_weak_cards = [
+        _perimeter_card(item, by_sku, truth, thumbs) for item in perimeter_weak
     ]
     no_support = sum(1 for item in perimeter_items if item["no_support"])
+    gauge_items = _gauge_conflicts(dims)
+    gauge_cards = [
+        _gauge_card(item, by_sku, lengths, truth, thumbs, dims) for item in gauge_items
+    ]
 
     blocks = [
         (
@@ -654,16 +823,38 @@ def analyze(
             "У всех артикулов основная — максимальная длина.",
         ),
         (
-            "perimeter",
-            "Периметры и площади",
-            f"{len(perimeter_items)} артикулов, где периметру, габариту или площади "
-            f"нельзя верить на 100 %: у {no_support} из них опоры нет вовсе — "
-            f"источник «—», плакат (а плакат — не измерение) или размер только из БД. "
-            f"Уверенность и причина — из реестра профилей.",
+            "gauge",
+            "Габарит ≠ ширина подвеса",
+            f"{len(gauge_items)} артикулов, где габарит с источника (наибольший линейный "
+            f"размер) не совпадает с шириной подвеса в карточке. Норма подвеса считается "
+            f"по ширине подвеса — пока числа разные, одно из них неверно.",
+            "сверить с чертежом или замером и оставить одно число: поправить "
+            "`mount_width_mm` в карточке артикула или линейный размер в реестре.",
+            gauge_cards,
+            "Расхождений габарита с шириной подвеса нет.",
+        ),
+        (
+            "perim_none",
+            "Периметра нет",
+            f"У {len(perimeter_missing)} артикулов периметра нет ни в карточке прода, "
+            f"ни в реестре профилей: площадь одной штуки и норму подвеса по ним не "
+            f"посчитать вовсе.",
+            "чертёж с периметром в штампе или акт замера — без него строка остаётся "
+            "без чисел.",
+            perimeter_missing_cards,
+            "Артикулов без периметра нет.",
+        ),
+        (
+            "perim_weak",
+            "Периметр не подтверждён",
+            f"{len(perimeter_weak)} артикулов, где периметр есть, но опоры нет: плакат "
+            f"(а плакат — не измерение, ADR-0078), значение только из БД или карточка "
+            f"не подтверждена. Площадь окраски и норма подвеса считаются по этим "
+            f"цифрам — их и правим первыми.",
             "чертёж с периметром в штампе или акт замера. Пока опоры нет, площадь "
-            "окраски и норма подвеса считаются по этим цифрам — их и правим первыми.",
-            perimeter_cards,
-            "Артикулов с уверенностью ниже 100 % нет.",
+            "окраски и норма подвеса считаются по этим цифрам.",
+            perimeter_weak_cards,
+            "Слабых периметров нет.",
         ),
     ]
 
@@ -679,7 +870,10 @@ def analyze(
             "gap": len(gap),
             "no_lengths": len(no_lengths),
             "primary": len(primary),
+            "gauge": len(gauge_items),
             "perimeter": len(perimeter_items),
+            "perimeter_missing": len(perimeter_missing),
+            "perimeter_weak": len(perimeter_weak),
             "no_support": no_support,
             "cards": cards,
         },
@@ -710,8 +904,10 @@ def render(data: dict) -> str:
         ("nolens", f"без длин ({stats['no_lengths']})"),
         ("jup009", "ЮП-009"),
         ("primary", f"основная ({stats['primary']})"),
-        ("perimeter", f"периметр ({stats['perimeter']})"),
-        ("nosupport", f"без опоры ({stats['no_support']})"),
+        ("gauge", f"габарит ≠ подвес ({stats['gauge']})"),
+        ("perim_none", f"периметра нет ({stats['perimeter_missing']})"),
+        ("perim_weak", f"периметр не подтверждён ({stats['perimeter_weak']})"),
+        ("nosupport", f"опора не 100 % ({stats['no_support']})"),
     ]
     chips = "".join(
         (
@@ -720,8 +916,10 @@ def render(data: dict) -> str:
             template.chip("зазор 250", stats["gap"]),
             template.chip("без длин", stats["no_lengths"]),
             template.chip("основная не максимальная", stats["primary"]),
-            template.chip("периметр/площадь не 100 %", stats["perimeter"]),
-            template.chip("без опоры", stats["no_support"]),
+            template.chip("габарит ≠ ширина подвеса", stats["gauge"]),
+            template.chip("периметра нет", stats["perimeter_missing"]),
+            template.chip("периметр не подтверждён", stats["perimeter_weak"]),
+            template.chip("опора не 100 %", stats["no_support"]),
         )
     )
     body = f"""
@@ -731,7 +929,9 @@ def render(data: dict) -> str:
 решения. Что уже решено и применено — в журнале
 <span class="mono">docs/catalog/prod-changes.md</span> и в change-set'ах; здесь
 только то, что ждёт ответа. Плакат — картинка, а не измерение (ADR-0078): там,
-где периметр с него, опоры нет.</div>
+где периметр с него, опоры нет. <b>Габарит</b> — наибольший линейный размер
+изделия: та сторона, которой оно ложится на клюшку; рядом подписан источник
+размера, а размер из имени артикула не берётся вовсе.</div>
 {template.filters("артикул, имя или метка группы", buttons, stats["cards"])}
 {data["body"]}
 """

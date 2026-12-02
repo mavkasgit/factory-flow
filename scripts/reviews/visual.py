@@ -47,8 +47,9 @@ const previewSrc = new Map();
 for (const img of document.querySelectorAll('img[data-full]')) {
   previewSrc.set(img, img.getAttribute('src'));
 }
-// Полный файл открывается через file://; если браузер его не отдал (страница
-// поднята по http), показываем превью вместо битой картинки.
+// Полный файл отдаёт dev-плагин по `/review-files`; если браузер его не отдал
+// (файла нет или стенд поднят не из этого каталога), показываем превью вместо
+// битой картинки.
 document.addEventListener('error', (event) => {
   const img = event.target;
   if (!(img instanceof HTMLImageElement)) return;

@@ -16,6 +16,7 @@ import os
 import subprocess
 from collections import Counter
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs" / "catalog"
@@ -289,11 +290,27 @@ def thumb_data_uri(rel: str | None, cache: dict[str, str | None], max_side: int 
     return uri
 
 
+# Файлы обзора отдаёт dev-плагин Vite (`catalogReviewsPlugin`), а не `file:///`:
+# со страницы, открытой по http, Chrome блокирует переход на `file://`
+# («Not allowed to load local resource»), и ссылка «открыть файл» мертва.
+REVIEW_FILES_URL = "/review-files"
+
+
 def full_href(rel: str | None) -> str | None:
+    """URL файла storage для ссылки из обзора.
+
+    Под dev-стендом — `/review-files/<путь>` (плагин читает `data/storage-prod`).
+    Файл вне storage — запасной `file://`, чтобы обзор не выдал битую ссылку.
+    """
     path = file_of(rel)
     if path is None or not path.is_file():
         return None
-    return path.resolve().as_uri()
+    resolved = path.resolve()
+    try:
+        inside = resolved.relative_to(STORAGE_ROOT.resolve())
+    except ValueError:
+        return resolved.as_uri()
+    return f"{REVIEW_FILES_URL}/{quote(inside.as_posix())}"
 
 
 # ─── Сводки ──────────────────────────────────────────────────────────────────

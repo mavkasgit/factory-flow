@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-11-30T12:13:22+00:00",
-  "db_fingerprint": "8435bfb8d0c4694b",
+  "generated_at": "2026-12-02T08:03:56+00:00",
+  "db_fingerprint": "b8dbec32b809a109",
   "review_fingerprint": "eadd2afb3886af83",
   "db": {
     "container": "ktm2000-postgres-prod",
@@ -1942,7 +1942,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "joint",
       "classification_profile_label": "стык / соединитель",
       "classification_shape": "flat",
@@ -2000,7 +2000,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": 2500,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -2444,7 +2444,7 @@
         {
           "length_mm": 2700,
           "raw_length_mm": 2700,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2700,
@@ -3238,7 +3238,7 @@
         {
           "length_mm": 1800,
           "raw_length_mm": 1830,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 1800,
@@ -3383,7 +3383,7 @@
         {
           "length_mm": 2700,
           "raw_length_mm": 2760,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2700,
@@ -3583,7 +3583,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -3641,7 +3641,7 @@
         {
           "length_mm": 2000,
           "raw_length_mm": 2080,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2000,
@@ -4647,8 +4647,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "100",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "plinth",
       "classification_profile_label": "плинтус",
       "classification_shape": "complex",
@@ -4667,7 +4667,6 @@
         "profile:plinth",
         "shape:complex",
         "series:КП",
-        "size:100",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:no_source",
@@ -4973,8 +4972,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "20×20",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -4993,7 +4992,6 @@
         "profile:corner",
         "shape:L",
         "series:ЮП",
-        "size:20×20",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_applied",
@@ -5362,8 +5360,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "10×10",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -5382,7 +5380,6 @@
         "profile:corner",
         "shape:L",
         "series:ЮП",
-        "size:10×10",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_applied",
@@ -5553,8 +5550,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "30×30",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -5573,7 +5570,6 @@
         "profile:corner",
         "shape:L",
         "series:ЮП",
-        "size:30×30",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_applied",
@@ -5918,8 +5914,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "25",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "joint",
       "classification_profile_label": "стык / соединитель",
       "classification_shape": "flat",
@@ -5938,7 +5934,6 @@
         "profile:joint",
         "shape:flat",
         "series:ЮП",
-        "size:25",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:no_source",
@@ -6285,8 +6280,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "80",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "plinth",
       "classification_profile_label": "плинтус",
       "classification_shape": "complex",
@@ -6305,7 +6300,6 @@
         "profile:plinth",
         "shape:complex",
         "series:ЮП",
-        "size:80",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:upgrade_available",
@@ -6447,8 +6441,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "25×25",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -6467,7 +6461,6 @@
         "profile:corner",
         "shape:L",
         "series:ЮП",
-        "size:25×25",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_applied",
@@ -7264,7 +7257,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "joint",
       "classification_profile_label": "стык / соединитель",
       "classification_shape": "flat",
@@ -8711,7 +8704,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": 2580,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -8851,8 +8844,7 @@
       "anod_type": "",
       "dimension_state": "length",
       "aliases": [
-        "ПП50",
-        "ЮП-2464-1"
+        "ПП50"
       ],
       "lengths": [
         {
@@ -8965,8 +8957,7 @@
         "perimeter:бд",
         "confidence:76",
         "status:needs_review",
-        "alias:ПП50",
-        "alias:ЮП-2464-1"
+        "alias:ПП50"
       ],
       "relations": [
         {
@@ -9848,8 +9839,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "60",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "joint",
       "classification_profile_label": "стык / соединитель",
       "classification_shape": "flat",
@@ -9868,7 +9859,6 @@
         "profile:joint",
         "shape:flat",
         "series:ЮП",
-        "size:60",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:needs_decision",
@@ -10107,7 +10097,7 @@
         {
           "length_mm": 2000,
           "raw_length_mm": null,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2000,
@@ -10186,7 +10176,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -11866,8 +11856,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "20",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "joint_t",
       "classification_profile_label": "Т-образный стык",
       "classification_shape": "T",
@@ -11887,7 +11877,6 @@
         "shape:T",
         "series:ЮП",
         "family:joint_t",
-        "size:20",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:no_source",
@@ -11934,8 +11923,7 @@
       "dimension_state": "length",
       "aliases": [
         "325",
-        "ЮП-3473",
-        "Стык Т-образный 23мм"
+        "ЮП-3473"
       ],
       "lengths": [
         {
@@ -12054,7 +12042,6 @@
         "review-drawing:есть",
         "alias:325",
         "alias:ЮП-3473",
-        "alias:Стык Т-образный 23мм",
         "shared_photo_full:ЮП-3473",
         "shared_photo_thumb:ЮП-3473",
         "refuted"
@@ -12654,10 +12641,10 @@
         {
           "length_mm": 2700,
           "raw_length_mm": 2750,
-          "is_primary": false
+          "is_primary": true
         }
       ],
-      "length_primary_mm": 2500,
+      "length_primary_mm": 2700,
       "perimeter_mm": 98.2,
       "mount_width_mm": 25.0,
       "hanger_mode": "auto",
@@ -12671,9 +12658,9 @@
           "manual": 49
         }
       },
-      "n_per_hanger": 51,
-      "n_per_hanger_manual": 51,
-      "n_per_hanger_auto": 51,
+      "n_per_hanger": 48,
+      "n_per_hanger_manual": 49,
+      "n_per_hanger_auto": 48,
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/ЮП-2976_full.jpg",
@@ -12921,8 +12908,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "20×2",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "strip",
       "classification_profile_label": "полоса",
       "classification_shape": "flat",
@@ -12941,7 +12928,6 @@
         "profile:strip",
         "shape:flat",
         "series:ЮП",
-        "size:20×2",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -14310,8 +14296,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "20×20",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -14330,7 +14316,6 @@
         "profile:corner",
         "shape:L",
         "series:ЮП",
-        "size:20×20",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:upgrade_available",
@@ -14718,7 +14703,7 @@
         {
           "length_mm": 2400,
           "raw_length_mm": 2450,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2400,
@@ -14870,8 +14855,14 @@
       "aliases": [
         "АТ-7314"
       ],
-      "lengths": [],
-      "length_primary_mm": null,
+      "lengths": [
+        {
+          "length_mm": 2700,
+          "raw_length_mm": 2750,
+          "is_primary": true
+        }
+      ],
+      "length_primary_mm": 2700,
       "perimeter_mm": null,
       "mount_width_mm": null,
       "hanger_mode": "manual",
@@ -14880,7 +14871,7 @@
       "n_per_hanger_manual": null,
       "n_per_hanger_auto": null,
       "n_mismatch": false,
-      "n_auto_by_raw": false,
+      "n_auto_by_raw": true,
       "photo_full": "",
       "photo_thumb": "",
       "photo_full_exists": false,
@@ -14930,7 +14921,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "wall_panel_profile",
       "classification_profile_label": "профиль стеновой панели",
       "classification_shape": "complex",
@@ -15220,8 +15211,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "38",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "overlay",
       "classification_profile_label": "накладка",
       "classification_shape": "flat",
@@ -15240,7 +15231,6 @@
         "profile:overlay",
         "shape:flat",
         "series:ЮП",
-        "size:38",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:no_source",
@@ -15368,8 +15358,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "38",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "joint",
       "classification_profile_label": "стык / соединитель",
       "classification_shape": "flat",
@@ -15388,7 +15378,6 @@
         "profile:joint",
         "shape:flat",
         "series:ЮП",
-        "size:38",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:no_source",
@@ -15494,7 +15483,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -15636,7 +15625,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -15953,8 +15942,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "40×22",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -15973,7 +15962,6 @@
         "profile:corner",
         "shape:L",
         "series:ЮП",
-        "size:40×22",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:no_source",
@@ -16201,7 +16189,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": 2540,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -16339,7 +16327,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": 2550,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -16572,8 +16560,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "13",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "T",
@@ -16592,7 +16580,6 @@
         "profile:unknown",
         "shape:T",
         "series:ЮП",
-        "size:13",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:needs_decision",
@@ -16728,8 +16715,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "26",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "T",
@@ -16748,7 +16735,6 @@
         "profile:unknown",
         "shape:T",
         "series:ЮП",
-        "size:26",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:needs_decision",
@@ -16873,8 +16859,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "40",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "plinth",
       "classification_profile_label": "плинтус",
       "classification_shape": "complex",
@@ -16893,7 +16879,6 @@
         "profile:plinth",
         "shape:complex",
         "series:ЮП",
-        "size:40",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:no_source",
@@ -17046,8 +17031,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "25",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "strip",
       "classification_profile_label": "полоса",
       "classification_shape": "flat",
@@ -17066,7 +17051,6 @@
         "profile:strip",
         "shape:flat",
         "series:ЮП",
-        "size:25",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:verified_best",
@@ -17675,8 +17659,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "40",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "strip",
       "classification_profile_label": "полоса",
       "classification_shape": "flat",
@@ -17695,7 +17679,6 @@
         "profile:strip",
         "shape:flat",
         "series:ЮП",
-        "size:40",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:verified_best",
@@ -17738,7 +17721,7 @@
         {
           "length_mm": 2000,
           "raw_length_mm": null,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2000,
@@ -17817,7 +17800,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -18054,15 +18037,15 @@
         {
           "length_mm": 2000,
           "raw_length_mm": 2080,
-          "is_primary": true
+          "is_primary": false
         },
         {
           "length_mm": 3000,
           "raw_length_mm": 3080,
-          "is_primary": false
+          "is_primary": true
         }
       ],
-      "length_primary_mm": 2000,
+      "length_primary_mm": 3000,
       "perimeter_mm": 60.0,
       "mount_width_mm": 15.0,
       "hanger_mode": "auto",
@@ -18076,9 +18059,9 @@
           "manual": 70
         }
       },
-      "n_per_hanger": 82,
-      "n_per_hanger_manual": 82,
-      "n_per_hanger_auto": 82,
+      "n_per_hanger": 70,
+      "n_per_hanger_manual": 70,
+      "n_per_hanger_auto": 70,
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/ЮП-009_109_full.png",
@@ -18147,8 +18130,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "15×15",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -18167,7 +18150,6 @@
         "profile:corner",
         "shape:L",
         "series:ЮП",
-        "size:15×15",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_applied",
@@ -18646,7 +18628,7 @@
         },
         {
           "length_mm": 2500,
-          "raw_length_mm": 2750,
+          "raw_length_mm": 2550,
           "is_primary": true
         },
         {
@@ -18816,7 +18798,7 @@
         },
         {
           "length_mm": 2500,
-          "raw_length_mm": 2750,
+          "raw_length_mm": 2550,
           "is_primary": true
         },
         {
@@ -18967,7 +18949,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": 2750,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -19660,7 +19642,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": null,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -19804,7 +19786,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": null,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -20160,7 +20142,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": null,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -20304,7 +20286,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": null,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -20448,7 +20430,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": null,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -21691,7 +21673,7 @@
         {
           "length_mm": 2700,
           "raw_length_mm": 2750,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2700,
@@ -24048,8 +24030,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "Ø10.0",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "tube",
       "classification_profile_label": "круглая труба",
       "classification_shape": "tube",
@@ -24069,7 +24051,6 @@
         "shape:tube",
         "series:Кр.труба",
         "family:tube",
-        "size:Ø10.0",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:wrong",
@@ -24193,8 +24174,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "Ø12.0",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "tube",
       "classification_profile_label": "круглая труба",
       "classification_shape": "tube",
@@ -24214,7 +24195,6 @@
         "shape:tube",
         "series:Кр.труба",
         "family:tube",
-        "size:Ø12.0",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -24338,8 +24318,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "Ø20.0",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "tube",
       "classification_profile_label": "круглая труба",
       "classification_shape": "tube",
@@ -24359,7 +24339,6 @@
         "shape:tube",
         "series:Кр.труба",
         "family:tube",
-        "size:Ø20.0",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:wrong",
@@ -24483,8 +24462,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "Ø28.0",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "tube",
       "classification_profile_label": "круглая труба",
       "classification_shape": "tube",
@@ -24504,7 +24483,6 @@
         "shape:tube",
         "series:Кр.труба",
         "family:tube",
-        "size:Ø28.0",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -24656,8 +24634,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "Ø8.0",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "tube",
       "classification_profile_label": "круглая труба",
       "classification_shape": "tube",
@@ -24677,7 +24655,6 @@
         "shape:tube",
         "series:Кр.труба",
         "family:tube",
-        "size:Ø8.0",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -24711,7 +24688,7 @@
         {
           "length_mm": 2700,
           "raw_length_mm": null,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2700,
@@ -24789,8 +24766,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "15×15×15",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -24810,7 +24787,6 @@
         "shape:unknown",
         "series:П",
         "family:series_П",
-        "size:15×15×15",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -24862,7 +24838,7 @@
         {
           "length_mm": 2700,
           "raw_length_mm": null,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2700,
@@ -24940,8 +24916,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "20×20×20",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -24961,7 +24937,6 @@
         "shape:unknown",
         "series:П",
         "family:series_П",
-        "size:20×20×20",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -25013,7 +24988,7 @@
         {
           "length_mm": 2700,
           "raw_length_mm": null,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2700,
@@ -25091,8 +25066,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "30×30×30",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -25112,7 +25087,6 @@
         "shape:unknown",
         "series:П",
         "family:series_П",
-        "size:30×30×30",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -25223,8 +25197,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "100",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -25244,7 +25218,6 @@
         "shape:unknown",
         "series:ПТ",
         "family:plinth_pt",
-        "size:100",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:needs_decision",
@@ -25374,8 +25347,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "12×12",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -25395,7 +25368,6 @@
         "shape:L",
         "series:У",
         "family:series_У",
-        "size:12×12",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -25603,8 +25575,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "40×20",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -25624,7 +25596,6 @@
         "shape:L",
         "series:У",
         "family:series_У",
-        "size:40×20",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -25830,8 +25801,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "40×40",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -25851,7 +25822,6 @@
         "shape:L",
         "series:У",
         "family:series_У",
-        "size:40×40",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -26057,8 +26027,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "50×30",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -26078,7 +26048,6 @@
         "shape:L",
         "series:У",
         "family:series_У",
-        "size:50×30",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -26284,8 +26253,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "50×50",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -26305,7 +26274,6 @@
         "shape:L",
         "series:У",
         "family:series_У",
-        "size:50×50",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -26895,7 +26863,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": 2550,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -27609,7 +27577,7 @@
         {
           "length_mm": 2400,
           "raw_length_mm": 2450,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2400,
@@ -27766,7 +27734,7 @@
         {
           "length_mm": 2400,
           "raw_length_mm": 2450,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2400,
@@ -27923,7 +27891,7 @@
         {
           "length_mm": 2400,
           "raw_length_mm": 2450,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2400,
@@ -28271,7 +28239,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": 2550,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -28418,7 +28386,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": 2550,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -28564,7 +28532,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": 2550,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -28721,7 +28689,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": 2550,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -28960,8 +28928,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "20×2",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "plinth",
       "classification_profile_label": "плинтус",
       "classification_shape": "complex",
@@ -28980,7 +28948,6 @@
         "profile:plinth",
         "shape:complex",
         "series:ПС",
-        "size:20×2",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:wrong",
@@ -29474,8 +29441,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "80",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -29495,7 +29462,6 @@
         "shape:unknown",
         "series:ПТ",
         "family:plinth_pt",
-        "size:80",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
@@ -29631,8 +29597,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "10×10",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -29652,7 +29618,6 @@
         "shape:L",
         "series:У",
         "family:series_У",
-        "size:10×10",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_applied",
@@ -29870,8 +29835,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "15×15",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -29891,7 +29856,6 @@
         "shape:L",
         "series:У",
         "family:series_У",
-        "size:15×15",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_applied",
@@ -30109,8 +30073,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "20×20",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -30130,7 +30094,6 @@
         "shape:L",
         "series:У",
         "family:series_У",
-        "size:20×20",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_applied",
@@ -30348,8 +30311,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "25×25",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -30369,7 +30332,6 @@
         "shape:L",
         "series:У",
         "family:series_У",
-        "size:25×25",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_applied",
@@ -30589,8 +30551,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "30×30",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -30610,7 +30572,6 @@
         "shape:L",
         "series:У",
         "family:series_У",
-        "size:30×30",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_applied",
@@ -30730,9 +30691,7 @@
       "color": "",
       "anod_type": "",
       "dimension_state": "length",
-      "aliases": [
-        "Ш-15,6*8,8"
-      ],
+      "aliases": [],
       "lengths": [
         {
           "length_mm": 1000,
@@ -30827,8 +30786,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "15.6×8.8",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -30847,15 +30806,13 @@
         "profile:unknown",
         "shape:unknown",
         "series:Ш",
-        "size:15.6×8.8",
         "photo:full+thumb",
         "photo-origin:own",
         "photo-verdict:upgrade_available",
         "perimeter:бд",
         "n-mismatch",
         "confidence:86",
-        "status:probable",
-        "alias:Ш-15,6*8,8"
+        "status:probable"
       ],
       "relations": [],
       "relation_text": "",
@@ -31040,7 +30997,7 @@
         {
           "length_mm": 2700,
           "raw_length_mm": null,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2700,
@@ -31532,7 +31489,6 @@
       "anod_type": "",
       "dimension_state": "length",
       "aliases": [
-        "31",
         "80"
       ],
       "lengths": [
@@ -31649,7 +31605,6 @@
         "status:confirmed",
         "review:resolved",
         "review-drawing:есть",
-        "alias:31",
         "alias:80",
         "shared_photo_thumb:80"
       ],
@@ -32310,8 +32265,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "20×20",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -32331,7 +32286,6 @@
         "shape:L",
         "series:KTM",
         "family:tile_1515_2020_2525_3030",
-        "size:20×20",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:upgrade_available",
@@ -32466,7 +32420,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -33301,7 +33255,7 @@
         {
           "length_mm": 2500,
           "raw_length_mm": 2550,
-          "is_primary": false
+          "is_primary": true
         }
       ],
       "length_primary_mm": 2500,
@@ -34063,8 +34017,7 @@
       "anod_type": "",
       "dimension_state": "length",
       "aliases": [
-        "ЮП-2910",
-        "Стык Т-образный 23мм"
+        "ЮП-2910"
       ],
       "lengths": [
         {
@@ -34179,7 +34132,6 @@
         "confidence:95",
         "status:confirmed",
         "alias:ЮП-2910",
-        "alias:Стык Т-образный 23мм",
         "shared_photo_full:318",
         "shared_photo_full:324"
       ],
@@ -35773,8 +35725,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "20×20",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "corner",
       "classification_profile_label": "угол / уголок",
       "classification_shape": "L",
@@ -35793,7 +35745,6 @@
         "profile:corner",
         "shape:L",
         "series:ЮП",
-        "size:20×20",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:no_source",
@@ -35888,8 +35839,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "",
-      "linear_best": "14",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "joint_t",
       "classification_profile_label": "Т-образный стык",
       "classification_shape": "T",
@@ -35908,7 +35859,6 @@
         "profile:joint_t",
         "shape:T",
         "series:ЮП",
-        "size:14",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:no_source",
@@ -36029,7 +35979,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -36177,7 +36127,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -36317,7 +36267,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -36448,8 +36398,8 @@
       "applied_decision": "",
       "archive_file": "",
       "poster_source": "—",
-      "linear_best": "12×12",
-      "linear_source": "name",
+      "linear_best": "",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -36468,7 +36418,6 @@
         "profile:unknown",
         "shape:unknown",
         "series:KTM",
-        "size:12×12",
         "photo:нет",
         "photo-origin:none",
         "photo-verdict:upgrade_available",
@@ -36612,7 +36561,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",
@@ -36805,7 +36754,7 @@
       "archive_file": "",
       "poster_source": "",
       "linear_best": "",
-      "linear_source": "name",
+      "linear_source": "",
       "classification_profile": "unknown",
       "classification_profile_label": "не определено",
       "classification_shape": "unknown",

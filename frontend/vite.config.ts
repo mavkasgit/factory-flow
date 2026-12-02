@@ -3,7 +3,7 @@ import { extname, resolve, sep } from "node:path"
 import { fileURLToPath, URL } from "node:url"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
-import { defineConfig, type Plugin } from "vite"
+import { defineConfig, type Plugin, type ViteDevServer } from "vite"
 
 const proxyTarget = process.env.VITE_PROXY_TARGET || "http://127.0.0.1:8012"
 
@@ -33,6 +33,13 @@ function appVersionPlugin(): Plugin {
 // ссылка открывала бы пустое приложение. В сборку это не попадает.
 const REVIEWS_DIR = resolve(fileURLToPath(new URL(".", import.meta.url)), "../data/reviews")
 
+// Полные файлы каталога (чертежи, фото) лежат в `data/storage-prod`. Обзоры
+// ссылаются на них как на `/review-files/<путь>`: ссылку `file:///` Chrome со
+// страницы, открытой по http, блокирует, и «открыть файл» не работает.
+const REVIEW_FILES_DIR = process.env.KTM_STORAGE_ROOT
+  ? resolve(process.env.KTM_STORAGE_ROOT)
+  : resolve(fileURLToPath(new URL(".", import.meta.url)), "../data/storage-prod")
+
 const REVIEWS_MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -46,20 +53,25 @@ const REVIEWS_MIME: Record<string, string> = {
   ".pdf": "application/pdf",
 }
 
+function staticDir(server: ViteDevServer, prefix: string, dir: string): void {
+  server.middlewares.use(prefix, (req, res, next) => {
+    const pathname = decodeURIComponent((req.url ?? "/").split("?")[0])
+    const file = resolve(dir, `.${pathname}`)
+    // Граница — сам каталог с разделителем: `data/reviews-evil` не пройдёт.
+    if (!file.startsWith(dir + sep) || !existsSync(file) || !statSync(file).isFile()) {
+      return next()
+    }
+    res.setHeader("Content-Type", REVIEWS_MIME[extname(file).toLowerCase()] ?? "application/octet-stream")
+    createReadStream(file).pipe(res)
+  })
+}
+
 function catalogReviewsPlugin(): Plugin {
   return {
     name: "catalog-reviews",
     configureServer(server) {
-      server.middlewares.use("/reviews", (req, res, next) => {
-        const pathname = decodeURIComponent((req.url ?? "/").split("?")[0])
-        const file = resolve(REVIEWS_DIR, `.${pathname}`)
-        // Граница — сам каталог с разделителем: `data/reviews-evil` не пройдёт.
-        if (!file.startsWith(REVIEWS_DIR + sep) || !existsSync(file) || !statSync(file).isFile()) {
-          return next()
-        }
-        res.setHeader("Content-Type", REVIEWS_MIME[extname(file).toLowerCase()] ?? "application/octet-stream")
-        createReadStream(file).pipe(res)
-      })
+      staticDir(server, "/reviews", REVIEWS_DIR)
+      staticDir(server, "/review-files", REVIEW_FILES_DIR)
     },
   }
 }

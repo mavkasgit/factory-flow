@@ -43,6 +43,7 @@ border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;
 display:flex;flex-direction:column}
 .card[hidden]{display:none}
+section[hidden]{display:none}
 .card.problem{border-color:var(--bad);box-shadow:inset 3px 0 0 var(--bad)}
 .pic{background:#eef1f4;aspect-ratio:4/3;display:flex;align-items:center;
 justify-content:center;overflow:hidden}
@@ -79,6 +80,8 @@ border-radius:10px;padding:8px}
 /* Периметр и габарит — одной строкой в каждой карточке: цифры нужны сразу. */
 .dims{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
 .dims b{color:var(--ink);font-variant-numeric:tabular-nums}
+.src{color:var(--none);font-size:11px}
+.src.weak{color:var(--plakat)}
 table{border-collapse:separate;border-spacing:0;width:100%;background:#fff;
 border:1px solid var(--line);border-radius:12px;overflow:hidden}
 th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);font-size:13px;
@@ -114,7 +117,9 @@ a.nav:hover{text-decoration:underline}
 # так, чтобы выбранная кнопка была видна подсвеченной, а не действовала тайно.
 FILTER_JS = """
 const items = [...document.querySelectorAll('[data-filterable]')];
+const sections = [...document.querySelectorAll('section')];
 const search = document.getElementById('q');
+const empty = document.getElementById('no-match');
 const buttons = [...document.querySelectorAll('[data-f]')];
 let active = 'all';
 function applyFilters() {
@@ -128,6 +133,13 @@ function applyFilters() {
     el.hidden = !visible;
     if (visible) shown += 1;
   }
+  // Раздел без видимых карточек не показываем: пустой заголовок с подсказкой
+  // читается как «здесь ничего нет», хотя карточки просто отфильтрованы.
+  for (const section of sections) {
+    const cards = [...section.querySelectorAll('[data-filterable]')];
+    section.hidden = cards.length > 0 && cards.every((el) => el.hidden);
+  }
+  if (empty) empty.hidden = shown > 0;
   const counter = document.getElementById('shown');
   if (counter) counter.textContent = shown;
 }
@@ -167,6 +179,8 @@ def filters(placeholder: str, buttons: list[tuple[str, str]], total: int, prefix
         f"{controls}"
         f'<span class="chip">показано <b id="shown">{total}</b> из {total}</span>'
         "</div>"
+        '<div class="hint" id="no-match" hidden>Ничего не найдено: очисти поиск '
+        "или выбери «всё».</div>"
     )
 
 
