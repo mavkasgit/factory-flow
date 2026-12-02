@@ -141,11 +141,12 @@ def load_length_rows() -> list[dict]:
 
 
 def load_perimeters() -> dict[str, dict]:
-    """Периметр и ширина подвеса из карточки прода.
+    """Периметр и габарит карточки прода.
 
     Аудит размеров живёт в реестре профилей (`docs/catalog/ktm-profile-register.csv`),
     но его периметр — снимок на дату сборки. Живое значение берём из карточки:
-    страница про то, чему верить сейчас.
+    страница про то, чему верить сейчас. `mount_width_mm` — то же поле, что в
+    Excel-каталоге называется «Габарит, мм».
     """
     rows = psql_json(
         """
@@ -158,6 +159,90 @@ def load_perimeters() -> dict[str, dict]:
         """
     )
     return {row["sku"]: row for row in rows}
+
+
+# ─── Файлы норм подвеса ─────────────────────────────────────────────────────
+
+# Первоисточник габарита для карточек, которых нет в реестре: в файлах норм
+# колонка называется «габ-ый размер». Каталог в git не лежит (`excel/`
+# игнорируется), поэтому обзор копирует найденные файлы в `data/reviews/sources`
+# и ссылается на копию — ссылка `file:///` со страницы по http не работает.
+NORM_DIR = Path(os.environ.get("KTM_NORM_DIR", ROOT / "excel"))
+
+NORM_FILES = (
+    {"label": "КТМ", "date": "15.02.2024", "name": "Кол-во изделий на один подвес КТМ.xlsx"},
+    {"label": "РП", "date": "07.04.2025", "name": "Кол-во изделий на один подвес РП.xlsx"},
+)
+
+
+def norm_path(spec: dict) -> Path:
+    return NORM_DIR / spec["name"]
+
+
+def norm_href(spec: dict) -> str:
+    return f"sources/{quote(spec['name'])}"
+
+
+def load_hanger_norms() -> dict[str, dict]:
+    """Габаритный размер из файлов «Кол-во изделий на один подвес».
+
+    Реестр покрывает не все артикулы: у части линейного размера нет, и
+    страница берёт `mount_width_mm` из карточки. Первоисточник этой цифры —
+    файлы норм КТМ (2024) и РП (2025), колонка «габ-ый размер». Возвращаем
+    карту `sku -> {value, label, date, name, href}`. Файлы лежат вне git,
+    поэтому отсутствие — не ошибка: просто источника не будет.
+    """
+    try:
+        import openpyxl
+    except ImportError:  # pragma: no cover — окружение без openpyxl
+        return {}
+
+    result: dict[str, dict] = {}
+    for spec in NORM_FILES:
+        path = norm_path(spec)
+        if not path.is_file():
+            continue
+        workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            sheet = workbook[workbook.sheetnames[0]]
+            rows = sheet.iter_rows(values_only=True)
+            header = None
+            for _ in range(10):
+                row = next(rows, None)
+                if row is None:
+                    break
+                cells = [str(cell or "").strip().lower() for cell in row]
+                if any("артикул" in cell for cell in cells) and any("габ" in cell for cell in cells):
+                    header = row
+                    break
+            if header is None:
+                continue
+            sku_col = next(i for i, cell in enumerate(header) if "артикул" in str(cell or "").lower())
+            gauge_col = next(i for i, cell in enumerate(header) if "габ" in str(cell or "").lower())
+            for row in rows:
+                if row is None or sku_col >= len(row) or gauge_col >= len(row):
+                    continue
+                raw_sku = str(row[sku_col] or "").strip()
+                try:
+                    value = round(float(str(row[gauge_col]).replace(",", ".")), 3)
+                except (TypeError, ValueError):
+                    continue
+                if not raw_sku or value <= 0:
+                    continue
+                for sku in raw_sku.split("/"):
+                    sku = sku.strip()
+                    if sku:
+                        result[sku] = {
+                            "value": value,
+                            "label": spec["label"],
+                            "date": spec["date"],
+                            "name": spec["name"],
+                            "sku": sku,
+                            "href": norm_href(spec),
+                        }
+        finally:
+            workbook.close()
+    return result
 
 
 # ─── Файловые источники ──────────────────────────────────────────────────────

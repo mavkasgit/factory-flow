@@ -51,6 +51,7 @@ const REVIEWS_MIME: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".pdf": "application/pdf",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 
 function staticDir(server: ViteDevServer, prefix: string, dir: string): void {

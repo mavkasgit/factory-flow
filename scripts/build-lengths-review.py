@@ -35,6 +35,7 @@ def main() -> int:
         common.load_length_rows(),
         common.load_register(),
         common.load_perimeters(),
+        common.load_hanger_norms(),
     )
     found = lengths.problems(data)
     stats = data["stats"]
@@ -42,7 +43,7 @@ def main() -> int:
         f"групп алиасов {stats['aliases']}; пресс-профилей {stats['press']}; "
         f"зазор 250 — {stats['gap']}; без длин {stats['no_lengths']}; "
         f"основная не максимальная {stats['primary']}; "
-        f"габарит ≠ подвес {stats['gauge']}; "
+        f"габарит ≠ карточка {stats['gauge']}; "
         f"периметра нет {stats['perimeter_missing']}; "
         f"периметр не подтверждён {stats['perimeter_weak']} "
         f"(опора не 100 % {stats['no_support']}); "

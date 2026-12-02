@@ -122,7 +122,12 @@ def main() -> int:
 
     if want_lengths:
         length_data = lengths_page.analyze(
-            products, truth, common.load_length_rows(), register, common.load_perimeters()
+            products,
+            truth,
+            common.load_length_rows(),
+            register,
+            common.load_perimeters(),
+            common.load_hanger_norms(),
         )
         lengths_found = lengths_page.problems(length_data)
         found.extend(lengths_found)
@@ -131,7 +136,7 @@ def main() -> int:
             f"нерешённые вопросы: групп алиасов {stats['aliases']}, "
             f"пресс-профилей {stats['press']}, зазор 250 — {stats['gap']}, "
             f"без длин {stats['no_lengths']}, основная не максимальная {stats['primary']}, "
-            f"габарит ≠ подвес {stats['gauge']}, "
+            f"габарит ≠ карточка {stats['gauge']}, "
             f"периметра нет {stats['perimeter_missing']}, "
             f"периметр не подтверждён {stats['perimeter_weak']} "
             f"(опора не 100 % {stats['no_support']}), "
