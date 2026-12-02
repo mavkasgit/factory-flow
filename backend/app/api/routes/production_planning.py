@@ -61,7 +61,15 @@ from app.stock.services import (
 from app.transfers.issue_service import resolve_issue_required
 from app.transfers.services import transfer_send
 
-router = APIRouter(prefix="/production-planning", tags=["execution-control"])
+router = APIRouter(
+    prefix="/production-planning",
+    tags=["execution-control"],
+    # Чтение закрыто на уровне роутера (#550): раньше `GET /rows`, `/overview` и
+    # `/rows/column-values` отвечали анониму 200. Минимум раздела — `READER_ROLES`,
+    # а пишущие ручки ниже объявляют свой, более узкий `WRITER_ROLES`; FastAPI
+    # складывает их, поэтому общий гейт не расширяет мутации.
+    dependencies=[Depends(require_role(list(READER_ROLES)))],
+)
 MANUAL_ROUTE_PASS_PREFIX = "manual_route_pass:"
 
 
@@ -1394,7 +1402,6 @@ async def _do_manual_pass(
 @router.post(
     "/rows/{position_id}/issue-preview",
     response_model=IssuePreviewOut,
-    dependencies=[Depends(require_role(list(READER_ROLES)))],
 )
 async def issue_source_preview(
     position_id: int,
