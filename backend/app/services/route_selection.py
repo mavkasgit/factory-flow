@@ -1117,6 +1117,37 @@ def _product_is_paired(product: Product) -> bool:
     return bool(sa_inspect(product).dict.get("is_paired_profile", False))
 
 
+#: Откуда берётся каждое поле ``product`` в контексте правил подбора: ключ
+#: контекста → поле карточки (или выведенный флаг). Контракт с точками
+#: инвалидации материализованного маршрута (#548): правка карточки пересчитывает
+#: «Маршрут» только по этим полям (`api/routes/products.py`), поэтому новый
+#: ключ контекста обязан попасть и сюда, и в `ROUTING_PRODUCT_FIELDS` — иначе
+#: правило прочитает поле, которого точки инвалидации не знают.
+PRODUCT_CONTEXT_FIELD_SOURCES: dict[str, str] = {
+    "id": "id",
+    "sku": "sku",
+    "name": "name",
+    "type": "type",
+    "is_active": "is_active",
+    "profile_type": "profile_type",
+    "alloy": "alloy",
+    "color": "color",
+    "anod_type": "anod_type",
+    "skip_shot_blast": "processing_flag_codes",
+    "is_laminated": "processing_flag_codes",
+    "is_catalog_item": "is_catalog_item",
+    # Выведенный флаг пар (ADR-0023): в правку карточки не входит, меняется
+    # через `product_pairs` — оттуда же и пересчёт.
+    "is_paired_profile": "is_paired_profile",
+}
+
+#: Поля карточки, которые читает резолв маршрута. Живёт здесь, рядом с
+#: контекстом правил, а не в ручке: список выводится из
+#: `PRODUCT_CONTEXT_FIELD_SOURCES`, и сторож в тестах падает, если резолвер
+#: прочитал поле, которого в наборе нет.
+ROUTING_PRODUCT_FIELDS = frozenset(PRODUCT_CONTEXT_FIELD_SOURCES.values())
+
+
 def _product_context(product: Product | None) -> dict[str, Any]:
     if product is None:
         return {}
