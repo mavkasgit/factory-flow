@@ -1,11 +1,11 @@
-import { useCallback, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useInRouterContext } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AMENDABLE_ACTION_TYPES,
   getActionColumnValues,
+  type ActionColumnValueField,
   type ActionColumnValuesParams,
-  type ActionStatus,
   type GetActionsParams,
   type JournalAction,
 } from "@/shared/api/actions";
@@ -30,10 +30,10 @@ import {
   TABLE_ROW_DENSE,
   type FiltersPanelField,
 } from "@/shared/ui";
-import { useColumnValues } from "@/shared/hooks/useColumnValues";
+import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields";
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable";
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
-import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
+import { buildTypedColumnApiParams } from "@/shared/lib/columnSpecs";
 import { getAriaSort } from "@/shared/lib/multiSort";
 import { ROW_TONE_STRIPE, ROW_TONE_TEXT, rowToneFill } from "@/shared/lib/rowTones";
 import { fmtServerQty } from "@/shared/lib/quantityFormat";
@@ -70,16 +70,22 @@ function formatDateTime(value: string | null) {
 /**
  * Параметры запроса по отфильтрованным колонкам — из описания колонок, а не
  * перечислением: пока здесь стояло два имени колонок строкой, третья потребовала
- * бы правки этого кода.
+ * бы правки этого кода. Тип — из контракта `GetActionsParams`: сборщик приводит
+ * значения к родам, объявленным описанием, поэтому `as ActionStatus` на экране
+ * больше не нужен.
  */
 function buildActionsApiParams(
   columnFilters: Partial<Record<ActionField, Set<string>>>,
   columnSearchQueries: Partial<Record<ActionField, string>>,
 ): Pick<GetActionsParams, "action_type" | "status"> {
-  const params = buildColumnApiParams(columnFilters, columnSearchQueries, actionColumns);
+  const params = buildTypedColumnApiParams<
+    ActionField,
+    Pick<GetActionsParams, "action_type" | "status">,
+    ActionField
+  >(columnFilters, columnSearchQueries, actionColumns);
   return {
     action_type: params.action_type ?? null,
-    status: (params.status as ActionStatus | undefined) ?? null,
+    status: params.status ?? null,
   };
 }
 
@@ -123,76 +129,34 @@ export function ActionsJournalPage() {
   const total = data?.total ?? 0;
 
   // Справочник значений колонки (#541): запрос уходит по открытию попапера, а
-  // не с загрузки страницы. Фильтр самой колонки снимается — иначе список
-  // схлопнулся бы к выбранному значению; соседний фильтр действует.
-  const [openColumnField, setOpenColumnField] = useState<ActionField | null>(null);
-
-  const columnValuesParams = useMemo<ActionColumnValuesParams | null>(() => {
-    if (!openColumnField) return null;
-    const column = ACTION_COLUMN_VALUE_FIELD[openColumnField];
-    if (!column) return null;
-    const filters = { ...columnFilters };
-    const searches = { ...debouncedColumnSearchQueries };
-    delete filters[openColumnField];
-    delete searches[openColumnField];
-    // Только реально выставленные параметры: `null` в объекте уехал бы в
-    // строку запроса как фильтр по несуществующему значению.
-    const apiParams = buildColumnApiParams(filters, searches, actionColumns);
-    return {
-      ...(apiParams.action_type !== undefined
-        ? { action_type: apiParams.action_type }
-        : {}),
-      ...(apiParams.status !== undefined
-        ? { status: apiParams.status as ActionStatus }
-        : {}),
-      column,
-      limit: ACTION_COLUMN_VALUES_LIMIT,
-    };
-  }, [openColumnField, columnFilters, debouncedColumnSearchQueries]);
-
-  const { data: openColumnValues, isFetching: isColumnValuesLoading } = useColumnValues({
-    queryKey: queryKeys.actions.columnValues(columnValuesParams ?? { column: "status" }),
-    queryFn: () => {
-      if (!columnValuesParams) {
-        throw new Error("Справочник запрошен без открытой колонки");
-      }
-      return getActionColumnValues(columnValuesParams);
-    },
-    enabled: columnValuesParams !== null,
-  });
-
-  const handleColumnOpenChange = useCallback((field: ActionField, open: boolean) => {
-    if (!ACTION_COLUMN_VALUE_FIELD[field]) return;
-    setOpenColumnField((current) => (open ? field : current === field ? null : current));
-  }, []);
-
-  const columnValuesByField = useMemo<Partial<Record<ActionField, string[]>>>(
-    () =>
-      openColumnField && openColumnValues
-        ? { [openColumnField]: openColumnValues.values }
-        : {},
-    [openColumnField, openColumnValues],
-  );
-
-  const columnValuesTotalByField = useMemo<
-    Partial<Record<ActionField, number>>
-  >(
-    () =>
-      openColumnField && openColumnValues
-        ? { [openColumnField]: openColumnValues.total }
-        : {},
-    [openColumnField, openColumnValues],
-  );
-
-  const columnValuesLoadingByField = useMemo<
-    Partial<Record<ActionField, boolean>>
-  >(
-    () =>
-      openColumnField && isColumnValuesLoading
-        ? { [openColumnField]: true }
-        : {},
-    [openColumnField, isColumnValuesLoading],
-  );
+  // не с загрузки страницы. Фильтр самой колонки снимает общий хук, соседний
+  // фильтр действует (ADR-0044).
+  const { valuesByField, totalByField, loadingByField, onColumnOpenChange } =
+    useColumnValuesForFields<
+      ActionField,
+      ActionColumnValueField,
+      ActionColumnValuesParams
+    >({
+      valueField: (field) => ACTION_COLUMN_VALUE_FIELD[field] ?? null,
+      columnFilters,
+      columnSearchQueries: debouncedColumnSearchQueries,
+      buildParams: (field, column, filters, searches) => {
+        // Только реально выставленные параметры: `null` в объекте уехал бы в
+        // строку запроса как фильтр по несуществующему значению.
+        const apiParams = buildActionsApiParams(filters, searches);
+        return {
+          ...(apiParams.action_type !== null
+            ? { action_type: apiParams.action_type }
+            : {}),
+          ...(apiParams.status !== null ? { status: apiParams.status } : {}),
+          column,
+          limit: ACTION_COLUMN_VALUES_LIMIT,
+        };
+      },
+      queryKey: (params) =>
+        queryKeys.actions.columnValues(params ?? { column: "status" }),
+      queryFn: getActionColumnValues,
+    });
 
   const refresh = () => {
     // Домен `actions` покрывает и список журнала, и деревья цепочки —
@@ -325,20 +289,20 @@ export function ActionsJournalPage() {
                     bindColumn={bindColumn}
                     values={
                       column.filterField
-                        ? columnValuesByField[column.filterField]
+                        ? valuesByField[column.filterField]
                         : undefined
                     }
                     valuesTotal={
                       column.filterField
-                        ? columnValuesTotalByField[column.filterField]
+                        ? totalByField[column.filterField]
                         : undefined
                     }
                     valuesLoading={
                       column.filterField
-                        ? columnValuesLoadingByField[column.filterField]
+                        ? loadingByField[column.filterField]
                         : undefined
                     }
-                    onOpenChange={handleColumnOpenChange}
+                    onOpenChange={onColumnOpenChange}
                     currentSorts={sortConfigs}
                     onSortChange={handleSort}
                   />

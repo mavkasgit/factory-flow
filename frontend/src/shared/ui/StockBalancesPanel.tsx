@@ -16,6 +16,7 @@ import type {
   StockBalanceItem,
   StockBalanceListEntry,
   StockBalancesListResponse,
+  StockBalanceColumnValueField,
   StockBalanceColumnValuesParams,
 } from "@/shared/api/stock";
 import { isFirstRowsLoad, keepPreviousDataForScope } from "@/shared/lib/tableQueryPlaceholder";
@@ -30,7 +31,7 @@ import { rowToneFill, type RowTone } from "@/shared/lib/rowTones";
 import { cn } from "@/shared/utils/cn";
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable";
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
-import { useColumnValues } from "@/shared/hooks/useColumnValues";
+import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields";
 import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
 import { getAriaSort } from "@/shared/lib/multiSort";
 import { RouteStepsDisplay } from "./RouteStepsDisplay";
@@ -160,6 +161,11 @@ function buildBalanceColumnApiParams(
   columnSearchQueries: Partial<Record<BalanceSortField, string>>,
 ): Record<string, string> {
   return buildColumnApiParams(columnFilters, columnSearchQueries, stockBalanceColumns);
+}
+
+/** У остатков имя поля колонки совпадает с колонкой справочника. */
+function balanceValueField(field: BalanceSortField): StockBalanceColumnValueField {
+  return field;
 }
 
 
@@ -613,9 +619,37 @@ export function StockBalancesPanel({
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
   // Какая колонка открыла попапер: справочник её значений грузится по этому
   // сигналу, а не всем списком с открытием панели (#539).
-  const [openColumnField, setOpenColumnField] = useState<BalanceSortField | null>(
-    null,
-  );
+  const { valuesByField, totalByField, loadingByField, onColumnOpenChange } =
+    useColumnValuesForFields<
+      BalanceSortField,
+      StockBalanceColumnValueField,
+      StockBalanceColumnValuesParams
+    >({
+      valueField: balanceValueField,
+      columnFilters,
+      columnSearchQueries: debouncedColumnSearchQueries,
+      buildParams: (_field, column, filters, searches) => {
+        const apiParams = buildBalanceColumnApiParams(filters, searches);
+        return {
+          column,
+          location_id: locationId,
+          location_ids: normalizedLocationIds,
+          search: debouncedSearch.trim() || undefined,
+          group_by: "article",
+          limit: BALANCE_COLUMN_VALUES_LIMIT,
+          sku: apiParams.sku,
+          quantity: apiParams.quantity,
+          quality: apiParams.quality,
+          location: apiParams.location,
+          operations: apiParams.operations,
+        };
+      },
+      queryKey: (params) =>
+        queryKeys.stock.balanceColumnValues(params ?? { column: "" }),
+      queryFn: getStockBalanceColumnValues,
+      enabled,
+    });
+
   const displayItems = useMemo(
     () => buildBalanceDisplayItems(articles, expandedKeys),
     [articles, expandedKeys],
@@ -631,87 +665,10 @@ export function StockBalancesPanel({
   const total = data?.total ?? 0;
   const totalPages = getTotalPages(total);
 
-  // Справочник значений колонки (#539): запрос по открытию попапера, фильтр
-  // самой колонки снимается — иначе список схлопнулся бы к выбранному
-  // значению. Список зависит от `group_by`: в article-режиме «Количество» —
+  // Значения попапера — с сервера по всей выборке, а не по загруженной
+  // странице. Список зависит от `group_by`: в article-режиме «Количество» —
   // сумма артикула, остальные колонки — значения складских строк.
-  const columnValuesParams = useMemo<StockBalanceColumnValuesParams | null>(() => {
-    if (!openColumnField) return null;
-    const filters = { ...columnFilters };
-    const searches = { ...debouncedColumnSearchQueries };
-    delete filters[openColumnField];
-    delete searches[openColumnField];
-    const apiParams = buildBalanceColumnApiParams(filters, searches);
-    return {
-      // Имя поля колонки совпадает с именем параметра фильтра списка.
-      column: openColumnField,
-      location_id: locationId,
-      location_ids: normalizedLocationIds,
-      search: debouncedSearch.trim() || undefined,
-      group_by: "article",
-      limit: BALANCE_COLUMN_VALUES_LIMIT,
-      sku: apiParams.sku,
-      quantity: apiParams.quantity,
-      quality: apiParams.quality,
-      location: apiParams.location,
-      operations: apiParams.operations,
-    };
-  }, [
-    openColumnField,
-    columnFilters,
-    debouncedColumnSearchQueries,
-    debouncedSearch,
-    locationId,
-    normalizedLocationIds,
-  ]);
-
-  const { data: openColumnValues, isFetching: isColumnValuesLoading } =
-    useColumnValues({
-      queryKey: queryKeys.stock.balanceColumnValues(
-        columnValuesParams ?? { column: "" },
-      ),
-      queryFn: () => {
-        if (!columnValuesParams) {
-          throw new Error("Справочник запрошен без открытой колонки");
-        }
-        return getStockBalanceColumnValues(columnValuesParams);
-      },
-      enabled: enabled && columnValuesParams !== null,
-    });
-
-  const uniqueValues: Partial<Record<BalanceSortField, string[]>> = useMemo(
-    () =>
-      openColumnField && openColumnValues
-        ? { [openColumnField]: openColumnValues.values }
-        : {},
-    [openColumnField, openColumnValues],
-  );
-  const columnValuesTotalByField = useMemo<
-    Partial<Record<BalanceSortField, number>>
-  >(
-    () =>
-      openColumnField && openColumnValues
-        ? { [openColumnField]: openColumnValues.total }
-        : {},
-    [openColumnField, openColumnValues],
-  );
-  const columnValuesLoadingByField = useMemo<
-    Partial<Record<BalanceSortField, boolean>>
-  >(
-    () =>
-      openColumnField && isColumnValuesLoading
-        ? { [openColumnField]: true }
-        : {},
-    [openColumnField, isColumnValuesLoading],
-  );
-  const handleColumnOpenChange = useCallback(
-    (field: BalanceSortField, open: boolean) => {
-      setOpenColumnField((current) =>
-        open ? field : current === field ? null : current,
-      );
-    },
-    [],
-  );
+  const uniqueValues = valuesByField
 
   const columnCount = hideLocationColumn ? 7 : 8;
 
@@ -762,15 +719,15 @@ export function StockBalancesPanel({
                               values={column.filterField ? uniqueValues[column.filterField] : undefined}
                               valuesTotal={
                                 column.filterField
-                                  ? columnValuesTotalByField[column.filterField]
+                                  ? totalByField[column.filterField]
                                   : undefined
                               }
                               valuesLoading={
                                 column.filterField
-                                  ? columnValuesLoadingByField[column.filterField]
+                                  ? loadingByField[column.filterField]
                                   : undefined
                               }
-                              onOpenChange={handleColumnOpenChange}
+                              onOpenChange={onColumnOpenChange}
                               currentSorts={sortConfigs}
                               onSortChange={handleSortChange}
                             />

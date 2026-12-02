@@ -27,13 +27,14 @@ import type {
   StockTransactionEntry,
   StockTransactionsListResponse,
   StockTransactionsParams,
+  StockTransactionColumnValueField,
   StockTransactionColumnValuesParams,
 } from "@/shared/api/stock";
 import { ROW_TONE_STRIPE, ROW_TONE_TEXT, rowToneFill, type RowTone } from "@/shared/lib/rowTones";
 import { cn } from "@/shared/utils/cn";
 import { queryKeys } from "@/shared/api/queryKeys";
 import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
-import { useColumnValues } from "@/shared/hooks/useColumnValues";
+import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields";
 import { useDebouncedValue } from "@/shared/lib/useDebouncedValue";
 import { isFirstRowsLoad, keepPreviousDataForScope } from "@/shared/lib/tableQueryPlaceholder";
 import { getAriaSort } from "@/shared/lib/multiSort";
@@ -115,10 +116,6 @@ export function StockTransactionsHistoryDrawer({
   const productLabel = productSku?.trim() || (productId !== undefined ? `#${productId}` : null);
   const [dateRange, setDateRange] = useState<DateRangeValue>({ from: "", to: "" });
   const [search, setSearch] = useState("");
-  // Какая колонка открыла попапер: справочник её значений грузится по этому
-  // сигналу, а не семь запросов с открытием ленты (#539).
-  const [openColumnField, setOpenColumnField] =
-    useState<TransactionSortField | null>(null);
   const debouncedSearch = useDebouncedValue(search);
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const hasDateFilter = Boolean(dateRange.from || dateRange.to);
@@ -188,7 +185,6 @@ export function StockTransactionsHistoryDrawer({
     setSearch("");
     setSortConfigs([...TX_DEFAULT_SORT]);
     resetColumnFilters();
-    setOpenColumnField(null);
     resetPage();
     // Reset only when the drawer closes; avoid unstable callback deps while closed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -220,56 +216,39 @@ export function StockTransactionsHistoryDrawer({
   );
 
   // Справочник значений колонки (#539): запрос по открытию попапера, фильтр
-  // самой колонки снимается. Пагинация и сортировка ленты не передаются: они
-  // меняют страницу, а не домен.
-  const columnValuesParams =
-    useMemo<StockTransactionColumnValuesParams | null>(() => {
-      if (!openColumnField) return null;
-      const column = transactionServerValueField(openColumnField);
+  // самой колонки снимает общий хук. Пагинация и сортировка ленты не
+  // передаются — они меняют страницу, а не домен (ADR-0044).
+  const { valuesByField, totalByField, loadingByField, onColumnOpenChange } =
+    useColumnValuesForFields<
+      TransactionSortField,
+      StockTransactionColumnValueField,
+      StockTransactionColumnValuesParams
+    >({
       // У колонок без фильтра («Дата», «Кол-во») попапера нет.
-      if (!column) return null;
-      const filters = { ...columnFilters };
-      const searches = { ...debouncedColumnSearchQueries };
-      delete filters[openColumnField];
-      delete searches[openColumnField];
-      const apiParams = buildTxColumnApiParams(filters, searches);
-      return {
-        column,
-        product_id: productId,
-        location_id: locationId,
-        search: debouncedSearch.trim() || undefined,
-        date_from: dateRange.from || undefined,
-        date_to: dateRange.to || undefined,
-        reason: apiParams.reason,
-        from_location: apiParams.from_location,
-        to_location: apiParams.to_location,
-        quality_state: apiParams.quality_state,
-        comment: apiParams.comment,
-        limit: TX_COLUMN_VALUES_LIMIT,
-      };
-    }, [
-      openColumnField,
+      valueField: (field) => transactionServerValueField(field) ?? null,
       columnFilters,
-      debouncedColumnSearchQueries,
-      productId,
-      locationId,
-      debouncedSearch,
-      dateRange.from,
-      dateRange.to,
-    ]);
-
-  const { data: openColumnValues, isFetching: isColumnValuesLoading } =
-    useColumnValues({
-      queryKey: queryKeys.stock.transactionColumnValues(
-        columnValuesParams ?? { column: "" },
-      ),
-      queryFn: () => {
-        if (!columnValuesParams) {
-          throw new Error("Справочник запрошен без открытой колонки");
-        }
-        return getStockTransactionColumnValues(columnValuesParams);
+      columnSearchQueries: debouncedColumnSearchQueries,
+      buildParams: (_field, column, filters, searches) => {
+        const apiParams = buildTxColumnApiParams(filters, searches);
+        return {
+          column,
+          product_id: productId,
+          location_id: locationId,
+          search: debouncedSearch.trim() || undefined,
+          date_from: dateRange.from || undefined,
+          date_to: dateRange.to || undefined,
+          reason: apiParams.reason,
+          from_location: apiParams.from_location,
+          to_location: apiParams.to_location,
+          quality_state: apiParams.quality_state,
+          comment: apiParams.comment,
+          limit: TX_COLUMN_VALUES_LIMIT,
+        };
       },
-      enabled: open && productId !== undefined && columnValuesParams !== null,
+      queryKey: (params) =>
+        queryKeys.stock.transactionColumnValues(params ?? { column: "" }),
+      queryFn: getStockTransactionColumnValues,
+      enabled: open && productId !== undefined,
     });
 
   // Дерево держится на смене страницы, фильтра и сортировки, но НЕ через смену
@@ -309,39 +288,7 @@ export function StockTransactionsHistoryDrawer({
   // Значения для попаперов фильтра (#539): сервер отдаёт домен колонки по
   // всей выборке, а не по загруженной странице. Колонки без фильтра («Дата»,
   // «Кол-во») списка не собирают.
-  const uniqueValues: Partial<Record<TransactionSortField, string[]>> = useMemo(
-    () =>
-      openColumnField && openColumnValues
-        ? { [openColumnField]: openColumnValues.values }
-        : {},
-    [openColumnField, openColumnValues],
-  );
-  const columnValuesTotalByField = useMemo<
-    Partial<Record<TransactionSortField, number>>
-  >(
-    () =>
-      openColumnField && openColumnValues
-        ? { [openColumnField]: openColumnValues.total }
-        : {},
-    [openColumnField, openColumnValues],
-  );
-  const columnValuesLoadingByField = useMemo<
-    Partial<Record<TransactionSortField, boolean>>
-  >(
-    () =>
-      openColumnField && isColumnValuesLoading
-        ? { [openColumnField]: true }
-        : {},
-    [openColumnField, isColumnValuesLoading],
-  );
-  const handleColumnOpenChange = useCallback(
-    (field: TransactionSortField, isOpen: boolean) => {
-      setOpenColumnField((current) =>
-        isOpen ? field : current === field ? null : current,
-      );
-    },
-    [],
-  );
+  const uniqueValues = valuesByField
 
   /**
    * Ряд фильтров — общий `FiltersPanel` (`compact`): поиск → период, в том же
@@ -420,15 +367,15 @@ export function StockTransactionsHistoryDrawer({
                           values={column.filterField ? uniqueValues[column.filterField] : undefined}
                           valuesTotal={
                             column.filterField
-                              ? columnValuesTotalByField[column.filterField]
+                              ? totalByField[column.filterField]
                               : undefined
                           }
                           valuesLoading={
                             column.filterField
-                              ? columnValuesLoadingByField[column.filterField]
+                              ? loadingByField[column.filterField]
                               : undefined
                           }
-                          onOpenChange={handleColumnOpenChange}
+                          onOpenChange={onColumnOpenChange}
                           currentSorts={sortConfigs}
                           onSortChange={handleSortChange}
                         />

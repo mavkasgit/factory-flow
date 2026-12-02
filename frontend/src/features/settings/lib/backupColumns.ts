@@ -126,6 +126,9 @@ export const backupColumns: BackupColumn[] = [
     filterField: "size",
     sortField: "size",
     headerClassName: filtered,
+    // Значение попапера — строка, а контракт `ListBackupsParams.size` — число:
+    // род объявляет описание, приводит общий `buildTypedColumnApiParams`.
+    paramKind: "number",
     mapValue: sizeBytes,
     valueLabel: (value) => formatBytes(Number(value)),
     cellValue: (backup) => String(backup.size),

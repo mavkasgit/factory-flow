@@ -12,13 +12,13 @@ import { buildColumnFilterPredicate, buildColumnFilterValues } from "@/shared/li
 import { getAriaSort } from "@/shared/lib/multiSort"
 import { toast } from "@/shared/ui"
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { allPlanPositions, PlanPositionOut, listPlans, batchAssignRouteGlobal, approveProductionPlanPosition, getPlanDuplicates, bulkApprovePositions, bulkDeletePositions, getAllPlanPositionsColumnValues, type AllPlanPositionsColumnValuesParams } from "@/shared/api/productionPlans"
+import { allPlanPositions, PlanPositionOut, listPlans, batchAssignRouteGlobal, approveProductionPlanPosition, getPlanDuplicates, bulkApprovePositions, bulkDeletePositions, getAllPlanPositionsColumnValues, type AllPlanPositionsColumnValueField, type AllPlanPositionsColumnValuesParams } from "@/shared/api/productionPlans"
 import { listRoutes } from "@/shared/api/routes"
 import { listAllImportTemplates } from "@/shared/api/importTemplates"
 import { apiClient, getErrorMessage } from "@/shared/api/client"
 import { queryKeys } from "@/shared/api/queryKeys"
 import { invalidateAfter } from "@/shared/api/cacheInvalidation"
-import { useColumnValues } from "@/shared/hooks/useColumnValues"
+import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields"
 import { RowDetailsSidePanel, adaptPlanPositionOut } from "@/entities/planning"
 import {
   BulkResultsDialog,
@@ -87,9 +87,6 @@ export function PlanPage() {
   const [detailOpen, setDetailOpen] = useState(false)
   const [wipStatsSku, setWipStatsSku] = useState<string | null>(null)
   const [pendingScrollId, setPendingScrollId] = useState<number | null>(null)
-  // Какая колонка открыла попапер: по этому сигналу грузится её справочник
-  // значений, а не все девять запросов с открытием страницы (#539).
-  const [openColumnField, setOpenColumnField] = useState<PlanSortField | null>(null)
   const tableScrollRef = useRef<HTMLDivElement>(null)
   const ringTimerRef = useRef<number | null>(null)
   const pairRingTimerRef = useRef<number | null>(null)
@@ -174,59 +171,48 @@ export function PlanPage() {
   )
 
   // Справочник значений колонки (#539): запрос уходит по открытию попапера.
-  // Фильтр самой колонки снимается — иначе список схлопнулся бы к уже
-  // выбранному значению; пагинация, сортировка и `plan_position_id` не
-  // передаются: они меняют страницу, а не домен.
-  const columnValuesParams = useMemo<AllPlanPositionsColumnValuesParams | null>(() => {
-    if (!openColumnField) return null
-    const column = planServerValueField(openColumnField)
-    // Колонку считает экран (`clientOnly`): у неё остаётся локальный список.
-    if (!column) return null
-    const columnFiltersWithoutOwn = { ...columnFilters }
-    const columnSearchesWithoutOwn = { ...debouncedColumnSearchQueries }
-    delete columnFiltersWithoutOwn[openColumnField]
-    delete columnSearchesWithoutOwn[openColumnField]
-    const query = buildPlanPositionsQuery(
-      buildPlanColumnApiParams(columnFiltersWithoutOwn, columnSearchesWithoutOwn),
-      {
-        limit: PLAN_COLUMN_VALUES_LIMIT,
-        offset: 0,
-        search: debouncedSearchQuery,
-        panel: panelQueryFilters,
+  // Фильтр самой колонки снимает общий хук; пагинация, сортировка и
+  // `plan_position_id` не передаются — они меняют страницу, а не домен.
+  // Колонку, которую считает экран (`clientOnly`), хук не запрашивает: её
+  // список остаётся локальным.
+  const { valuesByField, totalByField, loadingByField, onColumnOpenChange } =
+    useColumnValuesForFields<
+      PlanSortField,
+      AllPlanPositionsColumnValueField,
+      AllPlanPositionsColumnValuesParams
+    >({
+      valueField: (field) => planServerValueField(field) ?? null,
+      columnFilters,
+      columnSearchQueries: debouncedColumnSearchQueries,
+      buildParams: (_field, column, filters, searches) => {
+        const query = buildPlanPositionsQuery(
+          buildPlanColumnApiParams(filters, searches),
+          {
+            limit: PLAN_COLUMN_VALUES_LIMIT,
+            offset: 0,
+            search: debouncedSearchQuery,
+            panel: panelQueryFilters,
+          },
+        )
+        return {
+          column,
+          search: query.search,
+          status: query.status,
+          validation_status: query.validation_status,
+          has_route: query.has_route,
+          has_errors: query.has_errors,
+          has_warnings: query.has_warnings,
+          source_sku: query.source_sku,
+          source_name: query.source_name,
+          route_name: query.route_name,
+          dimensions: query.dimensions,
+          limit: PLAN_COLUMN_VALUES_LIMIT,
+        }
       },
-    )
-    return {
-      column,
-      search: query.search,
-      status: query.status,
-      validation_status: query.validation_status,
-      has_route: query.has_route,
-      has_errors: query.has_errors,
-      has_warnings: query.has_warnings,
-      source_sku: query.source_sku,
-      source_name: query.source_name,
-      route_name: query.route_name,
-      dimensions: query.dimensions,
-      limit: PLAN_COLUMN_VALUES_LIMIT,
-    }
-  }, [
-    openColumnField,
-    columnFilters,
-    debouncedColumnSearchQueries,
-    debouncedSearchQuery,
-    panelQueryFilters,
-  ])
-
-  const { data: openColumnValues, isFetching: isColumnValuesLoading } = useColumnValues({
-    queryKey: queryKeys.plan.allPositionsColumnValues(columnValuesParams ?? { column: "" }),
-    queryFn: () => {
-      if (!columnValuesParams) {
-        throw new Error("Справочник запрошен без открытой колонки")
-      }
-      return getAllPlanPositionsColumnValues(columnValuesParams)
-    },
-    enabled: columnValuesParams !== null,
-  })
+      queryKey: (params) =>
+        queryKeys.plan.allPositionsColumnValues(params ?? { column: "" }),
+      queryFn: getAllPlanPositionsColumnValues,
+    })
 
   const pagination = usePaginatedTableQuery({
     resetPageDeps: [
@@ -654,35 +640,8 @@ export function PlanPage() {
     [positions],
   )
   const uniqueValuesByField = useMemo<Partial<Record<PlanSortField, string[]>>>(
-    () =>
-      openColumnField && openColumnValues
-        ? { ...localUniqueValuesByField, [openColumnField]: openColumnValues.values }
-        : localUniqueValuesByField,
-    [localUniqueValuesByField, openColumnField, openColumnValues],
-  )
-  const columnValuesTotalByField = useMemo<Partial<Record<PlanSortField, number>>>(
-    () =>
-      openColumnField && openColumnValues
-        ? { [openColumnField]: openColumnValues.total }
-        : {},
-    [openColumnField, openColumnValues],
-  )
-  const columnValuesLoadingByField = useMemo<
-    Partial<Record<PlanSortField, boolean>>
-  >(
-    () =>
-      openColumnField && isColumnValuesLoading
-        ? { [openColumnField]: true }
-        : {},
-    [openColumnField, isColumnValuesLoading],
-  )
-  const handleColumnOpenChange = useCallback(
-    (field: PlanSortField, open: boolean) => {
-      setOpenColumnField((current) =>
-        open ? field : current === field ? null : current,
-      )
-    },
-    [],
+    () => ({ ...localUniqueValuesByField, ...valuesByField }),
+    [localUniqueValuesByField, valuesByField],
   )
   const filterFields = useMemo<FiltersPanelField[]>(
     () => [
@@ -984,15 +943,15 @@ export function PlanPage() {
                             values={uniqueValuesByField[column.filterField] ?? []}
                             valuesTotal={
                               column.filterField
-                                ? columnValuesTotalByField[column.filterField]
+                                ? totalByField[column.filterField]
                                 : undefined
                             }
                             valuesLoading={
                               column.filterField
-                                ? columnValuesLoadingByField[column.filterField]
+                                ? loadingByField[column.filterField]
                                 : undefined
                             }
-                            onOpenChange={handleColumnOpenChange}
+                            onOpenChange={onColumnOpenChange}
                             currentSorts={sortConfigs}
                             onSortChange={handleSortChange}
                           />
