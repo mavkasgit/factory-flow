@@ -85,7 +85,11 @@ export function PositionSkuCell({
   );
 
   return (
-    <div className="flex items-center gap-1.5 min-w-0">
+    // `relative` удерживает скрытую расшифровку ниже (`sr-only` —
+    // `position: absolute`) внутри ячейки. Без него её containing block —
+    // ближайший позиционированный предок (`.app-shell`), и строка, ушедшая
+    // за низ прокручиваемой таблицы, растягивает документ пустотой.
+    <div className="relative flex items-center gap-1.5 min-w-0">
       {skuElement}
       {showQuantity && (
         <>
