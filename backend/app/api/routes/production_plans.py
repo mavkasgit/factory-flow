@@ -36,6 +36,7 @@ from app.models.release_batch import ReleaseBatchType
 from app.models.route import ProductionRoute, RouteRuleProfile, RouteStage
 from app.models.section import Section
 from app.models.user import User, UserRole
+from app.schemas.column_values import ColumnValuesOut
 from app.services import column_values
 from app.services.column_values import UnknownColumnValueField
 from app.services.import_batch_force_delete import (
@@ -1613,14 +1614,6 @@ class AllPlanPositionsListResponse(BaseModel):
     offset: int
 
 
-class AllPlanPositionsColumnValuesResponse(BaseModel):
-    """Домен колонки попапера (#539): срез и сколько значений до нарезки."""
-
-    values: list[str]
-    total: int
-    truncated: bool
-
-
 def _apply_all_positions_filters(
     stmt,
     *,
@@ -1729,30 +1722,40 @@ def _apply_all_positions_filters(
 
 
 def _plan_position_column_value_sources() -> dict[
-    str, tuple[object, Callable[[Any], str | None], bool]
+    str, tuple[object, Callable[[Any], str | None], bool, str | None]
 ]:
-    """Таблица «колонка попапера → выражение SQL, подпись, skipEmptyValues».
+    """Таблица «колонка попапера → выражение, подпись, skipEmpty, фильтр».
 
     Значение обязано совпадать с тем, что печатает ``ColumnSpec.cellValue``
     (``features/planning/lib/planColumns.ts``), иначе выбранное в поповере
-    значение не сузит таблицу. Колонки, которые фильтрует сам экран
-    (``clientOnly``: «Id», «Строка», «Кол-во»), сюда не входят — у них
-    остаётся локальный список по загруженной странице.
+    значение не сузит таблицу. Набор колонок и параметры фильтра, снимаемые
+    для своей колонки, выводятся из этой таблицы: отдельного списка нет.
+    Колонки, которые фильтрует сам экран (``clientOnly``: «Id», «Строка»,
+    «Кол-во»), сюда не входят — у них остаётся локальный список по загруженной
+    странице.
     """
     return {
         # «Строка» на экране считается по `source_row_numbers` (клиентская
         # колонка), но контракт ручки перечисляет поле списка — отдаём его.
+        # Своего фильтра у поля нет: параметра `source_row_number` в списке нет.
         "source_row_number": (
             PlanPosition.source_row_number,
             column_values.empty_text_value,
             False,
+            None,
         ),
-        "source_sku": (PlanPosition.source_sku, column_values.text_value, False),
+        "source_sku": (
+            PlanPosition.source_sku,
+            column_values.text_value,
+            False,
+            "source_sku",
+        ),
         # Пустое наименование в список не попадает (`skipEmptyValues`).
         "source_name": (
             PlanPosition.source_name,
             column_values.text_value,
             True,
+            "source_name",
         ),
         "route": (
             # Сохранённое назначение позиции — тот же join, что у сортировки
@@ -1761,12 +1764,19 @@ def _plan_position_column_value_sources() -> dict[
             sa_func.coalesce(ProductionRoute.name, "Не назначен"),
             column_values.text_value,
             False,
+            "route_name",
         ),
-        "status": (cast(PlanPosition.status, String), column_values.text_value, False),
+        "status": (
+            cast(PlanPosition.status, String),
+            column_values.text_value,
+            False,
+            "status",
+        ),
         "validation_status": (
             cast(PlanPosition.validation_status, String),
             column_values.text_value,
             False,
+            "validation_status",
         ),
         # Счётчик ошибок — тот же, что фильтр `has_errors` и сортировка.
         "errors": (
@@ -1775,6 +1785,7 @@ def _plan_position_column_value_sources() -> dict[
             ),
             column_values.text_value,
             False,
+            "has_errors",
         ),
         # Счётчик предупреждений — `positionWarnings(row).length` на фронте.
         "warnings": (
@@ -1783,11 +1794,13 @@ def _plan_position_column_value_sources() -> dict[
             ),
             column_values.text_value,
             False,
+            "has_warnings",
         ),
         "dimensions": (
             _position_task_dimensions_expr(),
             column_values.json_value,
             False,
+            "dimensions",
         ),
     }
 
@@ -1800,16 +1813,14 @@ PLAN_POSITION_COLUMN_VALUE_FIELDS = frozenset(
 
 #: Параметр фильтра списка, который снимается для своей колонки: список не
 #: должен схлопываться к уже выбранному значению. «Маршрут» фильтруется по
-#: имени (`route_name`), а значение колонки — тоже имя маршрута.
+#: имени (`route_name`), а значение колонки — тоже имя маршрута. Выводится из
+#: таблицы выше, а не перечисляется вторым списком.
 _PLAN_COLUMN_VALUE_OWN_FILTERS: dict[str, str] = {
-    "source_sku": "source_sku",
-    "source_name": "source_name",
-    "route": "route_name",
-    "status": "status",
-    "validation_status": "validation_status",
-    "errors": "has_errors",
-    "warnings": "has_warnings",
-    "dimensions": "dimensions",
+    column: own_filter
+    for column, (_, _, _, own_filter) in (
+        _plan_position_column_value_sources().items()
+    )
+    if own_filter is not None
 }
 
 
@@ -1855,7 +1866,9 @@ async def _all_plan_positions_column_values(
         ProductionRoute, ProductionRoute.id == PlanPosition.route_id
     )
     stmt = _apply_all_positions_filters(stmt, **filters)
-    expression, render, skip_empty = _plan_position_column_value_sources()[column]
+    expression, render, skip_empty, _own_filter = (
+        _plan_position_column_value_sources()[column]
+    )
     return await column_values.get_column_values(
         db,
         stmt=stmt,
@@ -2054,7 +2067,7 @@ async def all_plan_positions(
 
 @router.get(
     "/all-positions/column-values",
-    response_model=AllPlanPositionsColumnValuesResponse,
+    response_model=ColumnValuesOut,
     dependencies=[Depends(require_role(list(READER_ROLES)))],
 )
 async def all_plan_positions_column_values(
@@ -2082,7 +2095,7 @@ async def all_plan_positions_column_values(
     ),
     limit: int = Query(default=1000, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
-) -> AllPlanPositionsColumnValuesResponse:
+) -> ColumnValuesOut:
     """Значения колонки попапера по всей выборке, а не по загруженной странице.
 
     Пагинация и сортировка списка сюда не принимаются: они меняют страницу, а

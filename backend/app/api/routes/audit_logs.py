@@ -12,6 +12,7 @@ from app.core.sorting import SortClause, apply_sort, parse_sort
 from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.models.work_task import WorkTask
+from app.schemas.column_values import ColumnValuesOut
 from app.services import column_values
 from app.services.audit_log_service import log_action
 
@@ -218,14 +219,6 @@ class AuditLogsResponse(BaseModel):
     total: int
 
 
-class AuditLogColumnValuesOut(BaseModel):
-    """Домен колонки попапера (#540): срез и сколько значений до нарезки."""
-
-    values: list[str]
-    total: int
-    truncated: bool
-
-
 @router.get("", response_model=AuditLogsResponse)
 async def get_audit_logs(
     limit: int = Query(50, ge=1, le=100),
@@ -333,7 +326,7 @@ async def get_audit_logs(
     )
 
 
-@router.get("/column-values", response_model=AuditLogColumnValuesOut)
+@router.get("/column-values", response_model=ColumnValuesOut)
 async def get_audit_log_column_values(
     column: str = Query(
         description=(
@@ -353,7 +346,7 @@ async def get_audit_log_column_values(
     limit: int = Query(default=1000, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(get_current_user),
-) -> AuditLogColumnValuesOut:
+) -> ColumnValuesOut:
     """Значения колонки попапера по всей выборке журнала, а не по странице.
 
     Пагинация и сортировка не принимаются: они меняют страницу, а не домен.
@@ -378,7 +371,7 @@ async def get_audit_log_column_values(
         )
     except column_values.UnknownColumnValueField as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return AuditLogColumnValuesOut(**values)
+    return ColumnValuesOut(**values)
 
 
 @router.get("/entity/{entity_type}/{entity_id}", response_model=list[AuditLogOut])

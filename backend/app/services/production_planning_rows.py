@@ -394,10 +394,13 @@ def _apply_planning_rows_filters(stmt, params: PlanningRowsQueryParams, *, produ
 
 @dataclass(frozen=True)
 class _ColumnValueSource:
-    """Выражение колонки и правило, которым оно превращается в подпись."""
+    """Выражение колонки, правило подписи и её собственные фильтры списка."""
 
     expression: object
     render: Callable[[object], str | None]
+    #: Параметры фильтра списка, которые снимаются для этой колонки: попапер не
+    #: должен схлопываться к уже выбранному значению. Пусто — фильтра нет.
+    own_filters: tuple[str, ...]
     skip_empty: bool = False
 
 
@@ -406,28 +409,45 @@ def _column_value_sources(product, route) -> dict[str, _ColumnValueSource]:
 
     Значение обязано совпадать с тем, что печатает ``ColumnSpec.cellValue``
     (``features/execution/components/execution-table-columns.ts``), иначе
-    выбранное в поповере значение не сузит таблицу. Набор полей выводится из
-    этой таблицы, а не живёт отдельным списком.
+    выбранное в поповере значение не сузит таблицу. Набор полей и их
+    собственные фильтры выводятся из этой таблицы, а не живут отдельными
+    списками: забытое поле — ошибка конструирования, а не тихо схлопнутый
+    попапер.
     """
     return {
         "plan_position_id": _ColumnValueSource(
-            PlanPosition.id, column_values.text_value
+            PlanPosition.id,
+            column_values.text_value,
+            ("plan_position_id",),
         ),
         # Пустой номер строки печатается пустым, как `source_row_number ?? ""`.
         "row": _ColumnValueSource(
-            PlanPosition.source_row_number, column_values.empty_text_value
+            PlanPosition.source_row_number,
+            column_values.empty_text_value,
+            ("source_row_number",),
         ),
-        "sku": _ColumnValueSource(PlanPosition.source_sku, column_values.text_value),
+        "sku": _ColumnValueSource(
+            PlanPosition.source_sku,
+            column_values.text_value,
+            ("product_sku", "source_sku"),
+        ),
         # Пустое наименование в список не попадает (`skipEmptyValues`).
         "name": _ColumnValueSource(
-            PlanPosition.source_name, column_values.text_value, skip_empty=True
+            PlanPosition.source_name,
+            column_values.text_value,
+            ("source_name",),
+            skip_empty=True,
         ),
         # `fmtQty` округляет до целых, поэтому и порядок, и подпись — числовые.
         "qty": _ColumnValueSource(
-            func.round(PlanPosition.quantity), column_values.quantity_value
+            func.round(PlanPosition.quantity),
+            column_values.quantity_value,
+            ("quantity",),
         ),
         "route": _ColumnValueSource(
-            func.coalesce(route.name, "Не назначен"), column_values.text_value
+            func.coalesce(route.name, "Не назначен"),
+            column_values.text_value,
+            ("route_name",),
         ),
         # То же правило, что у фильтра `status`: завершённая позиция — это
         # `completed`, иначе её собственный статус.
@@ -437,6 +457,7 @@ def _column_value_sources(product, route) -> dict[str, _ColumnValueSource]:
                 else_=cast(PlanPosition.status, String),
             ),
             column_values.text_value,
+            ("status",),
         ),
         "stage": _ColumnValueSource(
             # Прочерк не попадает в список: фильтр `current_stage_section_name`
@@ -445,9 +466,12 @@ def _column_value_sources(product, route) -> dict[str, _ColumnValueSource]:
             # таблице, но отдельным значением поповера не становятся.
             _current_stage_section_name_expr(),
             column_values.text_value,
+            ("current_stage_section_name",),
         ),
         "dimensions": _ColumnValueSource(
-            _position_task_dimensions_expr(), column_values.json_value
+            _position_task_dimensions_expr(),
+            column_values.json_value,
+            ("dimensions",),
         ),
     }
 
@@ -459,18 +483,12 @@ PLANNING_COLUMN_VALUE_FIELDS = frozenset(
 )
 
 #: Параметры фильтра списка, которые отбрасываются для своей колонки: список
-#: не должен схлопываться к уже выбранному значению. «Артикул» фильтруется
-#: двумя алиасами одного параметра, поэтому здесь кортеж.
+#: не должен схлопываться к уже выбранному значению. Выводится из таблицы
+#: выше; «Артикул» фильтруется двумя алиасами одного параметра.
 _COLUMN_VALUE_FILTER_FIELDS: dict[str, tuple[str, ...]] = {
-    "plan_position_id": ("plan_position_id",),
-    "row": ("source_row_number",),
-    "sku": ("product_sku", "source_sku"),
-    "name": ("source_name",),
-    "qty": ("quantity",),
-    "route": ("route_name",),
-    "status": ("status",),
-    "stage": ("current_stage_section_name",),
-    "dimensions": ("dimensions",),
+    column: source.own_filters
+    for column, source in _column_value_sources(Product, ProductionRoute).items()
+    if source.own_filters
 }
 
 

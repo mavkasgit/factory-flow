@@ -2,7 +2,7 @@
   "sources": {
     "backend": {
       "collector": "pytest --collect-only -q",
-      "total": 3057,
+      "total": 3060,
       "by_file": {
         "tests/reversal/test_action_compensator.py": 15,
         "tests/reversal/test_actions_column_values.py": 5,
@@ -73,6 +73,7 @@
         "tests/test_catalog_zip_photo_cache.py": 1,
         "tests/test_check_test_imports.py": 6,
         "tests/test_color_extraction.py": 21,
+        "tests/test_column_value_field_registry.py": 3,
         "tests/test_combined_operations.py": 3,
         "tests/test_core_sorting.py": 13,
         "tests/test_daily_plans_api.py": 10,

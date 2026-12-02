@@ -4,8 +4,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_role
 from app.core.database import get_db
 from app.models.user import User, UserRole
+from app.schemas.column_values import ColumnValuesOut
 from app.schemas.employees import (
-    EmployeeColumnValuesOut,
     EmployeeListOut,
     EmployeeOut,
     SyncPreviewOut,
@@ -63,7 +63,7 @@ async def get_employees(
     )
 
 
-@router.get("/column-values", response_model=EmployeeColumnValuesOut)
+@router.get("/column-values", response_model=ColumnValuesOut)
 async def get_employee_column_values_endpoint(
     column: str = Query(
         description="Column field: department — единственная колонка с попапером фильтра"
@@ -76,7 +76,7 @@ async def get_employee_column_values_endpoint(
     limit: int = Query(default=1000, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(require_role([UserRole.admin])),
-) -> EmployeeColumnValuesOut:
+) -> ColumnValuesOut:
     """Значения колонки попапера по всей выборке, а не по загруженной странице.
 
     Пагинация и сортировка списка не принимаются: они меняют страницу, а не
@@ -93,7 +93,7 @@ async def get_employee_column_values_endpoint(
         )
     except UnknownColumnValueField as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return EmployeeColumnValuesOut(**values)
+    return ColumnValuesOut(**values)
 
 
 @router.post("/sync", response_model=EmployeeListOut)

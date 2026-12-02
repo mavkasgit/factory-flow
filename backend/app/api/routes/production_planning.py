@@ -32,6 +32,7 @@ from app.models.spg import SpgSection, StorageProductionGroup
 from app.models.transfer import Transfer
 from app.models.user import User
 from app.models.work_task import RESOLVED_WORK_TASK_STATUSES, WorkTask, WorkTaskStatus
+from app.schemas.column_values import ColumnValuesOut
 from app.seeds.canon.dependencies import get_plant_config
 from app.seeds.canon.models import PlantConfig
 from app.services.column_values import UnknownColumnValueField
@@ -334,14 +335,6 @@ class PlanningRowsListResponse(BaseModel):
     offset: int
 
 
-class PlanningColumnValuesOut(BaseModel):
-    """Домен колонки попапера (#538): срез и сколько значений до нарезки."""
-
-    values: list[str]
-    total: int
-    truncated: bool
-
-
 class PlanningRowOut(BaseModel):
     plan_position_id: int
     production_plan_id: int
@@ -575,7 +568,7 @@ async def list_rows(
     return await list_production_planning_rows(db, params=params)
 
 
-@router.get("/rows/column-values", response_model=PlanningColumnValuesOut)
+@router.get("/rows/column-values", response_model=ColumnValuesOut)
 async def list_row_column_values(
     column: str = Query(
         description=(

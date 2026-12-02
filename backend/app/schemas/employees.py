@@ -20,14 +20,6 @@ class EmployeeListOut(BaseModel):
     synced_at: datetime | None = None
 
 
-class EmployeeColumnValuesOut(BaseModel):
-    """Домен колонки попапера (#540): срез и сколько значений до нарезки."""
-
-    values: list[str]
-    total: int
-    truncated: bool
-
-
 class SyncDiffEntryOut(BaseModel):
     id: int
     name: str

@@ -35,6 +35,7 @@ from app.core.config import settings
 from app.core.database import engine
 from app.core.sorting import SortClause, parse_sort, sort_items
 from app.models.user import UserRole
+from app.schemas.column_values import ColumnValuesOut
 from app.services import column_values
 
 logger = logging.getLogger("app.backups")
@@ -569,14 +570,6 @@ class BackupsListResponse(BaseModel):
     total: int
     limit: int
     offset: int
-
-
-class BackupsColumnValuesResponse(BaseModel):
-    """Домен колонки попапера (#540): срез и сколько значений до нарезки."""
-
-    values: list[str]
-    total: int
-    truncated: bool
 
 
 def _parse_backup_db_name(filename: str) -> str:
@@ -1217,7 +1210,7 @@ async def list_backups(
     return BackupsListResponse(items=items, total=total, limit=limit, offset=offset)
 
 
-@router.get("/column-values", response_model=BackupsColumnValuesResponse)
+@router.get("/column-values", response_model=ColumnValuesOut)
 async def list_backup_column_values(
     column: str = Query(
         description=(
@@ -1232,7 +1225,7 @@ async def list_backup_column_values(
     size: int | None = Query(default=None),
     created_at: str | None = Query(default=None),
     limit: int = Query(default=1000, ge=1, le=1000),
-) -> BackupsColumnValuesResponse:
+) -> ColumnValuesOut:
     """Значения колонки попапера по всему списку бэкапов, а не по странице.
 
     Источник тот же, что у строк: файлы на диске. Пагинация и сортировка
@@ -1244,7 +1237,7 @@ async def list_backup_column_values(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"колонка {column!r} не отдаёт справочник значений",
         )
-    return BackupsColumnValuesResponse(
+    return ColumnValuesOut(
         **_backup_column_values(
             column=column,
             limit=limit,

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -51,6 +52,7 @@ from app.models.product import Product
 from app.models.route import SectionOperation
 from app.models.section import Section
 from app.models.user import User
+from app.schemas.column_values import ColumnValuesOut
 from app.seeds.canon.dependencies import get_plant_config
 from app.seeds.canon.models import PlantConfig
 from app.services import column_values
@@ -441,14 +443,6 @@ class StockTransactionsListResponse(BaseModel):
     total: int
     limit: int
     offset: int
-
-
-class StockColumnValuesOut(BaseModel):
-    """Домен колонки попапера (#539): срез и сколько значений до нарезки."""
-
-    values: list[str]
-    total: int
-    truncated: bool
 
 
 class StockTransactionOut(BaseModel):
@@ -1320,19 +1314,6 @@ async def list_balances(
     )
 
 
-#: Колонки остатков, для которых сервер отдаёт справочник значений (#539).
-#: Колонки без фильтра на экране сюда не входят: у них попапера нет.
-BALANCE_COLUMN_VALUE_FIELDS = frozenset(
-    {"sku", "quantity", "operations", "quality", "location"}
-)
-
-#: Параметр фильтра списка, снимаемый для своей колонки: список не должен
-#: схлопываться к уже выбранному значению. У остатков имена совпадают.
-_BALANCE_COLUMN_VALUE_OWN_FILTERS: dict[str, str] = {
-    field: field for field in BALANCE_COLUMN_VALUE_FIELDS
-}
-
-
 def _balance_operations_value(view: _BalanceGroupView) -> str:
     """Подпись оси операций — та же, что у ячейки и фильтра (ADR-0055).
 
@@ -1344,6 +1325,75 @@ def _balance_operations_value(view: _BalanceGroupView) -> str:
     if not view.operations_key:
         return OPERATIONS_EMPTY_LABEL
     return view.operations_label or ", ".join(view.operations_key)
+
+
+def _balance_sku_values(*, views: list[_BalanceGroupView], **_kwargs: Any) -> tuple[list[str], bool]:
+    # Значение списка — отдельные SKU группы, а не подпись «A, B
+    # (эквиваленты)»: фильтр ищет их по строкам кучи.
+    return [sku for view in views for sku in view.group.skus if sku], False
+
+
+def _balance_quantity_values(
+    *,
+    views: list[_BalanceGroupView],
+    articles: list[_BalanceArticleView],
+    group_by: Literal["row", "article"],
+    **_kwargs: Any,
+) -> tuple[list[str], bool]:
+    totals = (
+        [article.total_qty for article in articles]
+        if group_by == "article"
+        else [view.total_qty for view in views]
+    )
+    rendered = [column_values.quantity_value(total) for total in totals]
+    return [value for value in rendered if value is not None], True
+
+
+def _balance_operations_values(
+    *, views: list[_BalanceGroupView], **_kwargs: Any
+) -> tuple[list[str], bool]:
+    return [_balance_operations_value(view) for view in views], False
+
+
+def _balance_quality_values(
+    *,
+    views: list[_BalanceGroupView],
+    quality_labels: dict[str, str],
+    **_kwargs: Any,
+) -> tuple[list[str], bool]:
+    return [quality_labels.get(view.quality, view.quality) for view in views], False
+
+
+def _balance_location_values(
+    *, views: list[_BalanceGroupView], **_kwargs: Any
+) -> tuple[list[str], bool]:
+    return [
+        view.representative.location_name
+        or f"#{view.representative.balance.location_id}"
+        for view in views
+    ], False
+
+
+#: Таблица «колонка остатков → правило домена» (#539). Набор колонок выводится
+#: отсюда: объявить колонку и не резолвить её нельзя. Колонки без фильтра на
+#: экране сюда не входят — у них попапера нет.
+_BALANCE_COLUMN_VALUE_VALUES: dict[
+    str, Callable[..., tuple[list[str], bool]]
+] = {
+    "sku": _balance_sku_values,
+    "quantity": _balance_quantity_values,
+    "operations": _balance_operations_values,
+    "quality": _balance_quality_values,
+    "location": _balance_location_values,
+}
+
+BALANCE_COLUMN_VALUE_FIELDS = frozenset(_BALANCE_COLUMN_VALUE_VALUES)
+
+#: Параметр фильтра списка, снимаемый для своей колонки: список не должен
+#: схлопываться к уже выбранному значению. У остатков имена совпадают.
+_BALANCE_COLUMN_VALUE_OWN_FILTERS: dict[str, str] = {
+    field: field for field in BALANCE_COLUMN_VALUE_FIELDS
+}
 
 
 def _balance_column_value_values(
@@ -1360,32 +1410,18 @@ def _balance_column_value_values(
     остальные колонки шапки артикула не печатают, и их список — значения
     складских строк внутри артикула (как и в таблице).
     """
-    if column == "sku":
-        # Значение списка — отдельные SKU группы, а не подпись «A, B
-        # (эквиваленты)»: фильтр ищет их по строкам кучи.
-        return [sku for view in views for sku in view.group.skus if sku], False
-    if column == "quantity":
-        totals = (
-            [article.total_qty for article in articles]
-            if group_by == "article"
-            else [view.total_qty for view in views]
-        )
-        rendered = [column_values.quantity_value(total) for total in totals]
-        return [value for value in rendered if value is not None], True
-    if column == "operations":
-        return [_balance_operations_value(view) for view in views], False
-    if column == "quality":
-        return [quality_labels.get(view.quality, view.quality) for view in views], False
-    if column == "location":
-        return [
-            view.representative.location_name
-            or f"#{view.representative.balance.location_id}"
-            for view in views
-        ], False
-    raise ValueError(f"колонка {column!r} не отдаёт справочник значений")
+    builder = _BALANCE_COLUMN_VALUE_VALUES.get(column)
+    if builder is None:
+        raise ValueError(f"колонка {column!r} не отдаёт справочник значений")
+    return builder(
+        views=views,
+        articles=articles,
+        group_by=group_by,
+        quality_labels=quality_labels,
+    )
 
 
-@router.get("/balance/column-values", response_model=StockColumnValuesOut)
+@router.get("/balance/column-values", response_model=ColumnValuesOut)
 async def balance_column_values(
     column: str = Query(
         description="Column field: sku | quantity | operations | quality | location"
@@ -1420,7 +1456,7 @@ async def balance_column_values(
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(require_role(READER_ROLES)),
     plant_config: PlantConfig = Depends(get_plant_config),
-) -> StockColumnValuesOut:
+) -> ColumnValuesOut:
     """Значения колонки попапера остатков по всей выборке (#539).
 
     Пагинация и сортировка списка не принимаются: они меняют страницу, а не
@@ -1453,7 +1489,7 @@ async def balance_column_values(
         group_by=group_by,
         quality_labels=plant_config.display.labels.quality_state_labels,
     )
-    return StockColumnValuesOut(
+    return ColumnValuesOut(
         **column_values.rendered_values_payload(values, limit, numeric=numeric)
     )
 
@@ -1789,17 +1825,6 @@ async def list_transactions(
     )
 
 
-#: Колонки ленты движений, для которых сервер отдаёт справочник значений
-#: (#539). Колонки без фильтра («Дата», «Кол-во») в набор не входят.
-TRANSACTION_COLUMN_VALUE_FIELDS = frozenset(
-    {"reason", "from_location", "to_location", "quality_state", "comment"}
-)
-
-#: Параметр фильтра ленты, снимаемый для своей колонки.
-_TRANSACTION_COLUMN_VALUE_OWN_FILTERS: dict[str, str] = {
-    field: field for field in TRANSACTION_COLUMN_VALUE_FIELDS
-}
-
 #: Подпись проводок импорта остатков в колонке «Причина» — та же строчка, что
 #: в `formatStockReasonLabel` на фронте. `source_ref` проводки импорта несёт
 #: префикс (`import_service.apply_remainders_import`), а причина — обычный
@@ -1861,6 +1886,51 @@ def _transaction_location_value_expr(section, location_column):
     )
 
 
+def _transaction_reason_column_value(*, reason_labels: dict[str, str], **_kwargs: Any):
+    return _transaction_reason_value_expr(reason_labels)
+
+
+def _transaction_from_location_column_value(*, from_section, **_kwargs: Any):
+    return _transaction_location_value_expr(
+        from_section, StockTransaction.from_location_id
+    )
+
+
+def _transaction_to_location_column_value(*, to_section, **_kwargs: Any):
+    return _transaction_location_value_expr(
+        to_section, StockTransaction.to_location_id
+    )
+
+
+def _transaction_quality_state_column_value(
+    *, quality_labels: dict[str, str], **_kwargs: Any
+):
+    return _transaction_quality_value_expr(quality_labels)
+
+
+def _transaction_comment_column_value(**_kwargs: Any):
+    return func.coalesce(StockTransaction.comment, "—")
+
+
+#: Таблица «колонка ленты → выражение SQL» (#539). Набор колонок выводится
+#: отсюда; колонки без фильтра («Дата», «Кол-во») в неё не входят — у них
+#: попапера нет.
+_TRANSACTION_COLUMN_VALUE_EXPRESSIONS: dict[str, Callable[..., Any]] = {
+    "reason": _transaction_reason_column_value,
+    "from_location": _transaction_from_location_column_value,
+    "to_location": _transaction_to_location_column_value,
+    "quality_state": _transaction_quality_state_column_value,
+    "comment": _transaction_comment_column_value,
+}
+
+TRANSACTION_COLUMN_VALUE_FIELDS = frozenset(_TRANSACTION_COLUMN_VALUE_EXPRESSIONS)
+
+#: Параметр фильтра ленты, снимаемый для своей колонки.
+_TRANSACTION_COLUMN_VALUE_OWN_FILTERS: dict[str, str] = {
+    field: field for field in TRANSACTION_COLUMN_VALUE_FIELDS
+}
+
+
 def _transaction_column_value_expr(
     column: str,
     *,
@@ -1869,24 +1939,18 @@ def _transaction_column_value_expr(
     quality_labels: dict[str, str],
     reason_labels: dict[str, str],
 ):
-    if column == "reason":
-        return _transaction_reason_value_expr(reason_labels)
-    if column == "from_location":
-        return _transaction_location_value_expr(
-            from_section, StockTransaction.from_location_id
-        )
-    if column == "to_location":
-        return _transaction_location_value_expr(
-            to_section, StockTransaction.to_location_id
-        )
-    if column == "quality_state":
-        return _transaction_quality_value_expr(quality_labels)
-    if column == "comment":
-        return func.coalesce(StockTransaction.comment, "—")
-    raise ValueError(f"колонка {column!r} не отдаёт справочник значений")
+    builder = _TRANSACTION_COLUMN_VALUE_EXPRESSIONS.get(column)
+    if builder is None:
+        raise ValueError(f"колонка {column!r} не отдаёт справочник значений")
+    return builder(
+        from_section=from_section,
+        to_section=to_section,
+        quality_labels=quality_labels,
+        reason_labels=reason_labels,
+    )
 
 
-@router.get("/transactions/column-values", response_model=StockColumnValuesOut)
+@router.get("/transactions/column-values", response_model=ColumnValuesOut)
 async def transaction_column_values(
     column: str = Query(
         description=(
@@ -1933,7 +1997,7 @@ async def transaction_column_values(
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(require_role(READER_ROLES)),
     plant_config: PlantConfig = Depends(get_plant_config),
-) -> StockColumnValuesOut:
+) -> ColumnValuesOut:
     """Значения колонки попапера ленты по всей выборке (#539).
 
     Пагинация и сортировка ленты не принимаются: они меняют страницу, а не

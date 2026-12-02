@@ -96,14 +96,6 @@ class ActionsListOut(BaseModel):
     page_size: int
 
 
-class ActionColumnValuesOut(BaseModel):
-    """Домен колонки попапера журнала (#541): срез и сколько значений до нарезки."""
-
-    values: list[str]
-    total: int
-    truncated: bool
-
-
 class ReverseResultOut(BaseModel):
     action_id: int
     reversal_action_id: int

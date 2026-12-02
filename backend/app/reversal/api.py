@@ -20,7 +20,6 @@ from app.models.action_journal import Action, ActionStatus
 from app.models.user import User, UserRole
 from app.reversal import errors
 from app.reversal.schemas import (
-    ActionColumnValuesOut,
     ActionNodeOut,
     ActionOut,
     ActionsListOut,
@@ -40,6 +39,7 @@ from app.reversal.schemas import (
     WillReplayOut,
 )
 from app.reversal.service import reversal_service
+from app.schemas.column_values import ColumnValuesOut
 from app.services import column_values
 
 router = APIRouter(prefix="/actions", tags=["reversal"])
@@ -247,7 +247,7 @@ async def list_actions(
 
 @router.get(
     "/column-values",
-    response_model=ActionColumnValuesOut,
+    response_model=ColumnValuesOut,
     dependencies=[Depends(require_role(list(READER_ROLES)))],
 )
 async def list_action_column_values(
@@ -256,7 +256,7 @@ async def list_action_column_values(
     status: str | None = Query(None),
     limit: int = Query(default=1000, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
-) -> ActionColumnValuesOut:
+) -> ColumnValuesOut:
     """Значения колонки попапера по всей выборке журнала, а не по странице.
 
     Пагинация и сортировка не принимаются: они меняют страницу, а не домен.
@@ -279,7 +279,7 @@ async def list_action_column_values(
         value_expr=expression,
         limit=limit,
     )
-    return ActionColumnValuesOut(**values)
+    return ColumnValuesOut(**values)
 
 
 @router.get(
