@@ -17,6 +17,8 @@ from app.models.section import Section
 from app.services.position_route_snapshot import (
     collect_route_scope_position_ids,
     refresh_positions_route_snapshots,
+    refresh_route_dependents_route_snapshots,
+    refresh_route_order_route_snapshots,
     refresh_route_scope_route_snapshots,
     refresh_selection_reachable_route_snapshots,
 )
@@ -278,8 +280,9 @@ async def reorder_routes(payload: ReorderRoutesIn, db: AsyncSession = Depends(ge
             update(ProductionRoute).where(ProductionRoute.id == route_id).values(sort_order=idx * 10)
         )
     # Порядок маршрутов — порядок кандидатов подбора: у позиций без
-    # сохранённого назначения подобранный маршрут мог смениться (#548).
-    await refresh_selection_reachable_route_snapshots(db)
+    # сохранённого назначения и без профиля подобранный маршрут мог смениться
+    # (#548). Профильные позиции идут по имени/сигнатуре, порядок им не важен.
+    await refresh_route_order_route_snapshots(db)
     await db.commit()
 
 
@@ -375,12 +378,22 @@ async def update_route(route_id: int, payload: RouteUpdate, db: AsyncSession = D
         route.name = payload.name
     if payload.description is not None:
         route.description = payload.description
+    was_active = route.is_active
     if payload.is_active is not None:
         route.is_active = payload.is_active
     await db.flush()
     await db.refresh(route)
-    # Имя и активность входят в резолв: у подобранных позиций он мог смениться.
-    await refresh_route_scope_route_snapshots(db, route_id)
+    # Имя и активность входят в резолв (#548), но срезы разные. Новое имя —
+    # подпись у тех, кому маршрут уже назначен; деактивация — только у них же
+    # (у остальных ранг оставшихся кандидатов не меняется). Активация же
+    # возвращает кандидата в подбор, и выиграть он может у любой позиции,
+    # доходящей до выбора маршрута.
+    if payload.is_active is not None and payload.is_active and not was_active:
+        await refresh_selection_reachable_route_snapshots(db)
+    elif payload.name is not None or (
+        payload.is_active is not None and was_active != payload.is_active
+    ):
+        await refresh_route_dependents_route_snapshots(db, route_id)
     await db.commit()
     return RouteOut.model_validate(route, from_attributes=True)
 

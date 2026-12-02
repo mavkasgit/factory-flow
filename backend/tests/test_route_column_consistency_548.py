@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -458,3 +458,314 @@ async def _position_id(session: AsyncSession, sku: str) -> int:
     )
     assert position_id is not None
     return int(position_id)
+
+
+# ─── Контракт: резолвер не читает полей вне точек инвалидации ────────────────
+
+
+def test_resolver_reads_only_declared_product_fields() -> None:
+    """Новое поле контекста правил обязано попасть в точки инвалидации (#548).
+
+    `_product_context` — единственное место, откуда правила подбора и сборка
+    берут артикула. `PRODUCT_CONTEXT_FIELD_SOURCES` — тот же набор для
+    `_ROUTING_PRODUCT_FIELDS`, по которому PATCH карточки решает, пересчитывать
+    ли «Маршрут». Если резолвер начнёт читать поле, которого в наборе нет,
+    правка этого поля оставит в позиции устаревший маршрут — тест падает
+    раньше, чем это заметит оператор.
+    """
+    from app.api.routes.products import _ROUTING_PRODUCT_FIELDS
+    from app.services.route_selection import (
+        PRODUCT_CONTEXT_FIELD_SOURCES,
+        ROUTING_PRODUCT_FIELDS,
+        _product_context,
+    )
+
+    product = Product(
+        sku="CONTRACT-548",
+        name="Контракт",
+        type=ProductType.finished_good,
+        unit="pcs",
+        is_active=True,
+    )
+    assert set(_product_context(product)) == set(PRODUCT_CONTEXT_FIELD_SOURCES), (
+        "резолвер читает поле контекста, которого нет в контракте: "
+        f"{set(_product_context(product)) ^ set(PRODUCT_CONTEXT_FIELD_SOURCES)}"
+    )
+    assert set(PRODUCT_CONTEXT_FIELD_SOURCES.values()) <= ROUTING_PRODUCT_FIELDS
+    assert _ROUTING_PRODUCT_FIELDS == ROUTING_PRODUCT_FIELDS
+
+
+# ─── Точка инвалидации: пара артикулов ──────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_product_pair_creation_recomputes_materialized_route(
+    auth_client, session: AsyncSession
+) -> None:
+    """Создание пары меняет `is_paired_profile` — резолв обязан переехать.
+
+    Правило читает `product.is_paired_profile`; пока пары нет, подбор ведёт на
+    маршрут A, после создания пары — на маршрут Z. Пропущенная точка
+    инвалидации оставила бы в позиции A и фильтр по Z не находил бы строку.
+    """
+    section_a = await _make_section(session, "PAIR-548-A")
+    section_z = await _make_section(session, "PAIR-548-Z")
+    await _make_route(session, ROUTE_A, section_a)
+    await _make_route(session, ROUTE_Z, section_z)
+    for code, paired, section in (
+        ("pair-rule-548", True, section_z),
+        ("single-rule-548", False, section_a),
+    ):
+        session.add(
+            RouteSelectionRule(
+                code=code,
+                name=code,
+                profile_id=None,
+                priority=100,
+                is_active=True,
+                phase="route_select",
+                conditions=[
+                    {
+                        "source": "product",
+                        "field_path": "is_paired_profile",
+                        "operator": "equals",
+                        "value": paired,
+                    }
+                ],
+                actions=[{"action": "require_section", "section_id": section.id}],
+            )
+        )
+    product = await _make_product(session)
+    partner = Product(
+        sku="PARTNER-548",
+        name="Партнёр 548",
+        type=ProductType.finished_good,
+        unit="pcs",
+        is_active=True,
+    )
+    session.add(partner)
+    await session.flush()
+    plan = await _make_plan(session, status=ProductionPlanStatus.draft)
+    await _import_position(session, plan, product)
+    await session.commit()
+
+    before = {row["source_sku"]: row for row in await _plan_rows(auth_client)}
+    assert before[SKU_AUTO]["route_name"] == ROUTE_A
+
+    created = await auth_client.post(
+        f"/api/products/{product.id}/pairs",
+        json={"partner_product_id": partner.id, "quantity_per_hanger": {}},
+    )
+    assert created.status_code == 201, created.text
+
+    rows = {row["source_sku"]: row for row in await _plan_rows(auth_client)}
+    assert rows[SKU_AUTO]["route_name"] == ROUTE_Z
+    assert rows[SKU_AUTO]["route_id"] is not None
+    found = await _plan_rows(auth_client, route_name=ROUTE_Z)
+    assert [row["source_sku"] for row in found] == [SKU_AUTO]
+
+
+# ─── Один источник: снимок, а не смесь с живым резолвом ─────────────────────
+
+
+@pytest.mark.asyncio
+async def test_stale_snapshot_is_reported_consistently_with_cell_and_filter(
+    auth_client, session: AsyncSession
+) -> None:
+    """Пропущенная инвалидация: ячейка, фильтр и диагностика — про один маршрут.
+
+    Правило меняется в обход ручки (значит, пересчёта не было). Ячейка и
+    фильтр обязаны остаться на снимке, а диагностика — честно сказать
+    «устарел», а не описывать другой (живой) маршрут.
+    """
+    product, _route_a, _route_z, _section_a = await _seed(session)
+    plan = await _make_plan(session, status=ProductionPlanStatus.draft)
+    await _import_position(session, plan, product)
+    await session.commit()
+
+    section_z = (
+        await session.execute(select(Section).where(Section.code == "SEC-548-Z"))
+    ).scalar_one()
+    rule = (
+        await session.execute(
+            select(RouteSelectionRule).where(RouteSelectionRule.code == "keep-548-a")
+        )
+    ).scalar_one()
+    # Прямая запись в БД: точка инвалидации не вызывается намеренно.
+    rule.actions = [{"action": "require_section", "section_id": section_z.id}]
+    await session.commit()
+
+    rows = {row["source_sku"]: row for row in await _plan_rows(auth_client)}
+    row = rows[SKU_AUTO]
+    assert row["route_name"] == ROUTE_A
+    assert row["route_source"] == "materialized"
+    assert row["route_origin"] is None
+    assert row["route_match_quality"] is None
+    assert row["route_error"] == "route_snapshot_stale"
+
+    found = await _plan_rows(auth_client, route_name=ROUTE_A)
+    assert [item["source_sku"] for item in found] == [SKU_AUTO]
+
+
+@pytest.mark.asyncio
+async def test_catalog_import_rename_recomputes_materialized_route(
+    auth_client, session: AsyncSession
+) -> None:
+    """Массовая правка каталога — точка инвалидации «Маршрута» (#548).
+
+    Правило читает `product.name`; импорт каталога переименовывает артикул, и
+    материализованный маршрут позиции обязан переехать вместе с фильтром.
+    """
+    from io import BytesIO
+
+    from app.services.catalog_excel_import import TEMPLATE_HEADERS
+    from openpyxl import Workbook
+
+    section_a = await _make_section(session, "CAT-548-A")
+    section_z = await _make_section(session, "CAT-548-Z")
+    await _make_route(session, ROUTE_A, section_a)
+    await _make_route(session, ROUTE_Z, section_z)
+    for code, name, section in (
+        ("catalog-old-548", "Product 548", section_a),
+        ("catalog-new-548", "Переименовано импортом", section_z),
+    ):
+        session.add(
+            RouteSelectionRule(
+                code=code,
+                name=code,
+                profile_id=None,
+                priority=100,
+                is_active=True,
+                phase="route_select",
+                conditions=[
+                    {
+                        "source": "product",
+                        "field_path": "name",
+                        "operator": "equals",
+                        "value": name,
+                    }
+                ],
+                actions=[{"action": "require_section", "section_id": section.id}],
+            )
+        )
+    product = await _make_product(session)
+    plan = await _make_plan(session, status=ProductionPlanStatus.draft)
+    await _import_position(session, plan, product)
+    await session.commit()
+
+    before = {row["source_sku"]: row for row in await _plan_rows(auth_client)}
+    assert before[SKU_AUTO]["route_name"] == ROUTE_A
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(list(TEMPLATE_HEADERS))
+    values = [""] * len(TEMPLATE_HEADERS)
+    values[TEMPLATE_HEADERS.index("Артикул")] = product.sku
+    values[TEMPLATE_HEADERS.index("Наименование")] = "Переименовано импортом"
+    sheet.append(values)
+    buffer = BytesIO()
+    workbook.save(buffer)
+
+    response = await auth_client.post(
+        "/api/catalog-import/apply-excel",
+        files={
+            "file": (
+                "catalog.xlsx",
+                buffer.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["updated"] == 1
+
+    rows = {row["source_sku"]: row for row in await _plan_rows(auth_client)}
+    assert rows[SKU_AUTO]["route_name"] == ROUTE_Z
+    found = await _plan_rows(auth_client, route_name=ROUTE_Z)
+    assert [row["source_sku"] for row in found] == [SKU_AUTO]
+
+
+# ─── Срез переименования — точечный ────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_route_rename_refreshes_only_positions_bound_to_it(
+    auth_client, session: AsyncSession
+) -> None:
+    """Переименование меняет подпись у своих позиций, чужие не трогает.
+
+    У позиции с другим маршрутом снимок остаётся прежним: широкий срез
+    пересчитывал почти весь план и стирал бы отметку материализации у строк,
+    которых правка не касается.
+    """
+    product, route_a, route_z, _ = await _seed(session)
+    plan = await _make_plan(session, status=ProductionPlanStatus.draft)
+    await _import_position(session, plan, product)
+    manual = _position(
+        plan,
+        product,
+        sku=SKU_MANUAL,
+        status=PlanPositionStatus.draft,
+        route_id=route_z.id,
+        row_number=2,
+    )
+    session.add(manual)
+    await session.flush()
+    await refresh_position_route_snapshots(session, [manual])
+    manual.route_resolved_at = datetime(2020, 1, 1, tzinfo=UTC)
+    await session.commit()
+
+    renamed = await auth_client.put(
+        f"/api/routes/{route_a.id}", json={"name": "AAA Route (narrow)"}
+    )
+    assert renamed.status_code == 200, renamed.text
+
+    await session.refresh(manual)
+    assert manual.route_resolved_id == route_z.id
+    assert manual.route_resolved_at == datetime(2020, 1, 1, tzinfo=UTC)
+
+    rows = {row["source_sku"]: row for row in await _plan_rows(auth_client)}
+    assert rows[SKU_AUTO]["route_name"] == "AAA Route (narrow)"
+    assert rows[SKU_MANUAL]["route_name"] == ROUTE_Z
+
+
+# ─── Архивный маршрут — не действующий ─────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_archived_assignment_counts_as_no_route(
+    auth_client, session: AsyncSession
+) -> None:
+    """Архивный маршрут — отозванное назначение: `has_route=no`, маршрута нет.
+
+    Резолвер не считает архивный маршрут действующим (take-to-work его всё
+    равно отвергнет), а снимок это фиксирует: «без маршрута» одинаково в
+    ячейке, фильтре `has_route` и справочнике. Это решение ADR-0090, а не
+    побочный эффект (#548).
+    """
+    product, _route_a, route_z, _ = await _seed(session)
+    plan = await _make_plan(session, status=ProductionPlanStatus.draft)
+    archived = _position(
+        plan,
+        product,
+        sku=SKU_MANUAL,
+        status=PlanPositionStatus.draft,
+        route_id=route_z.id,
+        row_number=1,
+    )
+    session.add(archived)
+    await session.flush()
+    route_z.is_active = False
+    await session.flush()
+    await refresh_position_route_snapshots(session, [archived])
+    await session.commit()
+
+    rows = {row["source_sku"]: row for row in await _plan_rows(auth_client)}
+    assert rows[SKU_MANUAL]["route_name"] is None
+    assert rows[SKU_MANUAL]["route_id"] is None
+
+    without_route = await _plan_rows(auth_client, has_route="no")
+    assert [row["source_sku"] for row in without_route] == [SKU_MANUAL]
+    with_route = await _plan_rows(auth_client, has_route="yes")
+    assert with_route == []
+

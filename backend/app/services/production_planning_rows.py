@@ -8,6 +8,7 @@ from sqlalchemy import String, and_, case, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.pagination import PAGE_LIMIT_DEFAULT
 from app.core.sorting import SortClause, apply_sort, parse_sort
 from app.domain.dimensions import (
     format_cut_layout,
@@ -43,10 +44,13 @@ from app.services.plan_position_hanger import (
 )
 from app.services.position_remainders import PositionStockFigures
 from app.services.position_route_batch import resolve_position_routes_batch
+from app.services.position_route_snapshot import (
+    effective_route_view,
+    route_name_expr,
+)
 from app.services.product_pair_resolver import PairResolutionCache
 from app.services.route_anodizing import is_anodizing_section_code
 from app.services.route_matcher import (
-    ResolvedRouteInfo,
     resolve_position_route,
 )
 from app.stock.ledger import net_quantity_expr
@@ -61,32 +65,15 @@ CLOSED_STATUS_VALUES = {status.value for status in CLOSED_WORK_TASK_STATUSES}
 def _route_name_expr(route):
     """Имя маршрута — одно значение для ячейки, фильтра, сортировки и списка.
 
-    Материализованный резолв (#548) — то же значение, что печатает ячейка.
-    Строка, которую ещё не материализовали (старый INSERT, демо-сид), падает
-    обратно на сохранённое назначение — поведение до #548.
+    Общее выражение сцены плана (`position_route_snapshot.route_name_expr`):
+    материализованный резолв (#548), а строка без материализации (старый
+    INSERT, демо-сид) падает обратно на имя маршрута из join.
 
     Фильтр подписывает позицию без маршрута как «Не назначен» (``coalesce``),
     но подпись — не значение сортировки: сортируем саму колонку, чтобы пустое
     место уходило в конец в любом направлении (``_ROWS_SORT_NULLS_LAST_FIELDS``).
     """
-    return case(
-        (PlanPosition.route_resolved_at.isnot(None), PlanPosition.route_resolved_name),
-        else_=route.name,
-    )
-
-
-def effective_route_fields(
-    position: PlanPosition, route_info: ResolvedRouteInfo
-) -> tuple[int | None, str | None]:
-    """``(route_id, route_name)`` для ответа: материализованный резолв.
-
-    Ячейка обязана читать то же, что фильтр и справочник, иначе расхождение
-    #548 вернётся с другой стороны. Резолвер остаётся источником диагностики
-    (``route_source``/``route_error``), а пара id+имя берётся из позиции.
-    """
-    if position.route_resolved_at is not None:
-        return position.route_resolved_id, position.route_resolved_name
-    return route_info.route_id, route_info.route_name
+    return route_name_expr(route.name)
 
 
 def _sort_columns(product, route) -> dict[str, object]:
@@ -153,7 +140,7 @@ class PlanningRowsQueryParams:
     section_id: int | None = None
     search: str | None = None
     sort: str | None = None
-    limit: int = 50
+    limit: int = PAGE_LIMIT_DEFAULT
     offset: int = 0
     plan_position_id: str | None = None
     source_row_number: str | None = None
@@ -643,14 +630,6 @@ def _summarize_task_status(statuses: list[str]) -> str:
     return statuses[0]
 
 
-def _resolved_route_error(route_info: ResolvedRouteInfo) -> str | None:
-    if route_info.error:
-        return route_info.error
-    if route_info.route_id is None:
-        return "route_not_found"
-    return None
-
-
 def _event_at_iso(*, performed_at, accounted_at, created_at) -> str | None:
     event_at = performed_at or accounted_at or created_at
     return event_at.isoformat() if event_at else None
@@ -891,15 +870,28 @@ async def _build_planning_rows_for_positions(db: AsyncSession, positions: list[P
     route_steps_cache: dict[int, list[dict]] = {}
     route_remainder_steps_cache: dict[int, list[dict]] = {}
     route_info_by_position = await resolve_position_routes_batch(db, positions)
+    # Все поля маршрута ответа — из одного источника (#548): снимок, а при его
+    # отсутствии — живой резолв. Диагностика, этапы и норма подвеса читают ту же
+    # пару id+имя, что уйдут в ячейку, а не соседний живой результат.
+    route_views_by_position = {
+        pos.id: effective_route_view(pos, route_info_by_position[pos.id])
+        for pos in positions
+    }
 
     # Этапы маршрутов — для всех уникальных route_id ОДНИМ запросом по
     # колонкам. Раньше здесь грузились ORM-объекты RouteStage/Section внутри
     # цикла, а у Section три связи с lazy="selectin" (users, operations,
     # spg_links) — каждая загрузка секции стоила ещё трёх запросов. На 91
     # позиции с 33 маршрутами это давало ~165 запросов вместо двух (#297).
+    # В набор входят и id снимка: при пропущенной инвалидации показанный
+    # маршрут обязан приехать со своими этапами.
     unique_route_ids = {
         info.route_id for info in route_info_by_position.values()
         if info.route_id is not None
+    }
+    unique_route_ids |= {
+        pos.route_resolved_id for pos in positions
+        if pos.route_resolved_id is not None
     }
     if unique_route_ids:
         stage_rows = (
@@ -961,10 +953,10 @@ async def _build_planning_rows_for_positions(db: AsyncSession, positions: list[P
     # None: данных о наличии нет, и это не то же, что ноль.
     indicator_targets: list[tuple[int, list[int], float]] = []
     for pos in positions:
-        route_info = route_info_by_position[pos.id]
+        route_id = route_views_by_position[pos.id].route_id
         remainder_steps = (
-            route_remainder_steps_cache.get(route_info.route_id)
-            if route_info.route_id is not None
+            route_remainder_steps_cache.get(route_id)
+            if route_id is not None
             else None
         )
         if not remainder_steps:
@@ -989,13 +981,13 @@ async def _build_planning_rows_for_positions(db: AsyncSession, positions: list[P
         db,
         positions,
         route_ids_by_position={
-            pos.id: route_info_by_position[pos.id].route_id for pos in positions
+            pos.id: route_views_by_position[pos.id].route_id for pos in positions
         },
     )
 
     result: list[dict] = []
     for pos in positions:
-        route_info = route_info_by_position[pos.id]
+        route_view = route_views_by_position[pos.id]
         task_dims = position_dimensions_for_task(pos)
         hanger_value = hanger_values[pos.id]
         source_payload = pos.source_payload or {}
@@ -1007,11 +999,10 @@ async def _build_planning_rows_for_positions(db: AsyncSession, positions: list[P
         is_completed = pos.id in completed_set
         raw_stage_info = current_stage_by_position.get(pos.id, {})
 
-        route_steps = route_steps_cache.get(route_info.route_id) if route_info.route_id is not None else None
+        route_steps = route_steps_cache.get(route_view.route_id) if route_view.route_id is not None else None
         figures = position_stock_figures.get(
             pos.id, PositionStockFigures(None, None, None)
         )
-        route_id, route_name = effective_route_fields(pos, route_info)
         result.append(
             {
                 "plan_position_id": pos.id,
@@ -1036,17 +1027,17 @@ async def _build_planning_rows_for_positions(db: AsyncSession, positions: list[P
                 "validation_status": pos.validation_status.value
                 if hasattr(pos.validation_status, "value")
                 else str(pos.validation_status),
-                "route_id": route_id,
-                "route_name": route_name,
-                "route_source": route_info.source,
-                "route_origin": route_info.route_origin,
-                "route_match_quality": route_info.route_match_quality,
-                "route_match_reason": route_info.route_match_reason,
-                "route_assigned_at": route_info.route_assigned_at.isoformat() if route_info.route_assigned_at else None,
+                "route_id": route_view.route_id,
+                "route_name": route_view.route_name,
+                "route_source": route_view.source,
+                "route_origin": route_view.route_origin,
+                "route_match_quality": route_view.route_match_quality,
+                "route_match_reason": route_view.route_match_reason,
+                "route_assigned_at": route_view.route_assigned_at.isoformat() if route_view.route_assigned_at else None,
                 "route_manual_confirmed_at": (
-                    route_info.route_manual_confirmed_at.isoformat() if route_info.route_manual_confirmed_at else None
+                    route_view.route_manual_confirmed_at.isoformat() if route_view.route_manual_confirmed_at else None
                 ),
-                "route_error": _resolved_route_error(route_info),
+                "route_error": route_view.error,
                 "is_released": bool(has_tasks or pos.status == PlanPositionStatus.released),
                 "has_tasks": has_tasks,
                 "is_completed": is_completed,
@@ -1159,6 +1150,10 @@ async def get_production_planning_row_detail(db: AsyncSession, position_id: int)
         return None
 
     route_info = await resolve_position_route(db, pos)
+    # Все поля маршрута ответа — из одного источника (#548): снимок, а без
+    # снимка — живой резолв. Этапы и индикатор считаются по тому же маршруту,
+    # что уходит в ячейку.
+    route_view = effective_route_view(pos, route_info)
 
     has_tasks = bool(
         await db.scalar(select(func.count(SectionPlanLine.id)).where(SectionPlanLine.plan_position_id == pos.id))
@@ -1167,13 +1162,13 @@ async def get_production_planning_row_detail(db: AsyncSession, position_id: int)
     steps_data: list[dict] = []
     route_snapshot: dict | None = None
 
-    if route_info.route_id is not None:
+    if route_view.route_id is not None:
         stages = (
             await db.execute(
                 select(RouteStage, Section)
                 .options(selectinload(RouteStage.operations))
                 .join(Section, RouteStage.section_id == Section.id)
-                .where(RouteStage.route_id == route_info.route_id)
+                .where(RouteStage.route_id == route_view.route_id)
                 .order_by(RouteStage.sequence)
             )
         ).all()
@@ -1526,15 +1521,15 @@ async def get_production_planning_row_detail(db: AsyncSession, position_id: int)
             })
 
         route_snapshot = {
-            "route_id": route_info.route_id,
-            "route_name": route_info.route_name,
-            "route_source": route_info.source,
-            "route_origin": route_info.route_origin,
-            "route_match_quality": route_info.route_match_quality,
-            "route_match_reason": route_info.route_match_reason,
-            "route_assigned_at": route_info.route_assigned_at.isoformat() if route_info.route_assigned_at else None,
+            "route_id": route_view.route_id,
+            "route_name": route_view.route_name,
+            "route_source": route_view.source,
+            "route_origin": route_view.route_origin,
+            "route_match_quality": route_view.route_match_quality,
+            "route_match_reason": route_view.route_match_reason,
+            "route_assigned_at": route_view.route_assigned_at.isoformat() if route_view.route_assigned_at else None,
             "route_manual_confirmed_at": (
-                route_info.route_manual_confirmed_at.isoformat() if route_info.route_manual_confirmed_at else None
+                route_view.route_manual_confirmed_at.isoformat() if route_view.route_manual_confirmed_at else None
             ),
             "steps": snapshot_steps,
         }
@@ -1685,7 +1680,7 @@ async def get_production_planning_row_detail(db: AsyncSession, position_id: int)
     # числа с тремя именами, позиция не вычитает сама себя, брак не
     # источник, «нет данных» отличается от нуля.
     stock_figures = PositionStockFigures(None, None, None)
-    if route_info.route_id is not None and stages:
+    if route_view.route_id is not None and stages:
         from app.services.position_remainders import compute_position_stock_figures
 
         effective_product_ids = await _resolve_effective_product_ids(db, pos)
@@ -1694,8 +1689,6 @@ async def get_production_planning_row_detail(db: AsyncSession, position_id: int)
                 db, [(pos.id, effective_product_ids, _to_float(pos.quantity))]
             )
         )[pos.id]
-
-    route_id, route_name = effective_route_fields(pos, route_info)
 
     return {
         "plan_position_id": pos.id,
@@ -1706,17 +1699,17 @@ async def get_production_planning_row_detail(db: AsyncSession, position_id: int)
         "quantity": _to_float(pos.quantity),
         "position_status": pos.status.value if hasattr(pos.status, "value") else str(pos.status),
         "validation_status": pos.validation_status.value if hasattr(pos.validation_status, "value") else str(pos.validation_status),
-        "route_id": route_id,
-        "route_name": route_name,
-        "route_source": route_info.source,
-        "route_origin": route_info.route_origin,
-        "route_match_quality": route_info.route_match_quality,
-        "route_match_reason": route_info.route_match_reason,
-        "route_assigned_at": route_info.route_assigned_at.isoformat() if route_info.route_assigned_at else None,
+        "route_id": route_view.route_id,
+        "route_name": route_view.route_name,
+        "route_source": route_view.source,
+        "route_origin": route_view.route_origin,
+        "route_match_quality": route_view.route_match_quality,
+        "route_match_reason": route_view.route_match_reason,
+        "route_assigned_at": route_view.route_assigned_at.isoformat() if route_view.route_assigned_at else None,
         "route_manual_confirmed_at": (
-            route_info.route_manual_confirmed_at.isoformat() if route_info.route_manual_confirmed_at else None
+            route_view.route_manual_confirmed_at.isoformat() if route_view.route_manual_confirmed_at else None
         ),
-        "route_error": _resolved_route_error(route_info),
+        "route_error": route_view.error,
         "is_released": bool(has_tasks or pos.status == PlanPositionStatus.released),
         "has_tasks": has_tasks,
         "not_started": not has_tasks,
@@ -1724,7 +1717,7 @@ async def get_production_planning_row_detail(db: AsyncSession, position_id: int)
         # нет. Маршрут не назначен — неизвестно (None), а не «нет».
         "route_has_anodizing": (
             None
-            if route_info.route_id is None
+            if route_view.route_id is None
             else any(
                 is_anodizing_section_code(step.get("section_code"))
                 for step in steps_data
