@@ -6,6 +6,7 @@ from decimal import Decimal
 from urllib.parse import quote
 
 import pytest
+from app.models.internal_plan import SectionPlanLine
 from app.models.product import Product, ProductType
 from app.models.production_plan import (
     PlanPosition,
@@ -938,4 +939,90 @@ async def test_ready_ignores_legacy_sort_by_params(client, session) -> None:
     assert by_task_desc.status_code == 200, by_task_desc.text
     assert [item["task_id"] for item in by_task_desc.json()["items"]] == list(
         reversed(legacy_ids),
+    )
+@pytest.mark.asyncio
+async def test_stock_ready_row_hides_after_issue_receive(client, session) -> None:
+    """#546: выдача не пишет TRANSFER_SEND на складской строке — строка не висит.
+
+    Выдача (#282) списывает материал со склада проводкой без
+    ``section_plan_line_id``: задания-источника у склада нет. Бюджет складской
+    строки считался только по отправкам этой строки, поэтому «Готово к
+    передаче» продолжало предлагать отправить тот же материал ещё раз — на
+    проде так висели 3010 у позиции 391 и 1680 у 405 после выдачи.
+
+    Материал, уже принятый этапом-адресатом, обязан уменьшать план-остаток:
+    проверяем, что строка исчезает после приёма, хотя отправки на складской
+    строке нет.
+    """
+    user = await _make_user(session, "RDY-ISSUE@local")
+    fx = await _make_dim_route_fixture(session, sku="RDYISSUE", qty=Decimal(100))
+    stock = fx["sections"][0]
+    await _release_via_take_to_work(client, fx["position"].id)
+
+    ops = await _section_route_operations(session, stock.id)
+    await _seed_balance(
+        session,
+        user_id=user.id,
+        location_id=stock.id,
+        product_id=fx["product"].id,
+        qty=Decimal(150),
+        ops=ops,
+    )
+    await session.commit()
+
+    task2 = (
+        await session.execute(
+            select(WorkTask)
+            .join(SectionPlanLine, SectionPlanLine.id == WorkTask.section_plan_line_id)
+            .where(
+                SectionPlanLine.plan_position_id == fx["position"].id,
+                SectionPlanLine.sequence == 2,
+            )
+        )
+    ).scalars().first()
+    assert task2 is not None
+
+    def stock_rows(page: dict) -> list[dict]:
+        return [
+            item
+            for item in page["items"]
+            if item["plan_position_id"] == fx["position"].id
+            and item["section_name"] == stock.name
+        ]
+
+    assert stock_rows(await list_ready_to_transfer(session, limit=50)), (
+        "до выдачи складская строка обязана быть видна"
+    )
+
+    # Выдача как есть: TRANSFER_SEND без строки плана + приём на задание этапа.
+    svc = StockCommandService()
+    await svc.record(
+        session,
+        StockCommand(
+            product_id=fx["product"].id,
+            from_location_id=stock.id,
+            to_location_id=None,
+            quantity=Decimal(100),
+            reason=Reason.TRANSFER_SEND,
+            completed_operations=ops,
+            created_by=user.id,
+        ),
+    )
+    await svc.record(
+        session,
+        StockCommand(
+            product_id=fx["product"].id,
+            from_location_id=None,
+            to_location_id=None,
+            quantity=Decimal(100),
+            reason=Reason.TRANSFER_RECEIVE,
+            task_id=task2.id,
+            section_plan_line_id=task2.section_plan_line_id,
+            created_by=user.id,
+        ),
+    )
+    await session.commit()
+
+    assert not stock_rows(await list_ready_to_transfer(session, limit=50)), (
+        "материал уже принят этапом — складская строка не должна предлагать его повторно"
     )

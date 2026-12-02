@@ -821,6 +821,7 @@ class _StockReadyCandidate:
 
     section: Section
     spl: SectionPlanLine
+    next_line: SectionPlanLine
     own_stage: RouteStage | None
     next_stage: RouteStage
     next_section: Section
@@ -1059,6 +1060,7 @@ async def _fetch_stock_ready_items(
             _StockReadyCandidate(
                 section=sec,
                 spl=spl,
+                next_line=next_l,
                 own_stage=own_stg,
                 next_stage=next_stg,
                 next_section=next_s,
@@ -1147,6 +1149,7 @@ async def _fetch_stock_ready_items(
             for row in prepared
         ],
         lines={row.spl.id: row.spl for row in prepared},
+        next_lines={row.spl.id: row.next_line for row in prepared},
         stages={
             row.spl.route_stage_id: row.own_stage
             for row in prepared
