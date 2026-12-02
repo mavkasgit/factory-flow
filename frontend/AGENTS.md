@@ -40,6 +40,12 @@ React 18.3 + TypeScript + Vite + Tailwind CSS + shadcn/ui + TanStack Query/Virtu
   [`docs/frontend/code-splitting.md`](../docs/frontend/code-splitting.md)
   (читать при правке `Router.tsx`, `lazyRoute.tsx`, `main.tsx` или порога
   `bundle-size-baseline.json`).
+- **Обзоры каталога на dev-стенде.** `npm run docs:reviews` пишет статические
+  страницы в `data/reviews` (вне корня Vite). Плагин `catalogReviewsPlugin`
+  в [`vite.config.ts`](vite.config.ts) отдаёт их в dev по `/reviews/<файл>`,
+  а dev-раздел сайдбара ссылается на «Нерешённые вопросы». В сборку это не
+  попадает: `configureServer` работает только в dev, а пункт меню появляется
+  под `import.meta.env.DEV`.
 
 ## Свежесть данных
 

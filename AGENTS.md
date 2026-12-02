@@ -31,8 +31,10 @@ npm run bundle:update          # Осознанно поднять порог н
 npm run prove-checks           # Показать, что каждый шаг гейта умеет падать (красный ход, #357); read-only
 npm run prove-checks -- --record  # То же + обновить даты в журнале доказательств (осознанно)
 npm run verify:sync            # Сверка shared-файлов из scripts/sync-manifest.json с ../hrms (baseline + known)
-npm run docs:reviews           # HTML-обзоры каталога в data/reviews: изображения артикулов и реестр исключений ОСВ
-npm run docs:reviews:check     # Проверки обзоров: разметка ↔ карточка ↔ storage, реестр ↔ каталог (exit 1)
+npm run docs:reviews           # HTML-обзоры каталога в data/reviews: изображения, спорные алиасы и чертежи, реестр исключений ОСВ, нерешённые вопросы
+npm run docs:reviews:check     # Проверки обзоров: разметка ↔ карточка ↔ storage, граф алиасов, реестр ↔ каталог (exit 1)
+npm run docs:reviews:aliases   # Только страница спорных алиасов и чертежей (alias-review.html)
+npm run docs:reviews:lengths   # Только страница нерешённых вопросов: чертёж, длины и спорное место по артикулу
 ```
 
 Порты dev: Postgres `5440`, backend `8012`, frontend `5172`.

@@ -106,7 +106,7 @@ def load_products() -> list[dict]:
         extra += "p.visual_origin,"
     sql = f"""
     select coalesce(json_agg(row_to_json(t) order by t.sku), '[]'::json) from (
-      select p.id, p.sku, p.name, p.code, p.is_catalog_item,
+      select p.id, p.sku, p.name, p.code, p.is_catalog_item, p.dimension_state,
              p.photo_full, p.photo_thumb, {extra}
              p.aliases,
              coalesce((
@@ -117,6 +117,46 @@ def load_products() -> list[dict]:
     ) t;
     """
     return psql_json(sql)
+
+
+def load_length_rows() -> list[dict]:
+    """Строки `product_lengths` прода: нормальная, сырьевая, флаг основной.
+
+    `load_products()` отдаёт только нормальные длины — странице нерешённых
+    вопросов нужна сырьевая и признак основной, иначе спорное место не видно.
+    """
+    return psql_json(
+        """
+        select coalesce(json_agg(json_build_object(
+          'sku', p.sku,
+          'length_mm', l.length_mm,
+          'raw_length_mm', l.raw_length_mm,
+          'is_primary', l.is_primary
+        ) order by p.sku, l.length_mm), '[]'::json)
+        from product_lengths l
+        join products p on p.id = l.product_id;
+        """
+    )
+
+
+def load_perimeters() -> dict[str, dict]:
+    """Периметр и ширина подвеса из карточки прода.
+
+    Аудит размеров живёт в реестре профилей (`docs/catalog/ktm-profile-register.csv`),
+    но его периметр — снимок на дату сборки. Живое значение берём из карточки:
+    страница про то, чему верить сейчас.
+    """
+    rows = psql_json(
+        """
+        select coalesce(json_agg(json_build_object(
+          'sku', sku,
+          'perimeter_mm', attributes->>'perimeter_mm',
+          'mount_width_mm', attributes->>'mount_width_mm'
+        )), '[]'::json)
+        from products;
+        """
+    )
+    return {row["sku"]: row for row in rows}
 
 
 # ─── Файловые источники ──────────────────────────────────────────────────────

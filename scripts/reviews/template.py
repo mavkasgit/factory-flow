@@ -70,6 +70,15 @@ margin-right:6px}
 .links{margin-top:auto;display:flex;gap:10px;font-size:12px;align-items:baseline}
 .links a{color:var(--photo);text-decoration:none}
 .links a:hover{text-decoration:underline}
+/* Группа алиасов: карточки членов рядом, чтобы видеть оба чертежа. */
+.members{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}.member{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);
+border-radius:10px;padding:8px}
+.member .sku{font-size:14px}
+.member table{font-size:12px}
+.member th,.member td{padding:5px 7px}
+/* Периметр и габарит — одной строкой в каждой карточке: цифры нужны сразу. */
+.dims{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
+.dims b{color:var(--ink);font-variant-numeric:tabular-nums}
 table{border-collapse:separate;border-spacing:0;width:100%;background:#fff;
 border:1px solid var(--line);border-radius:12px;overflow:hidden}
 th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);font-size:13px;

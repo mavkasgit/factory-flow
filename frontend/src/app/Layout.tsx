@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react"
 import { NavLink, Outlet, useLocation } from "react-router-dom"
-import { Boxes, ChartNoAxesCombined, ClipboardList, ListTodo, Cog, Wrench, Layers, Menu, X, ArrowRightLeft, History, LogOut, Terminal } from "lucide-react"
+import { Boxes, ChartNoAxesCombined, ClipboardList, ListTodo, Cog, Wrench, Layers, Menu, X, ArrowRightLeft, History, LogOut, Terminal, FileQuestionMark } from "lucide-react"
+import type { LucideIcon } from "lucide-react"
 import { useAuth } from "@/entities/auth"
 import { toast } from "@/shared/ui"
 import { UserAvatar, getUserSeed } from "@user/ui"
@@ -9,7 +10,18 @@ import { RouteBoundary } from "./lazyRoute"
 import { KtmNotificationBell } from "@/features/notifications"
 import { installDialogFocusTracker } from "@/shared/lib/dialogFocus"
 
-const navItems = [
+type NavItem = {
+  /** Маршрут раздела. У статической страницы его нет — есть `href`. */
+  to?: string
+  /** Статическая страница обзоров (`data/reviews`), живёт в dev-стенде. */
+  href?: string
+  label: string
+  icon: LucideIcon
+  /** Пункт dev-раздела: роли его не ограничивают, в сборку он не попадает. */
+  dev?: boolean
+}
+
+const navItems: NavItem[] = [
   { to: "/", label: "Обзор", icon: ChartNoAxesCombined },
   { to: "/references", label: "Справочники", icon: Boxes },
   { to: "/planning", label: "План", icon: ClipboardList },
@@ -19,7 +31,17 @@ const navItems = [
   { to: "/spg", label: "ГХП", icon: Layers },
   { to: "/audit-logs", label: "Журнал", icon: History },
   { to: "/settings", label: "Настройки", icon: Cog },
-  ...(import.meta.env.DEV ? [{ to: "/dev", label: "Разработка (Dev)", icon: Terminal }] : []),
+  ...(import.meta.env.DEV
+    ? [
+        { to: "/dev", label: "Разработка (Dev)", icon: Terminal, dev: true },
+        {
+          href: "/reviews/lengths-open-questions.html",
+          label: "Нерешённые вопросы",
+          icon: FileQuestionMark,
+          dev: true,
+        },
+      ]
+    : []),
 ]
 
 export function Layout() {
@@ -125,7 +147,8 @@ export function Layout() {
           <nav className="nav-list" aria-label="Основная навигация">
             {navItems.map((item) => {
               const Icon = item.icon
-              const allowed = canAccess(item.to)
+              // Dev-раздел не делится по ролям: он и так есть только в dev-сборке.
+              const allowed = item.dev ? true : canAccess(item.to ?? "")
 
               // Fallback до загрузки справочника ролей: пустая допустимость → пункт скрыт.
               if (!allowed && !rolesReady) {
@@ -134,7 +157,7 @@ export function Layout() {
 
               if (!allowed) {
                 const allowedRoles: string[] = rolesCatalog
-                  .filter((r) => r.sections.includes(item.to))
+                  .filter((r) => r.sections.includes(item.to ?? ""))
                   .map((r) => r.code)
                 const roleNames = allowedRoles.map(r => roleLabel(r)).join(", ")
 
@@ -160,8 +183,25 @@ export function Layout() {
                 )
               }
 
+              // Статическая страница обзора: свой файл, не маршрут приложения.
+              if (item.href) {
+                return (
+                  <a
+                    key={item.href}
+                    href={item.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="nav-link"
+                    title={`Обзор каталога: ${item.href}`}
+                  >
+                    <Icon className="nav-link-icon" aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </a>
+                )
+              }
+
               return (
-                <NavLink key={item.to} to={item.to} end={item.to === "/"} className="nav-link">
+                <NavLink key={item.to} to={item.to ?? "/"} end={item.to === "/"} className="nav-link">
                   <Icon className="nav-link-icon" aria-hidden="true" />
                   <span>{item.label}</span>
                 </NavLink>

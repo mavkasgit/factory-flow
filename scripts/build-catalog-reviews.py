@@ -1,15 +1,17 @@
 #!/usr/bin/env python
-"""Собрать оба HTML-обзора каталога и стартовую страницу (#463, #464).
+"""Собрать HTML-обзоры каталога и стартовую страницу (#463, #464).
 
   python scripts/build-catalog-reviews.py            # всё в data/reviews/
   python scripts/build-catalog-reviews.py --check    # только проверки, exit 1
-  python scripts/build-catalog-reviews.py --only=visual|skipped
+  python scripts/build-catalog-reviews.py --only=visual|skipped|aliases|lengths
 
 Страницы собираются из источников: `docs/catalog/visual-truth.csv`, прод-БД,
-storage и реестр исключений (таблица или сид). Это артефакт, а не документ:
-меняется источник — страница пересобирается, руками HTML не правят.
+storage, реестр исключений (таблица или сид), граф алиасов и `open-questions.md`
+change-set'ов. Это артефакт, а не документ: меняется источник — страница
+пересобирается, руками HTML не правят.
 
-Отдельные страницы: `build-visual-review.py`, `build-skipped-review.py`.
+Отдельные страницы: `build-visual-review.py`, `build-skipped-review.py`,
+`build-alias-review.py`, `build-lengths-review.py`.
 """
 
 from __future__ import annotations
@@ -19,35 +21,45 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from reviews import aliases as aliases_page
 from reviews import cli, common, index, visual
+from reviews import lengths as lengths_page
 from reviews import skipped as skipped_page
 
-CHOICES = ("all", "visual", "skipped")
+CHOICES = ("all", "visual", "skipped", "aliases", "lengths")
 
 
 def main() -> int:
-    parser = cli.parser("HTML-обзоры каталога: изображения и реестр исключений ОСВ")
+    parser = cli.parser("HTML-обзоры каталога: изображения, реестр ОСВ, алиасы, нерешённые вопросы")
     parser.add_argument(
         "--only",
         choices=CHOICES,
         default="all",
-        help="собрать одну страницу вместо обеих",
+        help="собрать одну страницу вместо всех",
     )
     args = parser.parse_args()
     want_visual = args.only in ("all", "visual")
     want_skipped = args.only in ("all", "skipped")
+    want_aliases = args.only in ("all", "aliases")
+    want_lengths = args.only in ("all", "lengths")
 
     products = common.load_products()
     found: list[dict] = []
 
     visual_stats: dict = {}
     skipped_stats: dict = {}
+    alias_stats: dict = {}
+    lengths_stats: dict = {}
 
-    if want_visual:
+    truth: dict[str, dict] = {}
+    register: dict[str, dict] = {}
+    if want_visual or want_aliases or want_lengths:
         truth, duplicates = common.load_truth()
         register = common.load_register()
         if duplicates:
             print(f"! visual-truth.csv: повторяющиеся артикулы — {', '.join(duplicates)}")
+
+    if want_visual:
         visual_found = visual.problems(products, truth, register)
         found.extend(visual_found)
         print(
@@ -66,6 +78,39 @@ def main() -> int:
         if not args.check:
             skipped_stats = skipped_page.write(args.out, rows, source, products, skipped_found)
 
+    if want_aliases:
+        data = aliases_page.analyze(products, truth, register)
+        alias_found = aliases_page.problems(data)
+        found.extend(alias_found)
+        stats = data["stats"]
+        print(
+            f"алиасы: групп {stats['groups']}, конфликтов {stats['conflicts']}, "
+            f"заимствовано {stats['borrowed']}, без чертежа {stats['no_drawing']}, "
+            f"документы ≠ БД {stats['db_split']}, алиас снят {stats['removed']}, "
+            f"замечаний {len(alias_found)}"
+        )
+        cli.show_problems(alias_found)
+        if not args.check:
+            alias_stats = aliases_page.write(args.out, data)
+
+    if want_lengths:
+        length_data = lengths_page.analyze(
+            products, truth, common.load_length_rows(), register, common.load_perimeters()
+        )
+        lengths_found = lengths_page.problems(length_data)
+        found.extend(lengths_found)
+        stats = length_data["stats"]
+        print(
+            f"нерешённые вопросы: групп алиасов {stats['aliases']}, "
+            f"пресс-профилей {stats['press']}, зазор 250 — {stats['gap']}, "
+            f"без длин {stats['no_lengths']}, основная не максимальная {stats['primary']}, "
+            f"периметр не 100 % — {stats['perimeter']} (без опоры {stats['no_support']}), "
+            f"карточек {stats['cards']}, замечаний {len(lengths_found)}"
+        )
+        cli.show_problems(lengths_found)
+        if not args.check:
+            lengths_stats = lengths_page.write(args.out, length_data)
+
     if args.check:
         return cli.verdict(found)
 
@@ -73,8 +118,12 @@ def main() -> int:
         cli.written(args.out, visual_stats)
     if want_skipped:
         cli.written(args.out, skipped_stats)
+    if want_aliases:
+        cli.written(args.out, alias_stats)
+    if want_lengths:
+        cli.written(args.out, lengths_stats)
     if args.only == "all":
-        path = index.write(args.out, visual_stats, skipped_stats)
+        path = index.write(args.out, visual_stats, skipped_stats, alias_stats, lengths_stats)
         print(f"  {'index.html':<22} {path.stat().st_size / 1024:8.0f} КБ")
     print(f"готово: {args.out}")
     return 0

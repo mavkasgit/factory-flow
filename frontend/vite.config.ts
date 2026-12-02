@@ -1,5 +1,5 @@
-import { writeFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { createReadStream, existsSync, statSync, writeFileSync } from "node:fs"
+import { extname, resolve, sep } from "node:path"
 import { fileURLToPath, URL } from "node:url"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
@@ -27,8 +27,45 @@ function appVersionPlugin(): Plugin {
   }
 }
 
+// Обзоры каталога (`npm run docs:reviews`) лежат в `data/reviews`, то есть вне
+// корня Vite. Сайдбар dev-раздела ссылается на них как на `/reviews/<файл>`,
+// поэтому в dev-стенде каталог отдаётся статикой: иначе Vite вернул бы SPA и
+// ссылка открывала бы пустое приложение. В сборку это не попадает.
+const REVIEWS_DIR = resolve(fileURLToPath(new URL(".", import.meta.url)), "../data/reviews")
+
+const REVIEWS_MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".pdf": "application/pdf",
+}
+
+function catalogReviewsPlugin(): Plugin {
+  return {
+    name: "catalog-reviews",
+    configureServer(server) {
+      server.middlewares.use("/reviews", (req, res, next) => {
+        const pathname = decodeURIComponent((req.url ?? "/").split("?")[0])
+        const file = resolve(REVIEWS_DIR, `.${pathname}`)
+        // Граница — сам каталог с разделителем: `data/reviews-evil` не пройдёт.
+        if (!file.startsWith(REVIEWS_DIR + sep) || !existsSync(file) || !statSync(file).isFile()) {
+          return next()
+        }
+        res.setHeader("Content-Type", REVIEWS_MIME[extname(file).toLowerCase()] ?? "application/octet-stream")
+        createReadStream(file).pipe(res)
+      })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), appVersionPlugin()],
+  plugins: [react(), tailwindcss(), appVersionPlugin(), catalogReviewsPlugin()],
   resolve: {
     alias: {
       shared: fileURLToPath(new URL("./src/shared", import.meta.url)),
