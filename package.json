@@ -92,10 +92,11 @@
     "test:e2e:mobile": "npm --prefix frontend run test:e2e:mobile",
     "bundle:update": "npm --prefix frontend run build && node scripts/bundle-size.mjs --update",
     "test:tunnel:up": "docker compose --env-file .env.test -f infra/compose/docker-compose.test.yml --profile tunnel up -d --build",
-    "prod:up": "docker compose --env-file .env.prod -f infra/compose/docker-compose.prod.yml up -d --build",
+    "prod:up": "node scripts/prod-up.mjs",
+    "prod:status": "node scripts/prod-status.mjs",
     "prod:down": "docker compose --env-file .env.prod -f infra/compose/docker-compose.prod.yml down",
     "prod:logs": "docker compose --env-file .env.prod -f infra/compose/docker-compose.prod.yml logs -f",
-    "prod:tunnel:up": "docker compose --env-file .env.prod -f infra/compose/docker-compose.prod.yml --profile tunnel up -d --build"
+    "prod:tunnel:up": "node scripts/prod-up.mjs --profile tunnel"
   },
   "devDependencies": {
     "ajv": "^8.20.0",
