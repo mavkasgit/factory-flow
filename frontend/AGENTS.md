@@ -105,9 +105,14 @@ React 18.3 + TypeScript + Vite + Tailwind CSS + shadcn/ui + TanStack Query/Virtu
   приводит `buildTypedColumnApiParams`. Ослаблять контракт до
   `number | string` и приводить значения руками на экране — нельзя.
 - **Список попапера — с сервера, а не из загруженной страницы.** Источник —
-  ручка `…/column-values` списка через `useColumnValues`
-  ([`useColumnValues.ts`](src/shared/hooks/useColumnValues.ts)): клиент не
-  собирает домен из строк, которые успел загрузить. `buildColumnFilterValues(rows, …)`
+  ручка `…/column-values` списка: оркестровку (какая колонка открыта, снятие её
+  фильтра, карты значений) держит `useColumnValuesForFields`
+  ([`useColumnValuesForFields.ts`](src/shared/hooks/useColumnValuesForFields.ts)),
+  сам запрос — `useColumnValues`
+  ([`useColumnValues.ts`](src/shared/hooks/useColumnValues.ts)). Копия
+  оркестровки на экране — нельзя: восемь экранов уже разошлись деталями
+  (ADR-0044). Клиент не собирает домен из строк, которые успел загрузить.
+  `buildColumnFilterValues(rows, …)`
   допустим только для непагинированных списков и `clientOnly`-колонок — там
   фильтр применяется к тем же загруженным строкам. Учитываются фильтры списка,
   не учитываются пагинация и фильтр самой колонки; значение списка — `cellValue`;
