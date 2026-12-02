@@ -138,49 +138,72 @@ def _backfill(connection) -> None:
 
 
 def upgrade() -> None:
-    op.add_column(
-        "plan_positions",
-        sa.Column("route_resolved_id", sa.BigInteger(), nullable=True),
-    )
-    op.add_column(
-        "plan_positions",
-        sa.Column("route_resolved_name", sa.String(length=255), nullable=True),
-    )
-    op.add_column(
-        "plan_positions",
-        sa.Column("route_resolved_at", sa.DateTime(timezone=True), nullable=True),
-    )
-    op.create_foreign_key(
-        op.f("fk_plan_positions_route_resolved_id_production_routes"),
-        "plan_positions",
-        "production_routes",
-        ["route_resolved_id"],
-        ["id"],
-        ondelete="SET NULL",
-    )
-    op.create_index(
-        op.f("ix_plan_positions_route_resolved_id"),
-        "plan_positions",
-        ["route_resolved_id"],
-        unique=False,
-    )
+    # Повторный прогон — не ошибка: миграционные тесты ставят `alembic_version`
+    # назад и поднимают `head` снова, и схема к этому моменту уже содержит
+    # колонки. Та же идемпотентность, что у бэкфилл-миграций 048/066/091.
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    columns = {column["name"] for column in inspector.get_columns("plan_positions")}
+    foreign_keys = {
+        fk["name"] for fk in inspector.get_foreign_keys("plan_positions")
+    }
+    indexes = {index["name"] for index in inspector.get_indexes("plan_positions")}
 
-    _backfill(op.get_bind())
+    if "route_resolved_id" not in columns:
+        op.add_column(
+            "plan_positions",
+            sa.Column("route_resolved_id", sa.BigInteger(), nullable=True),
+        )
+    if "route_resolved_name" not in columns:
+        op.add_column(
+            "plan_positions",
+            sa.Column("route_resolved_name", sa.String(length=255), nullable=True),
+        )
+    if "route_resolved_at" not in columns:
+        op.add_column(
+            "plan_positions",
+            sa.Column("route_resolved_at", sa.DateTime(timezone=True), nullable=True),
+        )
+    fk_name = op.f("fk_plan_positions_route_resolved_id_production_routes")
+    if fk_name not in foreign_keys:
+        op.create_foreign_key(
+            fk_name,
+            "plan_positions",
+            "production_routes",
+            ["route_resolved_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
+    index_name = op.f("ix_plan_positions_route_resolved_id")
+    if index_name not in indexes:
+        op.create_index(
+            index_name,
+            "plan_positions",
+            ["route_resolved_id"],
+            unique=False,
+        )
+
+    _backfill(bind)
 
 
 def downgrade() -> None:
     # Данные производные: колонки снимаются целиком, а значение заново
     # собирается бэкфиллом из route_id/payload. Восстановление прод-данных —
     # бэкап «до» по docs/deployment.md, а не downgrade.
-    op.drop_index(
-        op.f("ix_plan_positions_route_resolved_id"),
-        table_name="plan_positions",
-    )
-    op.drop_constraint(
-        op.f("fk_plan_positions_route_resolved_id_production_routes"),
-        "plan_positions",
-        type_="foreignkey",
-    )
-    op.drop_column("plan_positions", "route_resolved_at")
-    op.drop_column("plan_positions", "route_resolved_name")
-    op.drop_column("plan_positions", "route_resolved_id")
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    columns = {column["name"] for column in inspector.get_columns("plan_positions")}
+    foreign_keys = {
+        fk["name"] for fk in inspector.get_foreign_keys("plan_positions")
+    }
+    indexes = {index["name"] for index in inspector.get_indexes("plan_positions")}
+
+    index_name = op.f("ix_plan_positions_route_resolved_id")
+    if index_name in indexes:
+        op.drop_index(index_name, table_name="plan_positions")
+    fk_name = op.f("fk_plan_positions_route_resolved_id_production_routes")
+    if fk_name in foreign_keys:
+        op.drop_constraint(fk_name, "plan_positions", type_="foreignkey")
+    for column in ("route_resolved_at", "route_resolved_name", "route_resolved_id"):
+        if column in columns:
+            op.drop_column("plan_positions", column)
