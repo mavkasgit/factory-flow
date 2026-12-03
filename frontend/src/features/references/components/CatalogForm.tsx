@@ -839,7 +839,7 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
                   <img
                     src={fullPhotoUrl}
                     alt={`${product?.name || "Артикул"} — фото`}
-                    className="w-full h-full object-contain pointer-events-none"
+                    className="w-full h-full object-contain"
                   />
                   <div className="absolute bottom-2 right-2 p-2 bg-black/50 text-white rounded-full pointer-events-none">
                     <Maximize2 className="w-4 h-4" />
@@ -910,7 +910,7 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
                     <img
                       src={thumbPhotoUrl}
                       alt={`${product?.name || "Артикул"} — превью`}
-                      className="w-full h-full object-contain pointer-events-none"
+                      className="w-full h-full object-contain"
                     />
                     <div className="absolute bottom-1 right-1 p-1 bg-black/50 text-white rounded-full pointer-events-none">
                       <Maximize2 className="w-3 h-3" />
@@ -994,7 +994,7 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
                   <img
                     src={drawingPhotoUrl}
                     alt={`${product?.name || "Артикул"} — чертёж`}
-                    className="w-full h-full object-contain pointer-events-none"
+                    className="w-full h-full object-contain"
                   />
                   <div className="absolute bottom-2 right-2 p-2 bg-black/50 text-white rounded-full pointer-events-none">
                     <Maximize2 className="w-4 h-4" />

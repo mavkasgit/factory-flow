@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Plus, Minus, X, Maximize2, Download, Copy, Check } from "lucide-react";
+import { Plus, Minus, X, Maximize2, Download, Copy, Check, ExternalLink } from "lucide-react";
 import { useFullscreenElement } from "@/shared/lib/useFullscreenElement";
 import { copyPhoto, downloadPhoto } from "../lib/photoTransfer";
 
@@ -21,7 +21,7 @@ export function FullscreenPhoto({
   const translateStart = useRef({ x: 0, y: 0 });
   const clickStart = useRef({ x: 0, y: 0 });
   const hasDragged = useRef(false);
-  const [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; tone: "success" | "error" | "info" } | null>(null);
   const [copied, setCopied] = useState(false);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -31,13 +31,22 @@ export function FullscreenPhoto({
     if (copiedTimer.current) clearTimeout(copiedTimer.current);
   }, []);
 
-  const showNotice = (text: string, tone: "success" | "error") => {
+  const showNotice = (text: string, tone: "success" | "error" | "info") => {
     setNotice({ text, tone });
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(null), 4000);
   };
 
   const handleCopy = async () => {
+    // По HTTP браузер не даёт странице положить картинку в буфер: без secure
+    // context есть только нативное меню. Говорим об этом, а не рисуем ложное
+    // «скопировано» (execCommand кладёт HTML/текст, а не пиксели).
+    // Проверка доступности Clipboard API, а не само копирование.
+    const canWriteClipboard = typeof navigator.clipboard?.write === "function"; // reactuse-ok: проверка доступности, не копирование
+    if (!canWriteClipboard) {
+      showNotice("По HTTP — правый клик по фото → «Копировать изображение»", "info");
+      return;
+    }
     try {
       await copyPhoto(src, imageRef.current);
       setCopied(true);
@@ -140,17 +149,6 @@ export function FullscreenPhoto({
     }
   };
 
-  const handleContextMenu = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const newScale = Math.max(0.5, scale / 1.6);
-    if (newScale < 0.7) {
-      setScale(1);
-      setTranslate({ x: 0, y: 0 });
-    } else {
-      zoomToPoint(e.clientX, e.clientY, newScale);
-    }
-  };
-
   const handleDoubleClick = () => {
     setScale(1);
     setTranslate({ x: 0, y: 0 });
@@ -165,7 +163,6 @@ export function FullscreenPhoto({
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
-      onContextMenu={handleContextMenu}
       onDoubleClick={handleDoubleClick}
     >
       <div
@@ -190,6 +187,15 @@ export function FullscreenPhoto({
           aria-label="Скачать фото"
         >
           <Download className="w-5 h-5" />
+        </button>
+        <button
+          onClick={() => window.open(src, "_blank", "noopener,noreferrer")}
+          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-xs transition-all active:scale-95 duration-150"
+          type="button"
+          title="Открыть в новой вкладке"
+          aria-label="Открыть в новой вкладке"
+        >
+          <ExternalLink className="w-5 h-5" />
         </button>
         <button
           onClick={() => {
@@ -243,7 +249,11 @@ export function FullscreenPhoto({
         <div
           role="status"
           className={`absolute bottom-16 left-1/2 -translate-x-1/2 z-10 rounded-full px-4 py-2 text-sm text-white shadow-lg backdrop-blur-xs ${
-            notice.tone === "error" ? "bg-red-600/90" : "bg-green-600/90"
+            notice.tone === "error"
+              ? "bg-red-600/90"
+              : notice.tone === "info"
+                ? "bg-zinc-700/90"
+                : "bg-green-600/90"
           }`}
         >
           {notice.text}
@@ -251,7 +261,7 @@ export function FullscreenPhoto({
       )}
 
       <div className="absolute bottom-4 left-4 text-white/60 text-sm z-10 pointer-events-none">
-        {Math.round(scale * 100)}% • ЛКМ: приблизить/перетащить • Колесико: зум • ПКМ: отдалить • Двойной клик: сброс
+        {Math.round(scale * 100)}% • ЛКМ: приблизить/перетащить • Колесико: зум • Двойной клик: сброс • ПКМ: меню браузера
       </div>
 
       <img

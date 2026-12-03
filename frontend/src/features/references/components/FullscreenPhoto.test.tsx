@@ -46,9 +46,40 @@ describe("FullscreenPhoto", () => {
     const overlay = container.firstElementChild as HTMLElement;
 
     fireEvent.click(screen.getByTitle("Приблизить (+)"));
+
     expect(container.querySelector("img")?.style.transform).toMatch(/scale\(1\.5\)$/);
 
     fireEvent.doubleClick(overlay);
     expect(container.querySelector("img")?.style.transform).toMatch(/scale\(1\)$/);
+  });
+
+  it("не перехватывает правый клик — открывается меню браузера", () => {
+    const { container } = render(<FullscreenPhoto src="/photo.jpg" alt="Фото" onClose={() => {}} />);
+
+    // fireEvent возвращает false, если кто-то вызвал preventDefault.
+    expect(fireEvent.contextMenu(container.firstElementChild as HTMLElement)).toBe(true);
+  });
+
+  it("открывает фото в новой вкладке", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    render(<FullscreenPhoto src="/photo.jpg" alt="Фото" onClose={() => {}} />);
+
+    fireEvent.click(screen.getByTitle("Открыть в новой вкладке"));
+
+    expect(open).toHaveBeenCalledWith("/photo.jpg", "_blank", "noopener,noreferrer");
+  });
+
+  it("на HTTP объясняет нативное меню вместо ложного «скопировано»", () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    try {
+      render(<FullscreenPhoto src="/photo.jpg" alt="Фото" onClose={() => {}} />);
+
+      fireEvent.click(screen.getByTitle("Копировать фото"));
+
+      expect(screen.getByRole("status").textContent).toMatch(/правый клик/i);
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+    }
   });
 });
