@@ -21,7 +21,7 @@ export function FullscreenPhoto({
   const translateStart = useRef({ x: 0, y: 0 });
   const clickStart = useRef({ x: 0, y: 0 });
   const hasDragged = useRef(false);
-  const [notice, setNotice] = useState<{ text: string; tone: "success" | "error" | "info" } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [copied, setCopied] = useState(false);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -31,22 +31,19 @@ export function FullscreenPhoto({
     if (copiedTimer.current) clearTimeout(copiedTimer.current);
   }, []);
 
-  const showNotice = (text: string, tone: "success" | "error" | "info") => {
+  // Браузер кладёт картинку в буфер только в secure context (HTTPS/localhost
+  // либо политика secure origin). Где API нет — кнопка не рисуется вовсе:
+  // бесполезный клик и ложное «скопировано» хуже, чем отсутствие кнопки.
+  const canCopyPhoto = typeof navigator.clipboard?.write === "function"; // reactuse-ok: проверка доступности, не копирование
+
+  const showNotice = (text: string, tone: "success" | "error") => {
     setNotice({ text, tone });
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(null), 4000);
   };
 
   const handleCopy = async () => {
-    // По HTTP браузер не даёт странице положить картинку в буфер: без secure
-    // context есть только нативное меню. Говорим об этом, а не рисуем ложное
-    // «скопировано» (execCommand кладёт HTML/текст, а не пиксели).
-    // Проверка доступности Clipboard API, а не само копирование.
-    const canWriteClipboard = typeof navigator.clipboard?.write === "function"; // reactuse-ok: проверка доступности, не копирование
-    if (!canWriteClipboard) {
-      showNotice("По HTTP — правый клик по фото → «Копировать изображение»", "info");
-      return;
-    }
+    if (!canCopyPhoto) return;
     try {
       await copyPhoto(src, imageRef.current);
       setCopied(true);
@@ -170,15 +167,17 @@ export function FullscreenPhoto({
         onMouseDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
       >
-        <button
-          onClick={() => void handleCopy()}
-          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-xs transition-all active:scale-95 duration-150"
-          type="button"
-          title="Копировать фото"
-          aria-label="Копировать фото"
-        >
-          {copied ? <Check className="w-5 h-5 text-green-400" /> : <Copy className="w-5 h-5" />}
-        </button>
+        {canCopyPhoto && (
+          <button
+            onClick={() => void handleCopy()}
+            className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-xs transition-all active:scale-95 duration-150"
+            type="button"
+            title="Копировать фото"
+            aria-label="Копировать фото"
+          >
+            {copied ? <Check className="w-5 h-5 text-green-400" /> : <Copy className="w-5 h-5" />}
+          </button>
+        )}
         <button
           onClick={() => void handleDownload()}
           className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-xs transition-all active:scale-95 duration-150"
@@ -249,11 +248,7 @@ export function FullscreenPhoto({
         <div
           role="status"
           className={`absolute bottom-16 left-1/2 -translate-x-1/2 z-10 rounded-full px-4 py-2 text-sm text-white shadow-lg backdrop-blur-xs ${
-            notice.tone === "error"
-              ? "bg-red-600/90"
-              : notice.tone === "info"
-                ? "bg-zinc-700/90"
-                : "bg-green-600/90"
+            notice.tone === "error" ? "bg-red-600/90" : "bg-green-600/90"
           }`}
         >
           {notice.text}

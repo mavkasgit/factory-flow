@@ -69,15 +69,30 @@ describe("FullscreenPhoto", () => {
     expect(open).toHaveBeenCalledWith("/photo.jpg", "_blank", "noopener,noreferrer");
   });
 
-  it("на HTTP объясняет нативное меню вместо ложного «скопировано»", () => {
+  it("без Clipboard API кнопки копирования нет — остаются правый клик и новая вкладка", () => {
     const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
     try {
       render(<FullscreenPhoto src="/photo.jpg" alt="Фото" onClose={() => {}} />);
 
-      fireEvent.click(screen.getByTitle("Копировать фото"));
+      expect(screen.queryByTitle("Копировать фото")).toBeNull();
+      expect(screen.getByTitle("Открыть в новой вкладке")).toBeTruthy();
+      expect(screen.getByTitle("Скачать фото")).toBeTruthy();
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+    }
+  });
 
-      expect(screen.getByRole("status").textContent).toMatch(/правый клик/i);
+  it("с Clipboard API кнопка копирования показывается", () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write: vi.fn().mockResolvedValue(undefined) },
+    });
+    try {
+      render(<FullscreenPhoto src="/photo.jpg" alt="Фото" onClose={() => {}} />);
+
+      expect(screen.getByTitle("Копировать фото")).toBeTruthy();
     } finally {
       if (original) Object.defineProperty(navigator, "clipboard", original);
     }
