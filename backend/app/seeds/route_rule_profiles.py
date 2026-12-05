@@ -97,6 +97,7 @@ ROUTE_RULE_PROFILES = [
         "is_active": True,
         "priority": 900,
         "route_name_pattern": "{operations} - {shot_op}",
+        "import_template_code": "plan_prep_stage",
         "route_sections": ["RAW_STOCK", "DRILLING", "PRESSING", "SHOT_BLAST", "PREP_STOCK"],
         "excel_column_passport": [
             {"index": 1, "header": "Артикул", "letter": "A", "field_path": "sku"},

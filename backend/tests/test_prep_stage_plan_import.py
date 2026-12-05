@@ -12,6 +12,7 @@ from __future__ import annotations
 from io import BytesIO
 
 import pytest
+from app.api.routes.imports import _resolve_template_context
 from app.models.import_template import ImportTemplate
 from app.models.product import Product, ProductType
 from app.models.production_plan import PlanChangeItem, ProductionPlan
@@ -355,3 +356,112 @@ async def test_prep_import_position_quantity_comes_from_file(session) -> None:
     ).scalars().all()
     item = next(i.after_data for i in db_items if i.after_data and i.after_data["source_sku"] == "ЮП-904")
     assert float(item["quantity"]) == 137
+
+
+@pytest.mark.asyncio
+async def test_prep_import_via_template_resolves_profile_and_builds_prep_route(session) -> None:
+    """T-27: живой UI-путь — шаблон без явного profile_id от теста.
+
+    Профиль в БД создаём как ``run_seed``: связь ``import_template_id`` ставится
+    только если в сиде профиля есть ``import_template_code``, равный коду
+    шаблона. Затем импорт идёт ровно как ``POST /api/imports/excel``: профиль
+    и маппинг резолвит ``_resolve_template_context`` по одному ``template_id``,
+    а не тест, подставляя ``profile.id`` руками. До фикса ``prep_stage_plan``
+    без ``import_template_code`` резолвился в ``None``, и selection цеплял
+    чужой (ламинационный) маршрут вместо prep-маршрута до ``PREP_STOCK``.
+    """
+    await _seed_sections(session)
+    template = ImportTemplate(
+        code=TEMPLATE_CODE,
+        name="План подготовительного участка",
+        is_active=True,
+        column_mapping=_template_mapping(),
+    )
+    session.add(template)
+    await session.flush()
+
+    seed = _profile_seed()
+    # Связь — из сида, как в run_seed.py: нет кода шаблона в профиле → нет связи.
+    profile = RouteRuleProfile(
+        code=PROFILE_CODE,
+        name=seed["name"],
+        is_active=True,
+        priority=seed["priority"],
+        route_name_pattern=seed["route_name_pattern"],
+        route_sections=list(seed["route_sections"]),
+        import_template_id=template.id if seed.get("import_template_code") == TEMPLATE_CODE else None,
+    )
+    session.add(profile)
+    await session.flush()
+
+    sections = (await session.execute(select(Section))).scalars().all()
+    section_map = {s.code: s for s in sections}
+    rules = [SelectionRuleDef.model_validate(d) for d in SELECTION_RULES if d["profile_code"] == PROFILE_CODE]
+    assert rules, "правила подготовки в сидах не найдены"
+    await seed_selection_rules(session, rules, profile, section_map)
+    await session.commit()
+
+    for sku in ("ЮП-911", "ЮП-912", "ЮП-913"):
+        await _make_product(session, sku)
+    plan = ProductionPlan(plan_no="PREP-003", name="План подготовки через шаблон")
+    session.add(plan)
+    await session.flush()
+
+    # UI-резолв: только template_id, без явного profile_id от теста.
+    resolved_mapping, resolved_profile_id = await _resolve_template_context(session, template.id, None)
+    assert resolved_profile_id == profile.id, (
+        "шаблон plan_prep_stage не резолвит профиль prep_stage_plan: "
+        "в сиде профиля нет import_template_code == 'plan_prep_stage' (T-27)"
+    )
+    assert resolved_mapping == _template_mapping()
+
+    content = _prep_workbook(
+        [
+            ("ЮП-911", "Уголок 15*15", "черный", "сверловка", 3, 120),
+            ("ЮП-912", "Плинтус 16", "серебро", "окно", 3, 80),
+            ("ЮП-913", "Кант 47", "черный", "", 3, 60),
+        ]
+    )
+    result = await create_excel_import_change_set(
+        session,
+        filename="План подготовительного участка.xlsx",
+        content=content,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        production_plan_id=plan.id,
+        template_id=template.id,
+        column_mapping=resolved_mapping,
+        rule_profile_id=resolved_profile_id,
+    )
+
+    db_items = (
+        await session.execute(
+            select(PlanChangeItem)
+            .where(PlanChangeItem.change_set_id == result["change_set_id"])
+            .order_by(PlanChangeItem.id)
+        )
+    ).scalars().all()
+    by_sku = {i.after_data["source_sku"]: i.after_data for i in db_items if i.after_data}
+    assert set(by_sku) == {"ЮП-911", "ЮП-912", "ЮП-913"}, f"строки не импортированы: {list(by_sku)}"
+
+    expected = {
+        "ЮП-911": ["RAW_STOCK", "DRILLING", "SHOT_BLAST", "PREP_STOCK"],
+        "ЮП-912": ["RAW_STOCK", "PRESSING", "SHOT_BLAST", "PREP_STOCK"],
+        "ЮП-913": ["RAW_STOCK", "SHOT_BLAST", "PREP_STOCK"],
+    }
+    forbidden = {"SAWING", "PACKING", "ANODIZING", "LAMINATION"}
+    section_by_id = {s.id: s.code for s in (await session.execute(select(Section))).scalars().all()}
+    for sku, codes in expected.items():
+        after = by_sku[sku]
+        assert after["route_profile_id"] == profile.id, (
+            f"{sku}: позиция без профиля prep_stage_plan (route_profile_id={after.get('route_profile_id')!r})"
+        )
+        assert after["route_id"], f"{sku}: маршрут не собран"
+        stages = (
+            await session.execute(
+                select(RouteStage).where(RouteStage.route_id == after["route_id"]).order_by(RouteStage.sequence)
+            )
+        ).scalars().all()
+        actual = [section_by_id.get(s.storage_section_id or s.section_id) for s in stages]
+        assert actual == codes, f"{sku}: {actual} != {codes}"
+        assert forbidden.isdisjoint(actual), f"{sku}: в prep-маршруте чужой участок: {actual}"
+        assert stages[-1].is_final, f"{sku}: финален не PREP_STOCK-этап: {actual}"
