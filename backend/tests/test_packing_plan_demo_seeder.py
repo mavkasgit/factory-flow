@@ -1763,6 +1763,16 @@ async def test_pair_and_unpaired_positions_carry_their_own_hanger_norms(
             "строка посчитана парой"
         )
         assert value.quantity_per_hanger != per_hanger
+        # Payload непары не утверждает одновременно «пара разрешена» и свою
+        # норму (T-17): корректность не должна держаться только на
+        # приоритете резолверов override > снапшот.
+        payload = position.source_payload or {}
+        assert payload.get("quantity_per_hanger") == int(row["own_norm"]), payload
+        marker = payload.get("product_pair") or {}
+        assert marker.get("resolved") is False, (
+            f"{position.source_sku}: снапшот пары всё ещё resolved при своём override: {marker}"
+        )
+        assert marker.get("quantity_per_hanger") is None, marker
 
     # Вторая партия той же пары в незакрытых — то же, что выпущенная: норма пары
     # и одно общее наименование на оба артикула.

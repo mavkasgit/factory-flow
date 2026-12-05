@@ -3276,6 +3276,20 @@ async def _build_plan_demo(
             raise RuntimeError(f"{position.source_sku}: неположительная своя норма {own_norm!r}")
         payload = dict(position.source_payload or {})
         payload["quantity_per_hanger"] = int(own_norm)
+        # Своя норма делает позицию одиночной: снапшот пары, который импорт
+        # успел записать по соседним строкам, помечаем неактуальным (T-17).
+        # Иначе payload утверждает одновременно «пара resolved, N=30» и
+        # собственный override, и корректность держится только на приоритете
+        # резолверов (backend и фронт берут override первее снапшота).
+        pair_marker = payload.get("product_pair")
+        if isinstance(pair_marker, dict) and pair_marker.get("resolved") is True:
+            payload["product_pair"] = {
+                **pair_marker,
+                "resolved": False,
+                "reason": "override_own_norm",
+                "quantity_per_hanger": None,
+                "source": None,
+            }
         # Присваивание, а не мутация: JSONB in-place правки не видит.
         position.source_payload = payload
 
