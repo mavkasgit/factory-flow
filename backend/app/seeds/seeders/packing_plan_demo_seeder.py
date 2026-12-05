@@ -85,6 +85,7 @@ from app.services.plan_generation import create_release_batch, release_batch
 from app.services.plan_import_service import create_excel_import_change_set
 from app.services.plan_position_hanger import position_dimensions_for_task
 from app.services.production_plan_service import apply_change_set, approve_plan_position
+from app.services.route_storage_classifier import SECTION_TYPE_PRODUCTION, STOCK_TYPES
 from app.services.shopfloor_service import complete_task
 from app.stock import QualityState, Reason, StockCommand, StockCommandService
 from app.stock.import_service import RemainderItem, apply_remainders_import
@@ -99,8 +100,9 @@ from app.transfers.services import transfer_send
 PACKING_SECTION_CODE = "PACKING"
 DEMO_PLAN_MARKER = "DEMO"
 
-# Склад готовой продукции: на него сид кладёт остатки под незакрытые позиции,
-# чтобы их было что взять в работу после утверждения и релиза.
+# Склад готовой продукции: на него сид кладёт витрину готовой продукции
+# ламинации. Остатки под незакрытые позиции сюда не ложатся (T-10): выдача
+# первой стадии ищет предшествующий склад маршрута, а не конечный транзит.
 FINISHED_STOCK_SECTION_CODE = "FINISHED_STOCK"
 
 # Все производственные участки доски, которые демо обязано оживить. Шесть из
@@ -2568,55 +2570,140 @@ async def _import_pending_stock(
     db: AsyncSession,
     *,
     positions: Sequence[PlanPosition],
-    section: Section,
     actor: User,
 ) -> dict[str, int]:
-    """Заводит остатки на складе готовой продукции под незакрытые позиции.
+    """Заводит остатки под незакрытые позиции ключом выдачи первой стадии.
 
-    Позиция с нулевым остатком — мёртвая строка плана: взять её в работу нечем,
-    и демо-стенд на таком плане обрывается на первом же клике оператора. Поэтому
-    для всех позиций, оставленных в состояниях ``draft``/``approved``, сид
-    импортирует остаток доменным путём остатков — тем же, что и форма «Импорт
-    остатков», а не прямыми проводками: остаток должен попасть и в проводки, и в
-    историю импортов остатков.
+    Позиция с невыдаваемым остатком — мёртвая строка плана: взять её в работу
+    нечем, и демо-стенд на таком плане обрывается на первом же клике оператора.
+    Поэтому для всех позиций, оставленных в состояниях ``draft``/``approved``,
+    сид импортирует остаток доменным путём остатков — тем же, что и форма
+    «Импорт остатков», а не прямыми проводками: остаток должен попасть и в
+    проводки, и в историю импортов остатков.
 
-    Остаток ложится на свой артикул и свой габарит позиции: баланс ключуется
-    ``product + section + dimensions`` (ADR-0001), и остаток другого размера
-    выдаче не найдётся.
+    Ключ остатка — ровно тот, по которому выдача первой производственной
+    стадии ищет материал (T-10):
+
+    * секция — предшествующий склад маршрута: последний складской этап раньше
+      первого производственного. После релиза его же выберет
+      ``_find_preceding_stock_line``, но в момент пре-сида строк внутреннего
+      плана у позиции ещё нет, поэтому склад берётся из этапов маршрута;
+    * габарит — входной габарит позиции (``position_dimensions_for_task``),
+      он же габарит заданий до трансформирующего этапа;
+    * количество — входное (``input_quantity``, а не выходной ``quantity``):
+      именно оно стоит в плане первой задачи (``raw_input_quantity_for``);
+      у позиции без входа — её количество;
+    * признак операций — операции этапов до первой производственной стадии
+      включительно по предыдущему этапу, как вход этапа в подборе выдачи.
+      У демо-маршрутов перед первой стадией только транзитный склад, поэтому
+      это явный ``[]``: пустая ячейка импорта (``completed_operations_raw=""``)
+      превращается импортом в ``[]``, а умолчание ``None`` — в «не
+      зафиксировано», и такой остаток выдача не списывает.
     """
     if not positions:
         return {"items": 0, "imported": 0}
-    items: list[RemainderItem] = []
-    for index, position in enumerate(positions, start=1):
+
+    route_ids = {position.route_id for position in positions if position.route_id is not None}
+    stages_by_route: dict[int, list[RouteStage]] = {route_id: [] for route_id in route_ids}
+    if route_ids:
+        for stage in (
+            await db.scalars(
+                select(RouteStage)
+                .where(RouteStage.route_id.in_(route_ids))
+                .order_by(RouteStage.route_id, RouteStage.sequence)
+            )
+        ).all():
+            stages_by_route[stage.route_id].append(stage)
+    section_ids = {
+        stage.effective_section_id
+        for stages in stages_by_route.values()
+        for stage in stages
+        if stage.effective_section_id is not None
+    }
+    sections = (
+        {
+            section.id: section
+            for section in (await db.scalars(select(Section).where(Section.id.in_(section_ids)))).all()
+        }
+        if section_ids
+        else {}
+    )
+
+    items_by_section: dict[int, list[RemainderItem]] = {}
+    for position in positions:
+        if position.route_id is None:
+            raise RuntimeError(
+                f"{position.source_sku}: маршрут не назначен — пре-сиду незакрытой "
+                "позиции некуда положить остаток"
+            )
+        stages = stages_by_route[position.route_id]
+        first_production_index: int | None = None
+        for index, stage in enumerate(stages):
+            section = sections.get(stage.effective_section_id or -1)
+            if section is not None and section.type == SECTION_TYPE_PRODUCTION:
+                first_production_index = index
+                break
+        if first_production_index is None:
+            raise RuntimeError(
+                f"{position.source_sku}: в маршруте нет производственной стадии — "
+                "пре-сиду незакрытой позиции некуда положить остаток"
+            )
+        source_section: Section | None = None
+        for stage in reversed(stages[:first_production_index]):
+            section = sections.get(stage.effective_section_id or -1)
+            if section is not None and section.type in STOCK_TYPES:
+                source_section = section
+                break
+        if source_section is None:
+            raise RuntimeError(
+                f"{position.source_sku}: перед первой производственной стадией нет "
+                "склада-источника — пре-сиду незакрытой позиции некуда положить остаток"
+            )
+        previous_sequence = stages[first_production_index - 1].sequence if first_production_index else 0
+        input_ops = await completed_operations_through_stage(
+            db, route_id=position.route_id, through_sequence=previous_sequence
+        )
+        quantity = position.input_quantity if position.input_quantity is not None else position.quantity
         dimensions = position_dimensions_for_task(position)
-        items.append(
+        section_items = items_by_section.setdefault(source_section.id, [])
+        section_items.append(
             RemainderItem(
-                source_row_number=index,
+                source_row_number=len(section_items) + 1,
                 sku=position.source_sku,
-                quantity=float(position.quantity),
+                quantity=float(quantity),
                 comment=f"{DEMO_PLAN_MARKER}: остаток под незакрытую позицию #{position.id}",
                 product_id=position.product_id,
                 product_name=position.source_name,
                 status="valid",
                 errors=[],
                 raw_values=[],
+                completed_operations_raw="" if not input_ops else None,
+                completed_stages=[
+                    {"operation_code": code, "operation_name": code} for code in input_ops
+                ],
                 dimensions=dimensions,
                 dimensions_label=format_dimensions(dimensions),
             )
         )
-    result = await apply_remainders_import(
-        db,
-        location_id=section.id,
-        items=items,
-        user=actor,
-        skip_invalid=False,
-        sheet_name=f"{DEMO_PLAN_MARKER}: остатки незакрытых позиций",
-    )
-    if not result.success:
-        raise RuntimeError(
-            f"Импорт остатков под незакрытые позиции не прошёл: {result.errors[:5]}"
+
+    total_items = 0
+    imported = 0
+    for section_id, items in items_by_section.items():
+        result = await apply_remainders_import(
+            db,
+            location_id=section_id,
+            items=items,
+            user=actor,
+            skip_invalid=False,
+            sheet_name=f"{DEMO_PLAN_MARKER}: остатки незакрытых позиций",
         )
-    return {"items": len(items), "imported": result.imported_count}
+        if not result.success:
+            raise RuntimeError(
+                f"Импорт остатков под незакрытые позиции не прошёл: {result.errors[:5]}"
+            )
+        total_items += len(items)
+        imported += result.imported_count
+    return {"items": total_items, "imported": imported}
 
 
 def _daily_plan_specs(tasks: list[WorkTask], today: date) -> list[tuple[date, list[int]]]:
@@ -3481,7 +3568,6 @@ async def seed_packing_plan_demo(
     stats["pending_stock"] = await _import_pending_stock(
         db,
         positions=pending_positions,
-        section=finished_stock,
         actor=actor,
     )
     if lam_rows:
