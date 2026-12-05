@@ -106,7 +106,7 @@ from app.stock.models import StockBalance
 from app.stock.services import StockProjectionManager
 from app.transfers.issue_service import execute_issue
 from openpyxl import load_workbook
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests import dbcleaner
@@ -2220,6 +2220,40 @@ async def test_slice_prod_guard_fires_before_any_write(
     assert before[3] > 0, "у среза не оказалось дневных планов"
 
 
+# ─── 6b. T-11: --keep не дублирует уже засеянное демо ────────────────────────
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_keep_refuses_when_demo_already_seeded(
+    demo_seed: dict, demo_db: AsyncSession
+) -> None:
+    """Повторный ``reset=False`` поверх засеянного среза — громкий отказ, а не дубль (T-11).
+
+    B6 доказал обратное на текущем коде: каждый ``--keep`` линейно плодил
+    планы/позиции/задачи/дневные планы и остатки. Отказ обязан случиться до
+    любых записей: счётчики планов, позиций, заданий, дневных планов и
+    остатков после вызова не меняются.
+    """
+    _ = demo_seed
+    models = (ProductionPlan, PlanPosition, WorkTask, DailyPlan, DailyPlanItem, StockBalance)
+    before = [await _count(demo_db, model) for model in models]
+    assert before[0] > 0 and before[2] > 0 and before[5] > 0, "срез не засеян — проверять нечего"
+
+    with pytest.raises(RuntimeError, match="уже загружено на этой БД"):
+        await seed_packing_plan_demo(
+            demo_db,
+            reset=False,
+            run_route=True,
+            rows=DEMO_SLICE_ROWS,
+            prep_stage_rows=DEMO_STAGE_SLICE_ROWS,
+            lamination_rows=(),
+        )
+
+    after = [await _count(demo_db, model) for model in models]
+    assert after == before, "отказ --keep сработал не на входе: данные уже тронуты (дубль?)"
+
+
 # ─── 7. T-10: незакрытую позицию можно взять в работу ────────────────────────
 
 
@@ -2368,6 +2402,41 @@ async def test_pending_positions_can_be_approved_released_and_issued(
         f"{via_issue.source_sku}: склад-источник изменился на {before - after} "
         f"при предъявленных {task.planned_quantity}"
     )
+
+
+# ─── 8. T-11: --keep как первый сид на БД без демо ───────────────────────────
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_keep_first_seed_on_db_without_demo_passes(demo_db: AsyncSession) -> None:
+    """``--keep`` (``reset=False``) на БД без демо — первый сид, он обязан пройти (T-11).
+
+    Тест стоит последним в файле: сначала оперативка сносится тем же путём,
+    что и ``reset=True`` в сидере (``run_full_seed(force=True)`` плюс дневные
+    планы — их ``clear_generated_production_data`` не трогает), и отсутствие
+    демо-планов проверяется явно, а не предполагается по порядку. После этого
+    ``reset=False`` — первый сид: guard молчит, срез собирается как обычно.
+    """
+    await run_full_seed(demo_db, force=True)
+    await demo_db.execute(delete(DailyPlan))
+    await demo_db.commit()
+    assert await _count(demo_db, ProductionPlan) == 0, "на БД остались демо-планы — не чистый старт"
+
+    stats = await seed_packing_plan_demo(
+        demo_db,
+        reset=False,
+        run_route=True,
+        rows=DEMO_SLICE_ROWS,
+        prep_stage_rows=DEMO_STAGE_SLICE_ROWS,
+        lamination_rows=(),
+    )
+    assert stats["positions"] == len(_opening_rows(DEMO_SLICE_ROWS)) + len(
+        _opening_rows(DEMO_STAGE_SLICE_ROWS)
+    )
+    assert len(stats["production_plan_ids"]) == 2
+    assert stats["route_progress"]["skipped"] == []
+    assert await _count(demo_db, ProductionPlan) == 2
 
 
 

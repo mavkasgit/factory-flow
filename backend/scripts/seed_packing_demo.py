@@ -6,7 +6,8 @@
 в ``app/seeds/seeders/packing_plan_demo_seeder.py``.
 
     npm run db:seed:packing-demo            # снести оперативку и пересобрать демо
-    npm run db:seed:packing-demo -- --keep  # пересобрать демо поверх текущих данных
+    npm run db:seed:packing-demo -- --keep  # только первый сид на чистой от демо БД;
+    # при уже загруженном демо — громкий отказ: перезапуск без --keep пересобирает с нуля
 """
 from __future__ import annotations
 

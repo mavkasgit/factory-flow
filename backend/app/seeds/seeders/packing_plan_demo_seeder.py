@@ -56,7 +56,7 @@ from app.core.config import settings
 from app.domain.dimensions import format_dimensions
 from app.models.daily_plan import DailyPlan, DailyPlanItem
 from app.models.import_template import ImportTemplate
-from app.models.imports import ImportBatchMode
+from app.models.imports import ImportBatchMode, ImportFile
 from app.models.internal_plan import SectionPlanLine
 from app.models.product import (
     ProcessingFlag,
@@ -68,7 +68,7 @@ from app.models.product import (
     _length_key,
 )
 from app.models.production_plan import PlanPosition, PlanPositionStatus
-from app.models.release_batch import ReleaseBatchType
+from app.models.release_batch import ReleaseBatch, ReleaseBatchType
 from app.models.route import RouteRuleProfile, RouteStage
 from app.models.section import Section
 from app.models.user import User
@@ -3380,6 +3380,31 @@ async def _build_plan_demo(
 _ROUTE_PROGRESS_PARTS: list[dict[str, object]] = []
 
 
+async def _existing_demo_seed_marker(db: AsyncSession) -> bool:
+    """Есть ли на БД уже загруженное этим сидером демо (T-11).
+
+    Признак — не имя плана (импорт именует его «Import …» по листу) и не дата
+    в имени файла, а два префикса, которые пишет сам сидер из
+    ``DEMO_PLAN_MARKER``: имя release-batch в ``_build_plan_demo``
+    (``DEMO: demo-demo-<план>-<дата>``) и имя import-файла в
+    ``seed_packing_plan_demo`` (``demo-demo-<план>-<дата>.xlsx``). Дата —
+    суффикс после префикса и в проверку не входит.
+    """
+    batch_prefix = f"{DEMO_PLAN_MARKER}: demo-{DEMO_PLAN_MARKER.lower()}-"
+    demo_batch = await db.scalar(
+        select(ReleaseBatch.id).where(ReleaseBatch.name.startswith(batch_prefix)).limit(1)
+    )
+    if demo_batch is not None:
+        return True
+    file_prefix = f"demo-{DEMO_PLAN_MARKER.lower()}-"
+    demo_file = await db.scalar(
+        select(ImportFile.id)
+        .where(ImportFile.original_filename.startswith(file_prefix))
+        .limit(1)
+    )
+    return demo_file is not None
+
+
 async def seed_packing_plan_demo(
     db: AsyncSession,
     *,
@@ -3393,6 +3418,12 @@ async def seed_packing_plan_demo(
 
     ``reset=True`` сносит всю оперативку (как ``db:seed --force``) и собирает
     демо-набор заново, поэтому результат детерминирован и повторяем.
+
+    ``reset=False`` (CLI ``--keep``) — только первый сид на БД, где демо ещё
+    нет: если демо уже загружено (см. ``_existing_demo_seed_marker``), сид
+    громко отказывается до любых записей, иначе повторный запуск задвоил бы
+    планы, позиции, задания, дневные планы и остатки (B6/T-11). Пересборка
+    демо — повторным запуском без ``--keep``.
 
     Плана три, и у каждого свой шаблон импорта:
 
@@ -3437,6 +3468,12 @@ async def seed_packing_plan_demo(
     )
     if not plan_rows and not stage_rows and not lam_rows:
         raise RuntimeError("Список строк демо-плана пуст")
+    if not reset and await _existing_demo_seed_marker(db):
+        raise RuntimeError(
+            "Демо «Участков» уже загружено на этой БД: повторный запуск с --keep "
+            "(reset=False) задвоил бы планы, позиции, задания, дневные планы и остатки. "
+            "Перезапустите сид без --keep (reset=True), чтобы пересобрать демо с нуля."
+        )
     _ROUTE_PROGRESS_PARTS.clear()
     stats: dict[str, object] = {}
     if reset:
