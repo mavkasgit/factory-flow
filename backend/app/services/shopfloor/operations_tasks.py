@@ -460,8 +460,14 @@ async def _post_good_portion(
     cache_issued: Decimal,
     good_quantity: Decimal,
     allow_negative: bool = False,
-) -> list[int]:
+) -> tuple[list[int], list[tuple[dict | None, Decimal]]]:
     """Проводки годной части порции; возвращает ids созданных транзакций.
+
+    Второй элемент — фактические габаритные группы порции обычной задачи
+    (``(габарит, количество)`` в порядке allocations, T-13): авто-передача
+    после завершения уходит по этим группам, а не по нормативному
+    ``task.dimensions``. У трансформирующего этапа — пустой список:
+    авто-передача там строит пары по выходам спецификации.
 
     Трансформирующий этап — атомарные списание входа + приход всех выходов
     (record_transform_portion). Обычный этап переводит материал в группу
@@ -474,7 +480,7 @@ async def _post_good_portion(
     только на трансформирующем этапе.
     """
     if good_quantity <= 0:
-        return []
+        return [], []
     tx_ids: list[int] = []
 
     if plan.spec is not None:
@@ -508,7 +514,7 @@ async def _post_good_portion(
             action_id=ctx.action_id,
             allow_negative=allow_negative,
         ))
-        return tx_ids
+        return tx_ids, []
 
     # Материал уже на участке (issued_quantity > 0): он лежит в группе
     # признака ПРЕДЫДУЩЕГО этапа — так его помечает TRANSFER_SEND источника.
@@ -594,7 +600,7 @@ async def _post_good_portion(
             action_id=ctx.action_id,
         ))
         tx_ids.append(tx_good.id)
-    return tx_ids
+    return tx_ids, allocations
 
 
 async def _register_scrap_and_defect(
@@ -851,12 +857,13 @@ async def complete_task(
         action_id=action.id,
     )
 
-    tx_ids = list(await _post_good_portion(
+    tx_ids, good_allocations = await _post_good_portion(
         db, svc, task, plan, ctx,
         cache_issued=cache["issued_quantity"],
         good_quantity=post_good,
         allow_negative=allow_negative,
-    ))
+    )
+    tx_ids = list(tx_ids)
     scrap_tx_ids, defect_id = await _register_scrap_and_defect(
         db, svc, task, plan, ctx,
         defect_quantity=post_defect,
@@ -879,6 +886,7 @@ async def complete_task(
             db,
             from_task=task,
             good_quantity=post_good,
+            allocations=good_allocations,
             actor_id=actor_id,
             idempotency_key=idempotency_key,
             comment=comment or "Авто-перемещение после завершения",

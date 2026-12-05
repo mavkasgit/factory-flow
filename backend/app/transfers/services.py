@@ -925,6 +925,7 @@ async def auto_create_transfer_after_complete(
     *,
     from_task: WorkTask,
     good_quantity: Decimal,
+    allocations: list[tuple[dict | None, Decimal]] | None = None,
     actor_id: int,
     idempotency_key: str | None = None,
     comment: str | None = None,
@@ -943,6 +944,11 @@ async def auto_create_transfer_after_complete(
     (произведённое по размеру, не больше выхода), а не одна передача на
     задачу. Возвращает результат **первой** ``transfer_send`` (или ``None``,
     когда хелпер решает пропустить).
+
+    Обычное задание (T-13): ``allocations`` — фактические габаритные группы
+    проведённой порции из ``_post_good_portion``; по передаче на каждую
+    группу в порядке allocations. Без allocations — одна передача на
+    ``good_quantity`` с габаритом задания (legacy issued=0 и прямые вызовы).
     """
     from app.models.route import RouteStage
 
@@ -958,8 +964,11 @@ async def auto_create_transfer_after_complete(
     # уже переданное по этому размеру (инвариант D2). Произведённое и
     # переданное распределяются по строкам одного размера последовательно
     # (как в ready-строках) — иначе два выхода одного размера дважды
-    # использовали бы один бюджет. Обычный этап — одна передача на
-    # good_quantity с габаритом задания.
+    # использовали бы один бюджет. Обычный этап — по передаче на каждую
+    # фактическую габаритную группу порции (allocations из COMPLETE, T-13:
+    # нормативный task.dimensions может не совпадать с материалом на
+    # участке после трансформации предшествующего этапа); без allocations —
+    # одна передача на good_quantity с габаритом задания.
     if from_task.outputs:
         rows = await build_task_output_rows(
             db,
@@ -972,8 +981,14 @@ async def auto_create_transfer_after_complete(
             for row_out in rows
             if row_out.remaining_quantity > 0
         ]
+    elif allocations:
+        pairs = [
+            (_to_decimal(quantity), dims)
+            for dims, quantity in allocations
+            if quantity > 0
+        ]
     else:
-        pairs = [(_to_decimal(good_quantity), None)]
+        pairs = [(_to_decimal(good_quantity), from_task.dimensions)]
 
     if not pairs:
         return None
