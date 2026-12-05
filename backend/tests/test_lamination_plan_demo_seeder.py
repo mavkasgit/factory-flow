@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections import Counter
 from decimal import Decimal
 
+import pytest
 import pytest_asyncio
 from app.models.daily_plan import DailyPlan, DailyPlanItem
 from app.models.internal_plan import SectionPlanLine
@@ -32,6 +33,7 @@ from app.services.daily_plan_service import TERMINAL_TASK_STATUSES
 from app.stock import QualityState
 from app.stock.models import StockBalance
 from app.stock.services import (
+    StockProjectionManager,
     completed_operations_match_clause,
     dimensions_match_clause,
 )
@@ -315,3 +317,50 @@ async def test_lamination_daily_plans_and_70_72_lengths(
         )
         assert primary is not None and round(float(primary.length_mm)) == 2700
         assert primary.raw_length_mm is not None and round(float(primary.raw_length_mm)) == 2750
+
+
+@pytest.mark.slow
+async def test_no_rejected_before_last_production_task(
+    lamination_seed: dict, lamination_db: AsyncSession
+) -> None:
+    """Брак сидера не должен списываться до последней производственной стадии (T-12).
+
+    Терминальный partial-стоп сидера ставил ~1% брака; когда стоп-стадия не
+    последняя производственная, годные уже никогда не доберут план следующей
+    задачи (SAWING закрывается по processed-входу), и задача зависает с
+    work_left>0 при исчерпанной выдаче. Инвариант: rejected_quantity == 0 на
+    всех производственных задачах, кроме последней в маршруте позиции.
+    """
+    _ = lamination_seed
+    positions = await _positions(lamination_db)
+    offenders: list[str] = []
+    checked = 0
+    for index, position in enumerate(positions):
+        rows = (
+            await lamination_db.execute(
+                select(WorkTask, Section)
+                .join(SectionPlanLine, SectionPlanLine.id == WorkTask.section_plan_line_id)
+                .join(Section, Section.id == WorkTask.section_id)
+                .where(
+                    SectionPlanLine.plan_position_id == position.id,
+                    WorkTask.status != WorkTaskStatus.cancelled,
+                )
+                .order_by(SectionPlanLine.sequence)
+            )
+        ).all()
+        production = [
+            (task, section)
+            for task, section in rows
+            if section.code in {"LAMINATION", "DRILLING", "SAWING", "PACKING"}
+        ]
+        for task, section in production[:-1]:
+            checked += 1
+            cache = await StockProjectionManager().get_task_cache(lamination_db, task.id)
+            rejected = Decimal(str(cache["rejected_quantity"]))
+            if rejected != 0:
+                offenders.append(
+                    f"idx{index} {position.source_sku}#pos{position.id} {section.code}: "
+                    f"rejected={rejected}"
+                )
+    assert checked > 0, "ни одной производственной задачи до последней не проверено"
+    assert not offenders, "брак до последней производственной стадии: " + "; ".join(offenders)

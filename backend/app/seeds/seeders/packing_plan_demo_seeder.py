@@ -3065,9 +3065,17 @@ async def _run_route_progress(
                 )
                 # Брак ~1 % выданного, но не меньше штуки: он виден в колонках
                 # доски и означает «в работе». Больше остатка годных — нельзя.
+                # Но только на последней производственной стадии: если после
+                # стоп-стадии есть следующая производственная задача, брак
+                # урезает good, а она закрывается по processed-входу и уже
+                # никогда не доберёт свой план (T-12: пила недополучала 1–4 шт).
+                has_downstream_production = any(
+                    downstream_section.type == SECTION_TYPE_PRODUCTION
+                    for _task, _line, _stage, downstream_section in rows[stop_index + 1 :]
+                )
                 defect = (
                     Decimal(0)
-                    if split_arrival
+                    if split_arrival or has_downstream_production
                     else min(
                         _whole_pieces(issued - good),
                         max(_whole_pieces(issued * Decimal("0.01")), Decimal(1)),

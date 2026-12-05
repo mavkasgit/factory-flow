@@ -365,6 +365,27 @@ async def _target_task(session, position_id: int, section_id: int) -> WorkTask:
     return task
 
 
+async def _position_production_tasks(
+    session, position_id: int
+) -> list[tuple[WorkTask, Section]]:
+    """Производственные задания позиции в порядке этапов маршрута."""
+    rows = (
+        await session.execute(
+            select(WorkTask, Section)
+            .join(SectionPlanLine, SectionPlanLine.id == WorkTask.section_plan_line_id)
+            .join(Section, Section.id == WorkTask.section_id)
+            .where(
+                SectionPlanLine.plan_position_id == position_id,
+                WorkTask.status != WorkTaskStatus.cancelled,
+            )
+            .order_by(SectionPlanLine.sequence)
+        )
+    ).all()
+    return [
+        (task, section) for task, section in rows if is_production_section(section)
+    ]
+
+
 async def _count(session, model, *where) -> int:
     statement = select(func.count()).select_from(model)
     for clause in where:
@@ -1507,6 +1528,39 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
         assert Decimal(str(cache["issued_quantity"])) > 0, (
             f"задание участка позиции {position.source_sku} не выдано"
         )
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_slice_no_rejected_before_last_production_task(
+    demo_seed: dict, demo_db: AsyncSession
+) -> None:
+    """Брак сидера не должен списываться до последней производственной стадии (T-12).
+
+    Терминальный partial-стоп сидера ставил ~1% брака; когда стоп-стадия не
+    последняя производственная, годные уже никогда не доберут план следующей
+    задачи (SAWING закрывается по processed-входу), и задача зависает с
+    work_left>0 при исчерпанной выдаче. Инвариант: rejected_quantity == 0 на
+    всех производственных задачах, кроме последней в маршруте позиции.
+    """
+    _ = demo_seed
+    positions = await _slice_positions(demo_db, 0) + await _slice_positions(demo_db, 1)
+    offenders: list[str] = []
+    checked = 0
+    for position in positions:
+        if position.status != PlanPositionStatus.released:
+            continue
+        for task, section in (await _position_production_tasks(demo_db, position.id))[:-1]:
+            checked += 1
+            cache = await StockProjectionManager().get_task_cache(demo_db, task.id)
+            rejected = Decimal(str(cache["rejected_quantity"]))
+            if rejected != 0:
+                offenders.append(
+                    f"{position.source_sku}#pos{position.id} {section.code}: "
+                    f"rejected={rejected}"
+                )
+    assert checked > 0, "ни одной производственной задачи до последней не проверено"
+    assert not offenders, "брак до последней производственной стадии: " + "; ".join(offenders)
 
 
 @pytest.mark.slow
