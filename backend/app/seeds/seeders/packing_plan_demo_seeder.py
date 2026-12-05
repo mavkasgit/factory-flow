@@ -2098,14 +2098,17 @@ _ROW_GROUPS: tuple[tuple[str, tuple[dict[str, object], ...]], ...] = (
     ("lamination", LAMINATION_PLAN_ROWS),
 )
 
-#: Круг участков каждой группы прогона. Парные артикулы идут по кругу нижних
-#: участков, а незакрытые строки никуда не едут: у них нет заданий, и круг для
-#: них не спрашивается.
+#: Круг участков каждой группы прогона. Обе стороны каждой пары парных
+#: артикулов останавливаются на анодировании (T-14) — как у пар анодирования:
+#: иначе партнёры уезжают на разные стадии (например, ЮП-2695 на пилу), и на
+#: печати участка пара не сходится. Непарный вариант и незакрытые строки
+#: этот круг не получают: непара — самостоятельная строка, а у незакрытых
+#: нет заданий.
 _GROUP_TARGET_SECTIONS: dict[str, tuple[str, ...]] = {
     "run": DEMO_RUN_SECTION_CODES,
     "prep": DEMO_PREP_SECTION_CODES,
     "anod": DEMO_ANOD_SECTION_CODES,
-    "pair": DEMO_RUN_SECTION_CODES,
+    "pair": DEMO_ANOD_SECTION_CODES,
     "unpaired": DEMO_RUN_SECTION_CODES,
     "pending": DEMO_RUN_SECTION_CODES,
     "prep_stage": DEMO_PREP_SECTION_CODES,
@@ -2813,6 +2816,24 @@ def _progress_mode(index: int, total: int) -> str:
             return name
 
 
+def _pair_progress_mode(index: int, total: int) -> str:
+    """Режим прогресса позиции парной группы — по единице-пара, а не по позиции.
+
+    Строки ``PAIR_ARTICLE_ROWS`` идут соседними сторонами пары, поэтому единица
+    распределения бакетов — пара целиком: обе стороны держат один режим.
+    Индекс единицы среди единиц группы (2 единицы) идёт в те же бакеты, но
+    ``_progress_mode(0, 2)`` даёт ``done``, а пара в done не печатается:
+    закрытая сторона даёт ``work_left=0`` на целевой стадии, и печатный лист
+    пару не сводит. Поэтому для парной группы ``done`` явным правилом
+    заменяется на ``partial`` (для двух единиц итог — ``partial``, ``issued``);
+    глобальная ``_progress_mode`` для остальных групп не меняется.
+    """
+    unit_index = index // 2
+    unit_total = (total + 1) // 2
+    mode = _progress_mode(unit_index, unit_total)
+    return "partial" if mode == "done" else mode
+
+
 def _whole_pieces(value: Decimal) -> Decimal:
     """Целые штуки из расчётной доли, округление по полу.
 
@@ -2938,6 +2959,7 @@ async def _run_route_progress(
     actor_id: int,
     scrap_policy,
     start: datetime,
+    progress_mode_for: Callable[[int, int], str] | None = None,
 ) -> dict[str, object]:
     """Прогнать позиции по маршруту до назначенного участка.
 
@@ -2956,7 +2978,7 @@ async def _run_route_progress(
             stats["skipped"].append(f"{position.source_sku}#pos{position.id}: нет демо-участка в маршруте")
             continue
         stop_index = next((i for i, row in enumerate(rows) if row[3].id == target_section_id), None)
-        mode = _progress_mode(index, total)
+        mode = (progress_mode_for or _progress_mode)(index, total)
         try:
             carry: Decimal | None = None
             for stage_index, (task, line, stage, _section) in enumerate(rows[: stop_index + 1]):
@@ -3338,6 +3360,9 @@ async def _build_plan_demo(
                     actor_id=actor.id,
                     scrap_policy=scrap_policy,
                     start=start,
+                    # Парная группа распределяет прогресс парами-единицами
+                    # (T-14): стороны пары не должны разъезжаться по бакетам.
+                    progress_mode_for=_pair_progress_mode if group_name == "pair" else None,
                 )
             )
     return _PlanDemo(

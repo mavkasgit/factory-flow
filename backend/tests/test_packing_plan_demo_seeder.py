@@ -79,6 +79,7 @@ from app.seeds.seeders.packing_plan_demo_seeder import (
     _daily_plan_specs,
     _fold_row_groups,
     _lifecycle_of,
+    _pair_progress_mode,
     _plan_workbook,
     _prep_stage_workbook,
     _progress_mode,
@@ -1274,6 +1275,20 @@ def test_progress_mode_respects_bucket_edges(index: int, total: int, expected: s
     assert _progress_mode(index, total) == expected
 
 
+def test_pair_progress_mode_distributes_by_pair_units() -> None:
+    """Пара — единица распределения: стороны не разъезжаются по бакетам (T-14).
+
+    Для двух единиц ``_progress_mode`` дала бы done/issued, но пара в done не
+    печатается — явное правило парной группы заменяет done на partial.
+    """
+    assert [_pair_progress_mode(index, 4) for index in range(4)] == [
+        "partial",
+        "partial",
+        "issued",
+        "issued",
+    ]
+
+
 # ─── 4. Спецификация дневных планов ──────────────────────────────────────────
 
 
@@ -1367,7 +1382,9 @@ _SLICE_GROUP_CODES = {
     "run": DEMO_RUN_SECTION_CODES,
     "prep": DEMO_PREP_SECTION_CODES,
     "anod": DEMO_ANOD_SECTION_CODES,
-    "pair": DEMO_RUN_SECTION_CODES,
+    # Обе стороны каждой пары останавливаются на анодировании (T-14): иначе
+    # ЮП-2695 уезжал на пилу, и пара на печати участка не сходилась.
+    "pair": DEMO_ANOD_SECTION_CODES,
     "unpaired": DEMO_RUN_SECTION_CODES,
 }
 
@@ -1504,6 +1521,9 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
             continue
         assert len(group_positions) == len(live_rows), f"группа {name}: позиций {len(group_positions)}"
         target_ids = [sections[code].id for code in _SLICE_GROUP_CODES[name]]
+        # Парная группа распределяет прогресс парами-единицами, а не позициями
+        # (T-14): ЮП-2616 при этом остаётся partial 0.6, как и раньше.
+        mode_for = _pair_progress_mode if name == "pair" else _progress_mode
         for index, position in enumerate(group_positions):
             route_ids = set(await _position_section_ids(demo_db, position.id))
             target = _target_section_for(index, target_ids, route_ids)
@@ -1514,7 +1534,7 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
             assert issued > 0, f"задание участка позиции {position.source_sku} не выдано"
             share = float(Decimal(str(cache["completed_quantity"])) / issued)
             assert share == pytest.approx(
-                expected_share[_progress_mode(index, len(group_positions))], abs=0.01
+                expected_share[mode_for(index, len(group_positions))], abs=0.01
             ), f"позиция {position.source_sku}: доля {share}"
 
     stage_live = positions_by_group["prep_stage"]
@@ -1528,6 +1548,45 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
         assert Decimal(str(cache["issued_quantity"])) > 0, (
             f"задание участка позиции {position.source_sku} не выдано"
         )
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_slice_product_pairs_share_anodizing_remainder(
+    demo_seed: dict, demo_db: AsyncSession
+) -> None:
+    """Обе стороны товарной пары имеют остаток на ANODIZING после сида (T-14).
+
+    Печатный лист сводит пару по меньшей стороне (pairedQuantity = min);
+    если одна сторона закрыта (work_left=0), пара на анодировании не
+    собирается. Стороны пары должны держать один режим прогресса и одну
+    целевую стадию — ANODIZING.
+    """
+    _ = demo_seed
+    sections = await _demo_sections(demo_db)
+    positions = await _slice_positions(demo_db)
+    pair_rows = {str(row["sku"]): row for row in PAIR_ARTICLE_ROWS}
+    offenders: list[str] = []
+    for sku_a, sku_b, _length_m, _per_hanger in PAIR_NORMS:
+        for sku in (sku_a, sku_b):
+            row = pair_rows[sku]
+            matches = [
+                position
+                for position in positions
+                if position.source_sku == sku
+                and position.quantity == Decimal(str(row["output_quantity"]))
+            ]
+            assert len(matches) == 1, f"{sku}: пара не дала ровно позицию ({len(matches)})"
+            task = await _target_task(demo_db, matches[0].id, sections["ANODIZING"].id)
+            cache = await StockProjectionManager().get_task_cache(demo_db, task.id)
+            work_left = (
+                Decimal(str(cache["issued_quantity"]))
+                - Decimal(str(cache["completed_quantity"]))
+                - Decimal(str(cache["rejected_quantity"]))
+            )
+            if work_left <= 0:
+                offenders.append(f"{sku}#pos{matches[0].id}: work_left={work_left}")
+    assert not offenders, "сторона пары без остатка на ANODIZING: " + "; ".join(offenders)
 
 
 @pytest.mark.slow
