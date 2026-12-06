@@ -3524,9 +3524,9 @@ async def seed_packing_plan_demo(
         raise RuntimeError("Список строк демо-плана пуст")
     if not reset and await _existing_demo_seed_marker(db):
         raise RuntimeError(
-            "Демо «Участков» уже загружено на этой БД: повторный запуск с --keep "
-            "(reset=False) задвоил бы планы, позиции, задания, дневные планы и остатки. "
-            "Перезапустите сид без --keep (reset=True), чтобы пересобрать демо с нуля."
+            "Демо «Участков» уже загружено на этой БД: повторный запуск с ключом --keep "
+            "задвоил бы планы, позиции, задания, дневные планы и остатки. "
+            "Перезапустите сид без ключа --keep, чтобы пересобрать демо с нуля."
         )
     _ROUTE_PROGRESS_PARTS.clear()
     stats: dict[str, object] = {}
