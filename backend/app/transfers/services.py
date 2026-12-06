@@ -88,6 +88,7 @@ from app.transfers.transferable import task_transferable
 
 if TYPE_CHECKING:
     from app.models.action_journal import Action
+    from app.services.shopfloor.operations_tasks import PortionAllocation
 
 _stock_command_service = StockCommandService()
 
@@ -925,7 +926,7 @@ async def auto_create_transfer_after_complete(
     *,
     from_task: WorkTask,
     good_quantity: Decimal,
-    allocations: list[tuple[dict | None, Decimal]] | None = None,
+    allocations: list[PortionAllocation],
     actor_id: int,
     idempotency_key: str | None = None,
     comment: str | None = None,
@@ -946,9 +947,11 @@ async def auto_create_transfer_after_complete(
     когда хелпер решает пропустить).
 
     Обычное задание (T-13): ``allocations`` — фактические габаритные группы
-    проведённой порции из ``_post_good_portion``; по передаче на каждую
-    группу в порядке allocations. Без allocations — одна передача на
-    ``good_quantity`` с габаритом задания (legacy issued=0 и прямые вызовы).
+    проведённой порции из ``_post_good_portion`` (обязательный параметр:
+    единственный продуктовый вызывающий — завершение задания — всегда
+    передаёт фактические группы, включая legacy-путь «из ниоткуда»);
+    по передаче на каждую группу в порядке allocations. У трансформирующего
+    задания allocations пуст — там пары строятся по выходам спецификации.
     """
     from app.models.route import RouteStage
 
@@ -967,8 +970,7 @@ async def auto_create_transfer_after_complete(
     # использовали бы один бюджет. Обычный этап — по передаче на каждую
     # фактическую габаритную группу порции (allocations из COMPLETE, T-13:
     # нормативный task.dimensions может не совпадать с материалом на
-    # участке после трансформации предшествующего этапа); без allocations —
-    # одна передача на good_quantity с габаритом задания.
+    # участке после трансформации предшествующего этапа).
     if from_task.outputs:
         rows = await build_task_output_rows(
             db,
@@ -981,14 +983,12 @@ async def auto_create_transfer_after_complete(
             for row_out in rows
             if row_out.remaining_quantity > 0
         ]
-    elif allocations:
-        pairs = [
-            (_to_decimal(quantity), dims)
-            for dims, quantity in allocations
-            if quantity > 0
-        ]
     else:
-        pairs = [(_to_decimal(good_quantity), from_task.dimensions)]
+        pairs = [
+            (_to_decimal(allocation.quantity), allocation.dimensions)
+            for allocation in allocations
+            if allocation.quantity > 0
+        ]
 
     if not pairs:
         return None

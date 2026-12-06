@@ -319,6 +319,20 @@ async def _good_input_balance(
     return Decimal(total)
 
 
+class PortionAllocation(NamedTuple):
+    """Одна габаритная группа проведённой порции: габарит + количество в нём.
+
+    Именованные поля вместо позиционного кортежа ``(габарит, количество)``:
+    места потребления читают ``allocation.dimensions`` /
+    ``allocation.quantity``, а не расшифровывают порядок пары. Порядок полей
+    (``dimensions``, ``quantity``) — канонический для производителя здесь и
+    потребителя — авто-передачи после завершения.
+    """
+
+    dimensions: dict | None
+    quantity: Decimal
+
+
 async def _input_group_allocations(
     db: AsyncSession,
     *,
@@ -327,14 +341,15 @@ async def _input_group_allocations(
     required: Decimal,
     preferred_dims: dict | None,
     allow_negative: bool = False,
-) -> list[tuple[dict | None, Decimal]]:
+) -> list[PortionAllocation]:
     """Разложить порцию по строкам ВХОДНОЙ группы участка.
 
     Вход этапа лежит на его участке в группе признака ПРЕДЫДУЩЕГО этапа
     (ADR-0055), и таких габаритных групп может быть несколько: материал
     приходит несколькими выходами раскроя (``auto_transfer_next`` заводит
-    передачу на каждый выход). Возвращает ``[(габарит, количество), ...]`` —
-    по этим группам порция списывается и приходуется в группу своего этапа.
+    передачу на каждый выход). Возвращает ``PortionAllocation`` по каждой
+    группе — по этим группам порция списывается и приходуется в группу
+    своего этапа.
 
     Габарит каждой группы сохраняется: выпуск лишь переносит материал в
     другую ops-группу, а не меняет его размер (ADR-0001). Поэтому списание
@@ -349,7 +364,7 @@ async def _input_group_allocations(
     if allow_negative:
         # Осознанный минус (negative_remainder): дробить нечего — физики
         # больше нет, важно провести порцию целиком.
-        return [(preferred_dims, required)]
+        return [PortionAllocation(dimensions=preferred_dims, quantity=required)]
 
     rows = (
         await db.execute(
@@ -370,17 +385,17 @@ async def _input_group_allocations(
         rows, key=lambda row: 0 if canonicalize_dimensions(row[0]) == canonical else 1,
     )
     remaining = required
-    allocations: list[tuple[dict | None, Decimal]] = []
+    allocations: list[PortionAllocation] = []
     for dims, qty in ordered:
         if remaining <= 0:
             break
         take = min(Decimal(qty), remaining)
         if take <= 0:
             continue
-        allocations.append((dims, take))
+        allocations.append(PortionAllocation(dimensions=dims, quantity=take))
         remaining -= take
     if remaining > 0:
-        allocations.append((preferred_dims, remaining))
+        allocations.append(PortionAllocation(dimensions=preferred_dims, quantity=remaining))
     return allocations
 
 
@@ -460,11 +475,11 @@ async def _post_good_portion(
     cache_issued: Decimal,
     good_quantity: Decimal,
     allow_negative: bool = False,
-) -> tuple[list[int], list[tuple[dict | None, Decimal]]]:
+) -> tuple[list[int], list[PortionAllocation]]:
     """Проводки годной части порции; возвращает ids созданных транзакций.
 
     Второй элемент — фактические габаритные группы порции обычной задачи
-    (``(габарит, количество)`` в порядке allocations, T-13): авто-передача
+    (``PortionAllocation`` в порядке allocations, T-13): авто-передача
     после завершения уходит по этим группам, а не по нормативному
     ``task.dimensions``. У трансформирующего этапа — пустой список:
     авто-передача там строит пары по выходам спецификации.
@@ -527,7 +542,7 @@ async def _post_good_portion(
     # Причина списания — TRANSFORM_CONSUME («вход этапа потреблён»): второй
     # COMPLETE со знаком минус обнулил бы выпуск в task-cache, которая
     # суммирует COMPLETE со знаком.
-    allocations: list[tuple[dict | None, Decimal]] = []
+    allocations: list[PortionAllocation] = []
     if cache_issued > 0:
         allocations = await _input_group_allocations(
             db,
@@ -539,7 +554,7 @@ async def _post_good_portion(
         )
     if not allocations:
         # Legacy-путь: материал «из ниоткуда» (issued_quantity == 0).
-        allocations = [(task.dimensions, good_quantity)]
+        allocations = [PortionAllocation(dimensions=task.dimensions, quantity=good_quantity)]
 
     complete_comment = ctx.comment
     line = await db.get(SectionPlanLine, task.section_plan_line_id)
@@ -551,7 +566,9 @@ async def _post_good_portion(
             route_id=line.route_id,
             through_sequence=legacy_stage.sequence,
         )
-    for index, (dims, portion) in enumerate(allocations):
+    for index, allocation in enumerate(allocations):
+        dims = allocation.dimensions
+        portion = allocation.quantity
         if cache_issued > 0:
             tx_consume = await svc.record(db, StockCommand(
                 product_id=task.product_id,
@@ -636,8 +653,8 @@ async def _register_scrap_and_defect(
     if plan.spec is not None:
         # Трансформация: группа входа уже зафиксирована резолвом порции
         # (``resolve_consume_dimensions``), и брак обязан списаться из неё же.
-        scrap_allocations: list[tuple[dict | None, Decimal]] = [
-            (plan.consume_dims, defect_quantity)
+        scrap_allocations: list[PortionAllocation] = [
+            PortionAllocation(dimensions=plan.consume_dims, quantity=defect_quantity)
         ]
     else:
         scrap_allocations = await _input_group_allocations(
@@ -647,10 +664,12 @@ async def _register_scrap_and_defect(
             required=defect_quantity,
             preferred_dims=task.dimensions,
             allow_negative=allow_negative,
-        ) or [(task.dimensions, defect_quantity)]
+        ) or [PortionAllocation(dimensions=task.dimensions, quantity=defect_quantity)]
 
     scrap_ids: list[int] = []
-    for index, (dims, portion) in enumerate(scrap_allocations):
+    for index, allocation in enumerate(scrap_allocations):
+        dims = allocation.dimensions
+        portion = allocation.quantity
         tx_scrap = await svc.record(db, StockCommand(
             product_id=task.product_id,
             from_location_id=task.section_id,
