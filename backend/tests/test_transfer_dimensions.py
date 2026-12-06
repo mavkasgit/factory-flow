@@ -1165,6 +1165,127 @@ async def test_auto_transfer_next_duplicate_output_size_does_not_overflow(client
         assert (transfer.dimensions or {}).get("length_mm") == 900
 
 
+async def test_auto_transfer_next_plain_post_transform_task_splits_by_actual_dimensions(
+    client, session
+) -> None:
+    """T-13: авто-передача plain-задачи после трансформации идёт по фактическим габаритам.
+
+    Релиз предсоздаёт задачу PACKING с нормативным габаритом входа позиции
+    (2700), но материал приходит на неё выходами раскроя пилы (900/1350).
+    COMPLETE пишется по фактическим группам, а авто-передача раньше слала
+    ``task.dimensions=2700`` — ledger по 2700 пуст, и вся транзакция
+    ``complete_task(auto_transfer_next=True)`` откатывалась. Передачи должны
+    разбиться по фактическим габаритам порции (900/1350), на 2700 — ни одной.
+    """
+    from app.models.route import RouteStage
+    from app.models.spg import SpgSection, StorageProductionGroup
+    from app.models.transfer import Transfer
+    from app.services.shopfloor.operations_tasks import complete_task
+
+    from tests.helpers.completed_operations import register_section_operations
+
+    user = await _make_user(session, "dim-t13plain@test.local")
+    fx = await _make_transform_route_fixture(
+        session,
+        sku="T13PLAIN",
+        qty=Decimal(100),
+        input_quantity=Decimal(100),
+        input_dimensions={"length_mm": 2700},
+        outputs=[
+            {"row_number": 1, "quantity": "50", "dimensions": {"length_mm": 900}},
+            {"row_number": 2, "quantity": "50", "dimensions": {"length_mm": 1350}},
+        ],
+        separate_ghps=True,
+    )
+    await _release_via_take_to_work(client, fx["position"].id)
+    tasks = await _tasks_for_position(session, fx["position"].id)
+    saw_task, pack_task = tasks[0], tasks[1]
+    # Предсозданная релизом PACKING несёт габарит входа позиции, не выходов пилы.
+    assert pack_task.dimensions == {"length_mm": 2700}
+
+    # Следующий шаг после PACKING: фикстура transform заканчивается на PACK,
+    # поэтому строка маршрута добавляется вручную (как в batch-300 тесте).
+    pack_line = await session.get(SectionPlanLine, pack_task.section_plan_line_id)
+    assert pack_line is not None
+    ship = Section(
+        code="T13PLAIN-SHIP", name="SHIP", type="production", is_active=True, sort_order=4
+    )
+    session.add(ship)
+    await session.flush()
+    await register_section_operations(session, ship.id, ["SHIP_OP"])
+    spg_ship = StorageProductionGroup(
+        code="T13PLAIN-GHP-SHIP", name="GHP-SHIP", is_active=True, sort_order=2
+    )
+    session.add(spg_ship)
+    await session.flush()
+    session.add(SpgSection(spg_id=spg_ship.id, section_id=ship.id, sort_order=0))
+    ship_stage = RouteStage(
+        route_id=pack_line.route_id,
+        sequence=pack_line.sequence + 1,
+        section_id=ship.id,
+        is_final=True,
+    )
+    session.add(ship_stage)
+    await session.flush()
+    session.add(
+        SectionPlanLine(
+            internal_plan_id=pack_line.internal_plan_id,
+            plan_position_id=fx["position"].id,
+            section_id=ship.id,
+            product_id=fx["product"].id,
+            route_id=pack_line.route_id,
+            route_stage_id=ship_stage.id,
+            sequence=pack_line.sequence + 1,
+            planned_quantity=Decimal(100),
+        )
+    )
+    pack_stage = await session.get(RouteStage, pack_task.route_stage_id)
+    assert pack_stage is not None
+    pack_stage.is_final = False
+    await session.commit()
+
+    # Пила раскраивает 100×2700 в 50×900 + 50×1350; материал явными передачами
+    # уходит в предсозданную PACKING по фактическим габаритам выходов.
+    await _complete_saw(session, saw_task=saw_task, user=user)
+    for length_mm in (900, 1350):
+        await transfer_send(
+            session,
+            from_task_id=saw_task.id,
+            to_task_id=pack_task.id,
+            quantity=Decimal(50),
+            actor_id=user.id,
+            dimensions={"length_mm": length_mm},
+        )
+    await session.commit()
+
+    await complete_task(
+        session,
+        task_id=pack_task.id,
+        good_quantity=Decimal(100),
+        defect_quantity=Decimal(0),
+        actor_id=user.id,
+        auto_transfer_next=True,
+        idempotency_key="t13-plain-auto",
+    )
+    await session.commit()
+
+    transfers = (
+        await session.execute(
+            select(Transfer)
+            .where(Transfer.from_task_id == pack_task.id)
+            .order_by(Transfer.id)
+        )
+    ).scalars().all()
+    assert len(transfers) == 2
+    by_length = {
+        (transfer.dimensions or {}).get("length_mm"): transfer.sent_quantity
+        for transfer in transfers
+    }
+    assert by_length == {900: Decimal(50), 1350: Decimal(50)}
+    assert 2700 not in by_length
+    await assert_no_invariants_violations(session, context="t13-plain-post-transform")
+
+
 # ─── Seam 7 (#95): доска несёт transferred_quantity по выходу; журнал/входящие — dimensions ─
 
 

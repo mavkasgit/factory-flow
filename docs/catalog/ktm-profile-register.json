@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-02T08:03:56+00:00",
-  "db_fingerprint": "b8dbec32b809a109",
+  "generated_at": "2026-12-06T21:45:45+00:00",
+  "db_fingerprint": "8342279f151ad75a",
   "review_fingerprint": "eadd2afb3886af83",
   "db": {
     "container": "ktm2000-postgres-prod",
@@ -11948,15 +11948,15 @@
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/ЮП-2910_full.jpg",
-      "photo_thumb": "products/ЮП-2910_thumb.jpg",
+      "photo_thumb": "products/ЮП-2910_70_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1134x1551",
-      "photo_thumb_px": "767x500",
+      "photo_thumb_px": "777x336",
       "photo_full_bytes": 174888,
-      "photo_thumb_bytes": 26809,
+      "photo_thumb_bytes": 159907,
       "photo_full_sha12": "014dd7bfc3a0",
-      "photo_thumb_sha12": "d3d259269b7e",
+      "photo_thumb_sha12": "bcf32e333f45",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 69.3,
@@ -12043,7 +12043,6 @@
         "alias:325",
         "alias:ЮП-3473",
         "shared_photo_full:ЮП-3473",
-        "shared_photo_thumb:ЮП-3473",
         "refuted"
       ],
       "relations": [
@@ -12070,14 +12069,6 @@
           "status": "confirmed",
           "source": "storage:sha256",
           "note": "014dd7bfc3a0"
-        },
-        {
-          "from_sku": "ЮП-2910",
-          "relation": "shared_photo_thumb",
-          "to_sku": "ЮП-3473",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "d3d259269b7e"
         }
       ],
       "relation_text": "alias_of→325; alias_of→ЮП-3473",
@@ -12828,6 +12819,14 @@
       "mount_width_mm": 20.0,
       "hanger_mode": "auto",
       "quantity_per_hanger": {
+        "1000": {
+          "auto": 72,
+          "manual": null
+        },
+        "2000": {
+          "auto": 72,
+          "manual": null
+        },
         "2700": {
           "auto": 72,
           "manual": 72
@@ -12843,20 +12842,28 @@
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/ЮП-003_full.jpg",
-      "photo_thumb": "products/ЮП-003_thumb.jpg",
+      "photo_thumb": "products/ЮП-003_75_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "348x200",
-      "photo_thumb_px": "78x39",
+      "photo_thumb_px": "381x162",
       "photo_full_bytes": 17682,
-      "photo_thumb_bytes": 1200,
+      "photo_thumb_bytes": 4712,
       "photo_full_sha12": "3ec1de1810c4",
-      "photo_thumb_sha12": "4e98e38c0ad9",
+      "photo_thumb_sha12": "5d96b0b09d17",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 44.0,
         "mount_width_mm": 20.0,
         "quantity_per_hanger": {
+          "1000": {
+            "auto": 72,
+            "manual": null
+          },
+          "2000": {
+            "auto": 72,
+            "manual": null
+          },
           "2700": {
             "auto": 72,
             "manual": 72
@@ -16958,6 +16965,10 @@
         "2700": {
           "auto": 64,
           "manual": 64
+        },
+        "3000": {
+          "auto": 64,
+          "manual": null
         }
       },
       "n_per_hanger": 64,
@@ -16966,15 +16977,15 @@
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/ЮП-004_full.jpg",
-      "photo_thumb": "products/ЮП-004_thumb.jpg",
+      "photo_thumb": "products/ЮП-004_102_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "303x174",
-      "photo_thumb_px": "72x34",
+      "photo_thumb_px": "410x190",
       "photo_full_bytes": 12430,
-      "photo_thumb_bytes": 1026,
+      "photo_thumb_bytes": 5230,
       "photo_full_sha12": "e96ad063c7a5",
-      "photo_thumb_sha12": "a89ac391b75c",
+      "photo_thumb_sha12": "b5db589541cc",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 54.0,
@@ -16987,6 +16998,10 @@
           "2700": {
             "auto": 64,
             "manual": 64
+          },
+          "3000": {
+            "auto": 64,
+            "manual": null
           }
         }
       },
@@ -17587,6 +17602,14 @@
       "mount_width_mm": 40.0,
       "hanger_mode": "auto",
       "quantity_per_hanger": {
+        "1000": {
+          "auto": 48,
+          "manual": null
+        },
+        "2000": {
+          "auto": 48,
+          "manual": null
+        },
         "3000": {
           "auto": 48,
           "manual": 48
@@ -17598,20 +17621,28 @@
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/ЮП-005_full.jpg",
-      "photo_thumb": "products/ЮП-005_thumb.jpg",
+      "photo_thumb": "products/ЮП-005_106_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "303x174",
-      "photo_thumb_px": "71x35",
+      "photo_thumb_px": "426x201",
       "photo_full_bytes": 12430,
-      "photo_thumb_bytes": 1052,
+      "photo_thumb_bytes": 4601,
       "photo_full_sha12": "e96ad063c7a5",
-      "photo_thumb_sha12": "0a74e6e3e186",
+      "photo_thumb_sha12": "4402b00ad25d",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 84.0,
         "mount_width_mm": 40.0,
         "quantity_per_hanger": {
+          "1000": {
+            "auto": 48,
+            "manual": null
+          },
+          "2000": {
+            "auto": 48,
+            "manual": null
+          },
           "3000": {
             "auto": 48,
             "manual": 48
@@ -24491,8 +24522,7 @@
         "status:needs_review",
         "alias:Кр.труба 28мм",
         "shared_photo_full:Кр.труба 16мм",
-        "shared_photo_full:Кр.труба 25мм",
-        "shared_photo_full:ПС20"
+        "shared_photo_full:Кр.труба 25мм"
       ],
       "relations": [
         {
@@ -24507,14 +24537,6 @@
           "from_sku": "Кр.труба 28мм",
           "relation": "shared_photo_full",
           "to_sku": "Кр.труба 25мм",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "4e25e6debfc2"
-        },
-        {
-          "from_sku": "Кр.труба 28мм",
-          "relation": "shared_photo_full",
-          "to_sku": "ПС20",
           "status": "confirmed",
           "source": "storage:sha256",
           "note": "4e25e6debfc2"
@@ -24707,15 +24729,15 @@
       "n_mismatch": false,
       "n_auto_by_raw": false,
       "photo_full": "products/П151515_full.jpg",
-      "photo_thumb": "products/П151515_thumb.jpg",
+      "photo_thumb": "products/П151515_152_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "304x172",
-      "photo_thumb_px": "83x45",
+      "photo_thumb_px": "479x344",
       "photo_full_bytes": 20190,
-      "photo_thumb_bytes": 1095,
+      "photo_thumb_bytes": 5051,
       "photo_full_sha12": "c968cead27a3",
-      "photo_thumb_sha12": "33b468fa6510",
+      "photo_thumb_sha12": "7c155467c3f6",
       "attributes_json": {
         "hanger_mode": "manual",
         "quantity_per_hanger": {
@@ -24857,15 +24879,15 @@
       "n_mismatch": false,
       "n_auto_by_raw": false,
       "photo_full": "products/П202020_full.jpg",
-      "photo_thumb": "products/П202020_thumb.jpg",
+      "photo_thumb": "products/П202020_153_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "304x172",
-      "photo_thumb_px": "83x46",
+      "photo_thumb_px": "490x342",
       "photo_full_bytes": 20190,
-      "photo_thumb_bytes": 1228,
+      "photo_thumb_bytes": 6114,
       "photo_full_sha12": "c968cead27a3",
-      "photo_thumb_sha12": "a4f76da49ec3",
+      "photo_thumb_sha12": "ab56ac0ae6a4",
       "attributes_json": {
         "hanger_mode": "manual",
         "quantity_per_hanger": {
@@ -25007,15 +25029,15 @@
       "n_mismatch": false,
       "n_auto_by_raw": false,
       "photo_full": "products/П303030_full.jpg",
-      "photo_thumb": "products/П303030_thumb.jpg",
+      "photo_thumb": "products/П303030_154_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "301x171",
-      "photo_thumb_px": "84x47",
+      "photo_thumb_px": "486x341",
       "photo_full_bytes": 20115,
-      "photo_thumb_bytes": 1174,
+      "photo_thumb_bytes": 6342,
       "photo_full_sha12": "15a9a7d907fc",
-      "photo_thumb_sha12": "0f9455a9c8fe",
+      "photo_thumb_sha12": "1825bb42f13c",
       "attributes_json": {
         "hanger_mode": "manual",
         "quantity_per_hanger": {
@@ -27307,8 +27329,7 @@
         "alias:ЮП-2972",
         "alias:Кр.труба 16мм",
         "shared_photo_full:Кр.труба 25мм",
-        "shared_photo_full:Кр.труба 28мм",
-        "shared_photo_full:ПС20"
+        "shared_photo_full:Кр.труба 28мм"
       ],
       "relations": [
         {
@@ -27331,14 +27352,6 @@
           "from_sku": "Кр.труба 16мм",
           "relation": "shared_photo_full",
           "to_sku": "Кр.труба 28мм",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "4e25e6debfc2"
-        },
-        {
-          "from_sku": "Кр.труба 16мм",
-          "relation": "shared_photo_full",
-          "to_sku": "ПС20",
           "status": "confirmed",
           "source": "storage:sha256",
           "note": "4e25e6debfc2"
@@ -27503,8 +27516,7 @@
         "alias:ЮП-1053",
         "alias:Кр.труба 25мм",
         "shared_photo_full:Кр.труба 16мм",
-        "shared_photo_full:Кр.труба 28мм",
-        "shared_photo_full:ПС20"
+        "shared_photo_full:Кр.труба 28мм"
       ],
       "relations": [
         {
@@ -27527,14 +27539,6 @@
           "from_sku": "Кр.труба 25мм",
           "relation": "shared_photo_full",
           "to_sku": "Кр.труба 28мм",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "4e25e6debfc2"
-        },
-        {
-          "from_sku": "Кр.труба 25мм",
-          "relation": "shared_photo_full",
-          "to_sku": "ПС20",
           "status": "confirmed",
           "source": "storage:sha256",
           "note": "4e25e6debfc2"
@@ -28066,6 +28070,14 @@
       "mount_width_mm": 10.0,
       "hanger_mode": "manual",
       "quantity_per_hanger": {
+        "1000": {
+          "auto": 96,
+          "manual": null
+        },
+        "2000": {
+          "auto": 96,
+          "manual": null
+        },
         "3000": {
           "auto": 73,
           "manual": 73
@@ -28077,20 +28089,28 @@
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/П101010_full.jpg",
-      "photo_thumb": "products/П101010_thumb.jpg",
+      "photo_thumb": "products/П101010_172_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "304x172",
-      "photo_thumb_px": "86x51",
+      "photo_thumb_px": "480x347",
       "photo_full_bytes": 20190,
-      "photo_thumb_bytes": 1186,
+      "photo_thumb_bytes": 5062,
       "photo_full_sha12": "c968cead27a3",
-      "photo_thumb_sha12": "48dd8e751ef1",
+      "photo_thumb_sha12": "9dc1448df57a",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 57.6,
         "mount_width_mm": 10.0,
         "quantity_per_hanger": {
+          "1000": {
+            "auto": 96,
+            "manual": null
+          },
+          "2000": {
+            "auto": 96,
+            "manual": null
+          },
           "3000": {
             "auto": 73,
             "manual": 73
@@ -28258,15 +28278,15 @@
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/ПП47_full.jpg",
-      "photo_thumb": "products/ПП47_thumb.jpg",
+      "photo_thumb": "products/ПП47_173_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "295x348",
-      "photo_thumb_px": "121x48",
+      "photo_thumb_px": "925x310",
       "photo_full_bytes": 57202,
-      "photo_thumb_bytes": 1340,
+      "photo_thumb_bytes": 12080,
       "photo_full_sha12": "02e0265838b2",
-      "photo_thumb_sha12": "892943dc3b2d",
+      "photo_thumb_sha12": "646e97c75a27",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 126.9,
@@ -28395,7 +28415,7 @@
       "hanger_mode": "manual",
       "quantity_per_hanger": {
         "2500": {
-          "auto": null,
+          "auto": 30,
           "manual": 30
         }
       },
@@ -28405,22 +28425,22 @@
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/ПП50_full.jpg",
-      "photo_thumb": "products/ПП50_thumb.jpg",
+      "photo_thumb": "products/ПП50_174_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "291x343",
-      "photo_thumb_px": "111x56",
+      "photo_thumb_px": "779x405",
       "photo_full_bytes": 27520,
-      "photo_thumb_bytes": 1897,
+      "photo_thumb_bytes": 16457,
       "photo_full_sha12": "05ad73c6310b",
-      "photo_thumb_sha12": "d9a34392d0a4",
+      "photo_thumb_sha12": "e39c5f05ddc9",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 168.6,
         "mount_width_mm": 50.0,
         "quantity_per_hanger": {
           "2500": {
-            "auto": null,
+            "auto": 30,
             "manual": 30
           }
         }
@@ -28541,7 +28561,7 @@
       "hanger_mode": "manual",
       "quantity_per_hanger": {
         "2500": {
-          "auto": null,
+          "auto": 22,
           "manual": 22
         }
       },
@@ -28551,22 +28571,22 @@
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/ПП79_full.jpg",
-      "photo_thumb": "products/ПП79_thumb.jpg",
+      "photo_thumb": "products/ПП79_175_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "285x328",
-      "photo_thumb_px": "113x51",
+      "photo_thumb_px": "735x314",
       "photo_full_bytes": 22713,
-      "photo_thumb_bytes": 1488,
+      "photo_thumb_bytes": 7490,
       "photo_full_sha12": "75d6a3e9218e",
-      "photo_thumb_sha12": "9bd31a164138",
+      "photo_thumb_sha12": "2792a6bbf152",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 228.5,
         "mount_width_mm": 84.0,
         "quantity_per_hanger": {
           "2500": {
-            "auto": null,
+            "auto": 22,
             "manual": 22
           }
         }
@@ -28698,7 +28718,7 @@
       "hanger_mode": "manual",
       "quantity_per_hanger": {
         "2500": {
-          "auto": null,
+          "auto": 22,
           "manual": 22
         }
       },
@@ -28708,22 +28728,22 @@
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/ПП95_full.jpg",
-      "photo_thumb": "products/ПП95_thumb.jpg",
+      "photo_thumb": "products/ПП95_176_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "295x350",
-      "photo_thumb_px": "121x44",
+      "photo_thumb_px": "994x304",
       "photo_full_bytes": 44266,
-      "photo_thumb_bytes": 1315,
+      "photo_thumb_bytes": 9654,
       "photo_full_sha12": "657259704941",
-      "photo_thumb_sha12": "0bdced167786",
+      "photo_thumb_sha12": "a9e2a4e2bc7a",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 225.6,
         "mount_width_mm": 95.0,
         "quantity_per_hanger": {
           "2500": {
-            "auto": null,
+            "auto": 22,
             "manual": 22
           }
         }
@@ -28857,7 +28877,7 @@
       "hanger_mode": "manual",
       "quantity_per_hanger": {
         "2700": {
-          "auto": null,
+          "auto": 72,
           "manual": 72
         }
       },
@@ -28866,23 +28886,23 @@
       "n_per_hanger_auto": 72,
       "n_mismatch": false,
       "n_auto_by_raw": true,
-      "photo_full": "products/ПС20_full.jpg",
-      "photo_thumb": "products/ПС20_thumb.jpg",
+      "photo_full": "products/ПС20_177_full.png",
+      "photo_thumb": "products/ПС20_177_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
-      "photo_full_px": "308x178",
-      "photo_thumb_px": "52x72",
-      "photo_full_bytes": 21248,
-      "photo_thumb_bytes": 1578,
-      "photo_full_sha12": "4e25e6debfc2",
-      "photo_thumb_sha12": "af14097ddc25",
+      "photo_full_px": "1543x872",
+      "photo_thumb_px": "400x180",
+      "photo_full_bytes": 100888,
+      "photo_thumb_bytes": 5122,
+      "photo_full_sha12": "6512a48e2599",
+      "photo_thumb_sha12": "cef877fed0dd",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 44.0,
         "mount_width_mm": 20.0,
         "quantity_per_hanger": {
           "2700": {
-            "auto": null,
+            "auto": 72,
             "manual": 72
           }
         }
@@ -28954,10 +28974,7 @@
         "perimeter:бд",
         "confidence:77",
         "status:needs_review",
-        "alias:ЮП-003",
-        "shared_photo_full:Кр.труба 16мм",
-        "shared_photo_full:Кр.труба 25мм",
-        "shared_photo_full:Кр.труба 28мм"
+        "alias:ЮП-003"
       ],
       "relations": [
         {
@@ -28967,30 +28984,6 @@
           "status": "confirmed",
           "source": "db:aliases",
           "note": "DB-алиас: тот же товар под другим кодом"
-        },
-        {
-          "from_sku": "ПС20",
-          "relation": "shared_photo_full",
-          "to_sku": "Кр.труба 16мм",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "4e25e6debfc2"
-        },
-        {
-          "from_sku": "ПС20",
-          "relation": "shared_photo_full",
-          "to_sku": "Кр.труба 25мм",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "4e25e6debfc2"
-        },
-        {
-          "from_sku": "ПС20",
-          "relation": "shared_photo_full",
-          "to_sku": "Кр.труба 28мм",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "4e25e6debfc2"
         }
       ],
       "relation_text": "alias_of→ЮП-003",
@@ -30714,6 +30707,14 @@
       "mount_width_mm": 15.6,
       "hanger_mode": "manual",
       "quantity_per_hanger": {
+        "1000": {
+          "auto": 80,
+          "manual": null
+        },
+        "2000": {
+          "auto": 80,
+          "manual": null
+        },
         "3000": {
           "auto": 53,
           "manual": 66
@@ -30724,21 +30725,29 @@
       "n_per_hanger_auto": 53,
       "n_mismatch": true,
       "n_auto_by_raw": true,
-      "photo_full": "products/Ш-15,6_8,8_full.jpg",
-      "photo_thumb": "products/Ш-15,6_8,8_thumb.jpg",
+      "photo_full": "products/Ш-15,6_8,8_186_full.png",
+      "photo_thumb": "products/Ш-15,6_8,8_186_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
-      "photo_full_px": "298x170",
-      "photo_thumb_px": "66x50",
-      "photo_full_bytes": 20061,
-      "photo_thumb_bytes": 794,
-      "photo_full_sha12": "8fdcf71ef75a",
-      "photo_thumb_sha12": "5cc52f2630af",
+      "photo_full_px": "1411x803",
+      "photo_thumb_px": "419x323",
+      "photo_full_bytes": 146229,
+      "photo_thumb_bytes": 2136,
+      "photo_full_sha12": "cba34e85aa87",
+      "photo_thumb_sha12": "72ed0be4628f",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 79.2,
         "mount_width_mm": 15.6,
         "quantity_per_hanger": {
+          "1000": {
+            "auto": 80,
+            "manual": null
+          },
+          "2000": {
+            "auto": 80,
+            "manual": null
+          },
           "3000": {
             "auto": 53,
             "manual": 66
@@ -31420,7 +31429,6 @@
         "status:probable",
         "alias:ЮП-2910",
         "shared_photo_full:ЮП-2910",
-        "shared_photo_thumb:ЮП-2910",
         "open"
       ],
       "relations": [
@@ -31447,14 +31455,6 @@
           "status": "confirmed",
           "source": "storage:sha256",
           "note": "014dd7bfc3a0"
-        },
-        {
-          "from_sku": "ЮП-3473",
-          "relation": "shared_photo_thumb",
-          "to_sku": "ЮП-2910",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "d3d259269b7e"
         }
       ],
       "relation_text": "alias_of→325; alias_of→ЮП-2910",
@@ -34397,6 +34397,18 @@
       "mount_width_mm": 18.5,
       "hanger_mode": "auto",
       "quantity_per_hanger": {
+        "900": {
+          "auto": 74,
+          "manual": null
+        },
+        "1350": {
+          "auto": 74,
+          "manual": null
+        },
+        "1800": {
+          "auto": 74,
+          "manual": null
+        },
         "2700": {
           "auto": 74,
           "manual": 74
@@ -34408,20 +34420,32 @@
       "n_mismatch": false,
       "n_auto_by_raw": true,
       "photo_full": "products/347_210_full.jpg",
-      "photo_thumb": "products/347_210_thumb.jpg",
+      "photo_thumb": "products/347_210_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1134x1592",
-      "photo_thumb_px": "734x434",
+      "photo_thumb_px": "656x494",
       "photo_full_bytes": 143136,
-      "photo_thumb_bytes": 16092,
+      "photo_thumb_bytes": 16127,
       "photo_full_sha12": "a8b067ff072e",
-      "photo_thumb_sha12": "e1dd81136a29",
+      "photo_thumb_sha12": "883c9190ef8f",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 53.4,
         "mount_width_mm": 18.5,
         "quantity_per_hanger": {
+          "900": {
+            "auto": 74,
+            "manual": null
+          },
+          "1350": {
+            "auto": 74,
+            "manual": null
+          },
+          "1800": {
+            "auto": 74,
+            "manual": null
+          },
           "2700": {
             "auto": 74,
             "manual": 74
@@ -38651,22 +38675,6 @@
       "note": "4e25e6debfc2"
     },
     {
-      "from_sku": "Кр.труба 16мм",
-      "relation": "shared_photo_full",
-      "to_sku": "ПС20",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "4e25e6debfc2"
-    },
-    {
-      "from_sku": "ПС20",
-      "relation": "shared_photo_full",
-      "to_sku": "Кр.труба 16мм",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "4e25e6debfc2"
-    },
-    {
       "from_sku": "Кр.труба 25мм",
       "relation": "shared_photo_full",
       "to_sku": "Кр.труба 28мм",
@@ -38678,38 +38686,6 @@
       "from_sku": "Кр.труба 28мм",
       "relation": "shared_photo_full",
       "to_sku": "Кр.труба 25мм",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "4e25e6debfc2"
-    },
-    {
-      "from_sku": "Кр.труба 25мм",
-      "relation": "shared_photo_full",
-      "to_sku": "ПС20",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "4e25e6debfc2"
-    },
-    {
-      "from_sku": "ПС20",
-      "relation": "shared_photo_full",
-      "to_sku": "Кр.труба 25мм",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "4e25e6debfc2"
-    },
-    {
-      "from_sku": "Кр.труба 28мм",
-      "relation": "shared_photo_full",
-      "to_sku": "ПС20",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "4e25e6debfc2"
-    },
-    {
-      "from_sku": "ПС20",
-      "relation": "shared_photo_full",
-      "to_sku": "Кр.труба 28мм",
       "status": "confirmed",
       "source": "storage:sha256",
       "note": "4e25e6debfc2"
@@ -39657,22 +39633,6 @@
       "status": "confirmed",
       "source": "storage:sha256",
       "note": "86eb2d24d8cd"
-    },
-    {
-      "from_sku": "ЮП-2910",
-      "relation": "shared_photo_thumb",
-      "to_sku": "ЮП-3473",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "d3d259269b7e"
-    },
-    {
-      "from_sku": "ЮП-3473",
-      "relation": "shared_photo_thumb",
-      "to_sku": "ЮП-2910",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "d3d259269b7e"
     },
     {
       "from_sku": "ALS915",

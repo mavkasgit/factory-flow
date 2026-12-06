@@ -161,9 +161,13 @@ ktm_mig_<10 hex>` работает **без** `--force`. Сам `--force` ост
 ## Правила написания тестов
 
 - **Динамические ID** — не полагайтесь на `id = 1, 2, 3`; читайте `product.id`, `task.id` из объекта.
+
 - **Изоляция базы** — сессию берём у Cleaner'а (`async with cleaner.session() as db`); руками транзакцию для изоляции теста не открываем. `session.commit()` в тесте фиксирует только savepoint, не основную транзакцию (стратегия `Transaction`).
+
 - **Исключение — миграционные пакеты** (`test_migrations.py`, `test_hanger_norm_key_migration_218.py`): они гоняют alembic на своей базе `ktm_mig_*` и открывают транзакции сами. Это роль `ScratchDatabase` (своя база на проверку), а не изоляция теста.
+
 - **Не мутируйте module-scope данные** — общие фикстуры `scope="module"` только для чтения.
+
 - **Integrity helper** — после Transfer/StockTransaction:
 
   ```python

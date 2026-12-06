@@ -42,7 +42,7 @@ approve → release batch → ``work_tasks``, затем поверх — дне
 Запуск: ``npm run db:seed:packing-demo`` (см. ``backend/scripts/seed_packing_demo.py``).
 """
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
@@ -56,7 +56,7 @@ from app.core.config import settings
 from app.domain.dimensions import format_dimensions
 from app.models.daily_plan import DailyPlan, DailyPlanItem
 from app.models.import_template import ImportTemplate
-from app.models.imports import ImportBatchMode
+from app.models.imports import ImportBatchMode, ImportFile
 from app.models.internal_plan import SectionPlanLine
 from app.models.product import (
     ProcessingFlag,
@@ -68,7 +68,7 @@ from app.models.product import (
     _length_key,
 )
 from app.models.production_plan import PlanPosition, PlanPositionStatus
-from app.models.release_batch import ReleaseBatchType
+from app.models.release_batch import ReleaseBatch, ReleaseBatchType
 from app.models.route import RouteRuleProfile, RouteStage
 from app.models.section import Section
 from app.models.user import User
@@ -85,6 +85,7 @@ from app.services.plan_generation import create_release_batch, release_batch
 from app.services.plan_import_service import create_excel_import_change_set
 from app.services.plan_position_hanger import position_dimensions_for_task
 from app.services.production_plan_service import apply_change_set, approve_plan_position
+from app.services.route_storage_classifier import SECTION_TYPE_PRODUCTION, STOCK_TYPES
 from app.services.shopfloor_service import complete_task
 from app.stock import QualityState, Reason, StockCommand, StockCommandService
 from app.stock.import_service import RemainderItem, apply_remainders_import
@@ -99,8 +100,27 @@ from app.transfers.services import transfer_send
 PACKING_SECTION_CODE = "PACKING"
 DEMO_PLAN_MARKER = "DEMO"
 
-# Склад готовой продукции: на него сид кладёт остатки под незакрытые позиции,
-# чтобы их было что взять в работу после утверждения и релиза.
+# Префиксы имён файлов и release-batch демо (T-11): единственное место, где
+# они строятся. Имена файлов собирает ``_demo_filename``, имена батчей —
+# ``_demo_batch_name``; guard «уже загружено» (``_existing_demo_seed_marker``)
+# сверяется с этими же константами, поэтому переименование шаблона имени
+# больше не может молча отключить guard: маркер один, билдеры одни.
+_DEMO_FILE_PREFIX = f"demo-{DEMO_PLAN_MARKER.lower()}-"
+_DEMO_BATCH_PREFIX = f"{DEMO_PLAN_MARKER}: {_DEMO_FILE_PREFIX}"
+
+
+def _demo_filename(plan_name: str, day: str) -> str:
+    """Имя xlsx-файла демо-плана: префикс демо + план + день снятия."""
+    return f"{_DEMO_FILE_PREFIX}{plan_name}-{day}.xlsx"
+
+
+def _demo_batch_name(filename: str) -> str:
+    """Имя release-batch по имени файла демо-плана (тот же префикс, T-11)."""
+    return f"{DEMO_PLAN_MARKER}: {filename.rsplit('.', 1)[0]}"
+
+# Склад готовой продукции: на него сид кладёт витрину готовой продукции
+# ламинации. Остатки под незакрытые позиции сюда не ложатся (T-10): выдача
+# первой стадии ищет предшествующий склад маршрута, а не конечный транзит.
 FINISHED_STOCK_SECTION_CODE = "FINISHED_STOCK"
 
 # Все производственные участки доски, которые демо обязано оживить. Шесть из
@@ -2096,14 +2116,17 @@ _ROW_GROUPS: tuple[tuple[str, tuple[dict[str, object], ...]], ...] = (
     ("lamination", LAMINATION_PLAN_ROWS),
 )
 
-#: Круг участков каждой группы прогона. Парные артикулы идут по кругу нижних
-#: участков, а незакрытые строки никуда не едут: у них нет заданий, и круг для
-#: них не спрашивается.
+#: Круг участков каждой группы прогона. Обе стороны каждой пары парных
+#: артикулов останавливаются на анодировании (T-14) — как у пар анодирования:
+#: иначе партнёры уезжают на разные стадии (например, ЮП-2695 на пилу), и на
+#: печати участка пара не сходится. Непарный вариант и незакрытые строки
+#: этот круг не получают: непара — самостоятельная строка, а у незакрытых
+#: нет заданий.
 _GROUP_TARGET_SECTIONS: dict[str, tuple[str, ...]] = {
     "run": DEMO_RUN_SECTION_CODES,
     "prep": DEMO_PREP_SECTION_CODES,
     "anod": DEMO_ANOD_SECTION_CODES,
-    "pair": DEMO_RUN_SECTION_CODES,
+    "pair": DEMO_ANOD_SECTION_CODES,
     "unpaired": DEMO_RUN_SECTION_CODES,
     "pending": DEMO_RUN_SECTION_CODES,
     "prep_stage": DEMO_PREP_SECTION_CODES,
@@ -2568,55 +2591,140 @@ async def _import_pending_stock(
     db: AsyncSession,
     *,
     positions: Sequence[PlanPosition],
-    section: Section,
     actor: User,
 ) -> dict[str, int]:
-    """Заводит остатки на складе готовой продукции под незакрытые позиции.
+    """Заводит остатки под незакрытые позиции ключом выдачи первой стадии.
 
-    Позиция с нулевым остатком — мёртвая строка плана: взять её в работу нечем,
-    и демо-стенд на таком плане обрывается на первом же клике оператора. Поэтому
-    для всех позиций, оставленных в состояниях ``draft``/``approved``, сид
-    импортирует остаток доменным путём остатков — тем же, что и форма «Импорт
-    остатков», а не прямыми проводками: остаток должен попасть и в проводки, и в
-    историю импортов остатков.
+    Позиция с невыдаваемым остатком — мёртвая строка плана: взять её в работу
+    нечем, и демо-стенд на таком плане обрывается на первом же клике оператора.
+    Поэтому для всех позиций, оставленных в состояниях ``draft``/``approved``,
+    сид импортирует остаток доменным путём остатков — тем же, что и форма
+    «Импорт остатков», а не прямыми проводками: остаток должен попасть и в
+    проводки, и в историю импортов остатков.
 
-    Остаток ложится на свой артикул и свой габарит позиции: баланс ключуется
-    ``product + section + dimensions`` (ADR-0001), и остаток другого размера
-    выдаче не найдётся.
+    Ключ остатка — ровно тот, по которому выдача первой производственной
+    стадии ищет материал (T-10):
+
+    * секция — предшествующий склад маршрута: последний складской этап раньше
+      первого производственного. После релиза его же выберет
+      ``_find_preceding_stock_line``, но в момент пре-сида строк внутреннего
+      плана у позиции ещё нет, поэтому склад берётся из этапов маршрута;
+    * габарит — входной габарит позиции (``position_dimensions_for_task``),
+      он же габарит заданий до трансформирующего этапа;
+    * количество — входное (``input_quantity``, а не выходной ``quantity``):
+      именно оно стоит в плане первой задачи (``raw_input_quantity_for``);
+      у позиции без входа — её количество;
+    * признак операций — операции этапов до первой производственной стадии
+      включительно по предыдущему этапу, как вход этапа в подборе выдачи.
+      У демо-маршрутов перед первой стадией только транзитный склад, поэтому
+      это явный ``[]``: пустая ячейка импорта (``completed_operations_raw=""``)
+      превращается импортом в ``[]``, а умолчание ``None`` — в «не
+      зафиксировано», и такой остаток выдача не списывает.
     """
     if not positions:
         return {"items": 0, "imported": 0}
-    items: list[RemainderItem] = []
-    for index, position in enumerate(positions, start=1):
+
+    route_ids = {position.route_id for position in positions if position.route_id is not None}
+    stages_by_route: dict[int, list[RouteStage]] = {route_id: [] for route_id in route_ids}
+    if route_ids:
+        for stage in (
+            await db.scalars(
+                select(RouteStage)
+                .where(RouteStage.route_id.in_(route_ids))
+                .order_by(RouteStage.route_id, RouteStage.sequence)
+            )
+        ).all():
+            stages_by_route[stage.route_id].append(stage)
+    section_ids = {
+        stage.effective_section_id
+        for stages in stages_by_route.values()
+        for stage in stages
+        if stage.effective_section_id is not None
+    }
+    sections = (
+        {
+            section.id: section
+            for section in (await db.scalars(select(Section).where(Section.id.in_(section_ids)))).all()
+        }
+        if section_ids
+        else {}
+    )
+
+    items_by_section: dict[int, list[RemainderItem]] = {}
+    for position in positions:
+        if position.route_id is None:
+            raise RuntimeError(
+                f"{position.source_sku}: маршрут не назначен — пре-сиду незакрытой "
+                "позиции некуда положить остаток"
+            )
+        stages = stages_by_route[position.route_id]
+        first_production_index: int | None = None
+        for index, stage in enumerate(stages):
+            section = sections.get(stage.effective_section_id or -1)
+            if section is not None and section.type == SECTION_TYPE_PRODUCTION:
+                first_production_index = index
+                break
+        if first_production_index is None:
+            raise RuntimeError(
+                f"{position.source_sku}: в маршруте нет производственной стадии — "
+                "пре-сиду незакрытой позиции некуда положить остаток"
+            )
+        source_section: Section | None = None
+        for stage in reversed(stages[:first_production_index]):
+            section = sections.get(stage.effective_section_id or -1)
+            if section is not None and section.type in STOCK_TYPES:
+                source_section = section
+                break
+        if source_section is None:
+            raise RuntimeError(
+                f"{position.source_sku}: перед первой производственной стадией нет "
+                "склада-источника — пре-сиду незакрытой позиции некуда положить остаток"
+            )
+        previous_sequence = stages[first_production_index - 1].sequence if first_production_index else 0
+        input_ops = await completed_operations_through_stage(
+            db, route_id=position.route_id, through_sequence=previous_sequence
+        )
+        quantity = position.input_quantity if position.input_quantity is not None else position.quantity
         dimensions = position_dimensions_for_task(position)
-        items.append(
+        section_items = items_by_section.setdefault(source_section.id, [])
+        section_items.append(
             RemainderItem(
-                source_row_number=index,
+                source_row_number=len(section_items) + 1,
                 sku=position.source_sku,
-                quantity=float(position.quantity),
+                quantity=float(quantity),
                 comment=f"{DEMO_PLAN_MARKER}: остаток под незакрытую позицию #{position.id}",
                 product_id=position.product_id,
                 product_name=position.source_name,
                 status="valid",
                 errors=[],
                 raw_values=[],
+                completed_operations_raw="" if not input_ops else None,
+                completed_stages=[
+                    {"operation_code": code, "operation_name": code} for code in input_ops
+                ],
                 dimensions=dimensions,
                 dimensions_label=format_dimensions(dimensions),
             )
         )
-    result = await apply_remainders_import(
-        db,
-        location_id=section.id,
-        items=items,
-        user=actor,
-        skip_invalid=False,
-        sheet_name=f"{DEMO_PLAN_MARKER}: остатки незакрытых позиций",
-    )
-    if not result.success:
-        raise RuntimeError(
-            f"Импорт остатков под незакрытые позиции не прошёл: {result.errors[:5]}"
+
+    total_items = 0
+    imported = 0
+    for section_id, items in items_by_section.items():
+        result = await apply_remainders_import(
+            db,
+            location_id=section_id,
+            items=items,
+            user=actor,
+            skip_invalid=False,
+            sheet_name=f"{DEMO_PLAN_MARKER}: остатки незакрытых позиций",
         )
-    return {"items": len(items), "imported": result.imported_count}
+        if not result.success:
+            raise RuntimeError(
+                f"Импорт остатков под незакрытые позиции не прошёл: {result.errors[:5]}"
+            )
+        total_items += len(items)
+        imported += result.imported_count
+    return {"items": total_items, "imported": imported}
 
 
 def _daily_plan_specs(tasks: list[WorkTask], today: date) -> list[tuple[date, list[int]]]:
@@ -2724,6 +2832,75 @@ def _progress_mode(index: int, total: int) -> str:
         edge += share
         if ratio < edge:
             return name
+
+
+#: Группы прогона с парным прогрессом: стороны фактической пары держат один
+#: режим (``_pair_keys_for`` строит ключ пары, ``_pair_progress_modes``
+#: распределяет по нему). Единственное место этого множества: его читают
+#: построение плана (``_build_plan_demo`` — передавать ли ключи пар в прогон),
+#: ключ пары (``_pair_keys_for`` — валидация группы) и тесты-дожиматели,
+#: которым иначе пришлось бы держать дубль словаря парных групп.
+PAIR_PROGRESS_GROUPS = frozenset({"anod", "pair"})
+
+
+def _pair_progress_modes(pair_keys: Sequence[Hashable]) -> list[str]:
+    """Режимы прогресса парной группы — по фактической паре, а не по индексу.
+
+    Ключ пары задаёт вызывающий контекст (``_pair_keys_for``): строки одной
+    пары несут одинаковый ключ, поэтому обе стороны держат один режим, а
+    единицы нумеруются по порядку первого появления ключа в группе.
+    Индекс единицы среди единиц группы идёт в те же бакеты, но
+    ``_progress_mode(0, N)`` даёт ``done``, а пара в done не печатается:
+    закрытая сторона даёт ``work_left=0`` на целевой стадии, и печатный лист
+    пару не сводит. Поэтому для парных групп ``done`` явным правилом
+    заменяется на ``partial``; глобальная ``_progress_mode`` для остальных
+    групп не меняется.
+
+    Группировка по индексу позиции (``index // 2``) здесь неверна: в срезе
+    anod-группы порядок строк ``[ЮП-2974, ЮП-2256 спанбонд, ЮП-2256 стрейч]``
+    стыковал чужую одиночную строку с чужой парой и разводил стороны пары
+    по разным единицам.
+    """
+    unit_index_by_key: dict[Hashable, int] = {}
+    unit_indexes: list[int] = []
+    for key in pair_keys:
+        if key not in unit_index_by_key:
+            unit_index_by_key[key] = len(unit_index_by_key)
+        unit_indexes.append(unit_index_by_key[key])
+    unit_total = len(unit_index_by_key)
+    modes: list[str] = []
+    for unit_index in unit_indexes:
+        mode = _progress_mode(unit_index, unit_total)
+        modes.append("partial" if mode == "done" else mode)
+    return modes
+
+
+def _pair_keys_for(group_name: str, positions: Sequence[PlanPosition]) -> list[Hashable]:
+    """Ключ фактической пары каждой позиции парной группы.
+
+    ``anod``: пара — один SKU (две строки одного артикула в группе); одиночная
+    строка без партнёра в наборе получает собственный ключ и потому свою
+    единицу. ``pair``: пара — запись ``PAIR_NORMS``, содержащая SKU позиции
+    (канонически упорядоченная пара артикулов); позиция без такой записи —
+    одиночная единица по собственному индексу, чтобы не стыковать её с чужой
+    парой. Партнёры по фикстуре идут соседями, но ключом является сама пара
+    из ``PAIR_NORMS``, а не соседство позиций.
+    """
+    if group_name not in PAIR_PROGRESS_GROUPS:
+        raise RuntimeError(f"Группа {group_name!r} не парная: ключ пары для неё не строится")
+    if group_name == "anod":
+        return [str(position.source_sku) for position in positions]
+    # Осталась единственная группа из PAIR_PROGRESS_GROUPS — «pair».
+    pair_by_sku: dict[str, tuple[str, str]] = {}
+    for sku_a, sku_b, _length_m, _per_hanger in PAIR_NORMS:
+        canonical = (sku_a, sku_b) if sku_a <= sku_b else (sku_b, sku_a)
+        pair_by_sku[sku_a] = canonical
+        pair_by_sku[sku_b] = canonical
+    keys: list[Hashable] = []
+    for index, position in enumerate(positions):
+        pair = pair_by_sku.get(str(position.source_sku))
+        keys.append(pair if pair is not None else ("single", index))
+    return keys
 
 
 def _whole_pieces(value: Decimal) -> Decimal:
@@ -2851,6 +3028,7 @@ async def _run_route_progress(
     actor_id: int,
     scrap_policy,
     start: datetime,
+    pair_keys: Sequence[Hashable] | None = None,
 ) -> dict[str, object]:
     """Прогнать позиции по маршруту до назначенного участка.
 
@@ -2862,6 +3040,11 @@ async def _run_route_progress(
     stats: dict[str, object] = {"stages": 0, "completed": 0, "partial": 0, "issued": 0, "skipped": []}
     action = await action_journal_service.log(db, action_type="seed_demo_packing_plan")
     total = len(positions)
+    if pair_keys is not None and len(pair_keys) != total:
+        raise RuntimeError(
+            f"Ключей пар {len(pair_keys)} на {total} позиций: режим пары не определён"
+        )
+    pair_modes = _pair_progress_modes(pair_keys) if pair_keys is not None else None
     for index, position in enumerate(positions):
         rows = await _position_task_rows(db, position.id)
         target_section_id = _target_section_for(index, target_order, {row[3].id for row in rows})
@@ -2869,7 +3052,7 @@ async def _run_route_progress(
             stats["skipped"].append(f"{position.source_sku}#pos{position.id}: нет демо-участка в маршруте")
             continue
         stop_index = next((i for i, row in enumerate(rows) if row[3].id == target_section_id), None)
-        mode = _progress_mode(index, total)
+        mode = pair_modes[index] if pair_modes is not None else _progress_mode(index, total)
         try:
             carry: Decimal | None = None
             for stage_index, (task, line, stage, _section) in enumerate(rows[: stop_index + 1]):
@@ -2978,9 +3161,17 @@ async def _run_route_progress(
                 )
                 # Брак ~1 % выданного, но не меньше штуки: он виден в колонках
                 # доски и означает «в работе». Больше остатка годных — нельзя.
+                # Но только на последней производственной стадии: если после
+                # стоп-стадии есть следующая производственная задача, брак
+                # урезает good, а она закрывается по processed-входу и уже
+                # никогда не доберёт свой план (T-12: пила недополучала 1–4 шт).
+                has_downstream_production = any(
+                    downstream_section.type == SECTION_TYPE_PRODUCTION
+                    for _task, _line, _stage, downstream_section in rows[stop_index + 1 :]
+                )
                 defect = (
                     Decimal(0)
-                    if split_arrival
+                    if split_arrival or has_downstream_production
                     else min(
                         _whole_pieces(issued - good),
                         max(_whole_pieces(issued * Decimal("0.01")), Decimal(1)),
@@ -3181,6 +3372,20 @@ async def _build_plan_demo(
             raise RuntimeError(f"{position.source_sku}: неположительная своя норма {own_norm!r}")
         payload = dict(position.source_payload or {})
         payload["quantity_per_hanger"] = int(own_norm)
+        # Своя норма делает позицию одиночной: снапшот пары, который импорт
+        # успел записать по соседним строкам, помечаем неактуальным (T-17).
+        # Иначе payload утверждает одновременно «пара resolved, N=30» и
+        # собственный override, и корректность держится только на приоритете
+        # резолверов (backend и фронт берут override первее снапшота).
+        pair_marker = payload.get("product_pair")
+        if isinstance(pair_marker, dict) and pair_marker.get("resolved") is True:
+            payload["product_pair"] = {
+                **pair_marker,
+                "resolved": False,
+                "reason": "override_own_norm",
+                "quantity_per_hanger": None,
+                "source": None,
+            }
         # Присваивание, а не мутация: JSONB in-place правки не видит.
         position.source_payload = payload
 
@@ -3210,7 +3415,7 @@ async def _build_plan_demo(
         production_plan_id=plan_id,
         positions=releasable,
         batch_type=ReleaseBatchType.manual,
-        name=f"{DEMO_PLAN_MARKER}: {filename.rsplit('.', 1)[0]}",
+        name=_demo_batch_name(filename),
     )
     await release_batch(db, int(batch["id"]))
     await db.flush()
@@ -3229,6 +3434,17 @@ async def _build_plan_demo(
                     actor_id=actor.id,
                     scrap_policy=scrap_policy,
                     start=start,
+                    # Парные группы распределяют прогресс по фактическому
+                    # ключу пары, который строит вызывающий контекст (T-14 —
+                    # товарные пары из PAIR_NORMS, T-14b — SKU anod-пар):
+                    # стороны пары не должны разъезжаться по бакетам, иначе
+                    # done-сторона даёт work_left=0 на ANODIZING и печатный
+                    # лист не сводит.
+                    pair_keys=(
+                        _pair_keys_for(group_name, group_positions)
+                        if group_name in PAIR_PROGRESS_GROUPS
+                        else None
+                    ),
                 )
             )
     return _PlanDemo(
@@ -3246,6 +3462,30 @@ async def _build_plan_demo(
 _ROUTE_PROGRESS_PARTS: list[dict[str, object]] = []
 
 
+async def _existing_demo_seed_marker(db: AsyncSession) -> bool:
+    """Есть ли на БД уже загруженное этим сидером демо (T-11).
+
+    Признак — не имя плана (импорт именует его «Import …» по листу) и не дата
+    в имени файла, а два префикса, которые пишет сам сидер: имя release-batch
+    в ``_build_plan_demo`` (строит ``_demo_batch_name``) и имя import-файла в
+    ``seed_packing_plan_demo`` (строит ``_demo_filename``). Проверка читает те
+    же константы префиксов (``_DEMO_BATCH_PREFIX`` / ``_DEMO_FILE_PREFIX``),
+    из которых строятся имена, — переименование шаблона не может молча
+    отключить guard. Дата — суффикс после префикса и в проверку не входит.
+    """
+    demo_batch = await db.scalar(
+        select(ReleaseBatch.id).where(ReleaseBatch.name.startswith(_DEMO_BATCH_PREFIX)).limit(1)
+    )
+    if demo_batch is not None:
+        return True
+    demo_file = await db.scalar(
+        select(ImportFile.id)
+        .where(ImportFile.original_filename.startswith(_DEMO_FILE_PREFIX))
+        .limit(1)
+    )
+    return demo_file is not None
+
+
 async def seed_packing_plan_demo(
     db: AsyncSession,
     *,
@@ -3259,6 +3499,12 @@ async def seed_packing_plan_demo(
 
     ``reset=True`` сносит всю оперативку (как ``db:seed --force``) и собирает
     демо-набор заново, поэтому результат детерминирован и повторяем.
+
+    ``reset=False`` (CLI ``--keep``) — только первый сид на БД, где демо ещё
+    нет: если демо уже загружено (см. ``_existing_demo_seed_marker``), сид
+    громко отказывается до любых записей, иначе повторный запуск задвоил бы
+    планы, позиции, задания, дневные планы и остатки (B6/T-11). Пересборка
+    демо — повторным запуском без ``--keep``.
 
     Плана три, и у каждого свой шаблон импорта:
 
@@ -3303,6 +3549,12 @@ async def seed_packing_plan_demo(
     )
     if not plan_rows and not stage_rows and not lam_rows:
         raise RuntimeError("Список строк демо-плана пуст")
+    if not reset and await _existing_demo_seed_marker(db):
+        raise RuntimeError(
+            "Демо «Участков» уже загружено на этой БД: повторный запуск с ключом --keep "
+            "задвоил бы планы, позиции, задания, дневные планы и остатки. "
+            "Перезапустите сид без ключа --keep, чтобы пересобрать демо с нуля."
+        )
     _ROUTE_PROGRESS_PARTS.clear()
     stats: dict[str, object] = {}
     if reset:
@@ -3390,7 +3642,7 @@ async def seed_packing_plan_demo(
                 db,
                 plan_rows=plan_rows,
                 group_of_row=_row_group,
-                filename=f"demo-{DEMO_PLAN_MARKER.lower()}-packing-plan-{day}.xlsx",
+                filename=_demo_filename("packing-plan", day),
                 content=_plan_workbook(plan_rows),
                 column_mapping=None,
                 profile_id=profiles[DEMO_ROUTE_PROFILE_CODE].id,
@@ -3420,7 +3672,7 @@ async def seed_packing_plan_demo(
                 db,
                 plan_rows=stage_rows,
                 group_of_row=lambda _row: "prep_stage",
-                filename=f"demo-{DEMO_PLAN_MARKER.lower()}-prep-stage-plan-{day}.xlsx",
+                filename=_demo_filename("prep-stage-plan", day),
                 content=_prep_stage_workbook(stage_rows),
                 column_mapping=template.column_mapping,
                 profile_id=profiles[DEMO_PREP_STAGE_PROFILE_CODE].id,
@@ -3445,7 +3697,7 @@ async def seed_packing_plan_demo(
                 db,
                 plan_rows=lam_rows,
                 group_of_row=_row_group,
-                filename=f"demo-{DEMO_PLAN_MARKER.lower()}-lamination-plan-{day}.xlsx",
+                filename=_demo_filename("lamination-plan", day),
                 content=_plan_workbook(lam_rows),
                 column_mapping=lamination_template.column_mapping,
                 profile_id=profiles[DEMO_LAMINATION_PROFILE_CODE].id,
@@ -3481,7 +3733,6 @@ async def seed_packing_plan_demo(
     stats["pending_stock"] = await _import_pending_stock(
         db,
         positions=pending_positions,
-        section=finished_stock,
         actor=actor,
     )
     if lam_rows:

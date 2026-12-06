@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import {
   apiAddRemainder,
+  apiEnsureCatalogProduct,
   apiGetProductBySku,
   apiGetSectionByCode,
   apiGetStockBalances,
@@ -119,6 +120,19 @@ test.describe("@ui План подготовительного участка: �
 
     // ── ШАГ 1. Артикул в справочнике сырья ────────────────────────────────
     await ensureE2ECatalogViaUI(page);
+    // `ensureE2ECatalogViaUI` создаёт только ЮП-3270/2083, а сценарию нужен
+    // ЮП-009: без этого шага на чистой БД спека падала на `apiGetProductBySku`
+    // (T-25), а в ярусе «везло» через артикул соседней спеки. Данные
+    // принадлежат тесту (frontend/e2e/AGENTS.md §7) — создаём свой артикул
+    // тем же вызовом, что `single-line-cycle.spec.ts`.
+    await apiEnsureCatalogProduct({
+      sku: E2E_SKU,
+      name: "Уголок 15*15",
+      lengthsMm: [NORMAL_LENGTH_MM],
+      rawLengthMm: 3050,
+      perimeterMm: 60,
+      mountWidthMm: 15,
+    });
     const product = await apiGetProductBySku(E2E_SKU);
     console.log(`[step1] артикул ${E2E_SKU} → id=${product.id}`);
 

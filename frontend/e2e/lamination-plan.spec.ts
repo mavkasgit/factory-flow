@@ -164,8 +164,13 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
     await expect(gpRow.getByTestId("plan-preview-errors")).toHaveCount(0);
     await expect(gpRow.getByTestId("plan-preview-quantity")).toHaveText(/^100\b/);
     await expect(gpRow.getByTestId("plan-preview-quantity")).not.toContainText("105");
-    // Ни одного предупреждения, в том числе про подвес.
-    await expect(gpRow.getByTestId("plan-preview-warnings")).toHaveCount(0);
+    // Предупреждение `hangers_not_counted` обязательно (ADR-0085): подвес —
+    // оснастка анодирования, а в маршруте ламинации анодирования нет. Поэтому
+    // норма не считается вовсе (в позицию уйдёт null — проверка по API ниже),
+    // и оператор видит это предупреждением, а не тихим округлением.
+    await expect(gpRow.getByTestId("plan-preview-warnings")).toContainText(
+      "Подвесы не считаются",
+    );
 
     // П/ф: цвет «018» → «Дуб натуральный», без сверловки, пилы и упаковки.
     const pfRouteCell = pfRow.getByTestId("plan-preview-route");
@@ -218,7 +223,13 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
     expect(pfPosition, "нет позиции П/ф из строки 6").toBeTruthy();
     expect(byRow.has(7), "строка с неизвестным цветом создала позицию").toBe(false);
     expect(Number(gpPosition!.quantity), "количество ГП округлено на подвесы").toBe(100);
-    expect(gpPosition!.quantity_per_hanger, "норма подвеса не доехала до позиции").toBe(7);
+    // Норма подвеса без анодирования не существует (ADR-0085): ручная норма 7
+    // из сетапа сюда не доезжает — маршрут ламинации не анодирует, поэтому
+    // позиция несёт null, а количество выше осталось ровно 100 шт.
+    expect(
+      gpPosition!.quantity_per_hanger,
+      "норма подвеса посчитана в маршруте без анодирования",
+    ).toBeNull();
 
     expect(gpPosition!.route_id, "у позиции ГП нет маршрута").toBeTruthy();
     expect(pfPosition!.route_id, "у позиции П/ф нет маршрута").toBeTruthy();

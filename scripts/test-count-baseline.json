@@ -2,7 +2,7 @@
   "sources": {
     "backend": {
       "collector": "pytest --collect-only -q",
-      "total": 3090,
+      "total": 3101,
       "by_file": {
         "tests/reversal/test_action_compensator.py": 15,
         "tests/reversal/test_actions_column_values.py": 5,
@@ -110,7 +110,7 @@
         "tests/test_imports_simulate_api.py": 6,
         "tests/test_integrity_invariants.py": 1,
         "tests/test_internal_notifications.py": 22,
-        "tests/test_lamination_plan_demo_seeder.py": 6,
+        "tests/test_lamination_plan_demo_seeder.py": 7,
         "tests/test_lamination_plan_import.py": 49,
         "tests/test_lamination_section.py": 4,
         "tests/test_lamination_spg_seed.py": 3,
@@ -129,7 +129,8 @@
         "tests/test_notifications_break_glass.py": 2,
         "tests/test_operation_not_recognized.py": 6,
         "tests/test_output_rows.py": 6,
-        "tests/test_packing_plan_demo_seeder.py": 75,
+        "tests/test_packing_plan_demo_mutating.py": 9,
+        "tests/test_packing_plan_demo_seeder.py": 74,
         "tests/test_packing_sawing_ops.py": 19,
         "tests/test_pagination_default_200.py": 3,
         "tests/test_photo_copy.py": 4,
@@ -152,7 +153,7 @@
         "tests/test_position_release_after_import.py": 2,
         "tests/test_position_remainders.py": 10,
         "tests/test_position_route_batch_292.py": 10,
-        "tests/test_prep_stage_plan_import.py": 16,
+        "tests/test_prep_stage_plan_import.py": 17,
         "tests/test_prep_stock_seed.py": 17,
         "tests/test_product_1c_codes.py": 4,
         "tests/test_product_1c_skipped.py": 5,
@@ -262,7 +263,7 @@
         "tests/test_task_spg_available_ops_axis.py": 3,
         "tests/test_transfer_budget_consistency.py": 4,
         "tests/test_transfer_bulk_stock_lines_299.py": 5,
-        "tests/test_transfer_dimensions.py": 27,
+        "tests/test_transfer_dimensions.py": 28,
         "tests/test_transfer_history_selectin_295.py": 5,
         "tests/test_transferable_module.py": 4,
         "tests/test_transfers_history.py": 12,
@@ -533,5 +534,5 @@
       }
     }
   },
-  "updated": "2026-12-02"
+  "updated": "2026-12-07"
 }

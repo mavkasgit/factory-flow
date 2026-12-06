@@ -870,12 +870,16 @@ export async function completeBoardTasksViaBulkUI(page: Page, sku: string): Prom
 }
 
 /** Заголовок, по которому видно, что маршрут смонтировался. */
-type RouteUrl = "/transfers" | "/section-tasks" | "/spg";
+type RouteUrl = "/transfers" | "/section-tasks" | "/spg" | "/planning" | "/execution";
 
 const ROUTE_HEADINGS: Record<RouteUrl, string> = {
   "/transfers": "Передачи между ГХП",
   "/section-tasks": "Участки",
   "/spg": "Группы хранения и производства",
+  // Фактические `<h1 className="page-title">` страниц: `PlanPage.tsx` («План»)
+  // и `ExecutionTable.tsx` («Контроль выполнения», рендерит `ExecutionPage`).
+  "/planning": "План",
+  "/execution": "Контроль выполнения",
 };
 
 /**

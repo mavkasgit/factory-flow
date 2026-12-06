@@ -21,17 +21,19 @@
 
 Тяжёлый доменный прогон делается один раз на модуль (фикстура ``demo_seed``),
 а проверки по нему разложены по свойствам: маршрут и прогресс, операции
-участков, пара анодирования, норма подвеса, незакрытые позиции, второй план,
-дневные планы с повторным прогоном. Свойства, которые проверяет один и тот же
-срез, живут в одном тесте — иначе они гоняли бы общий запрос и сид по второму
-разу ради того же результата.
+участков, пара анодирования, норма подвеса, незакрытые позиции и второй план.
+Свойства, которые проверяет один и тот же срез, живут в одном тесте — иначе они
+гоняли бы общий запрос и сид по второму разу ради того же результата. Этот
+модуль срез только читает: тесты, которые его мутируют (повторный сид,
+approve/release/выдача незакрытых позиций), живут в
+``test_packing_plan_demo_mutating.py`` со своей фикстурой среза, чтобы
+результат не зависел от порядка тестов в файле.
 
 Прогон: ``pwsh -NoProfile -File scripts/test-run.ps1 --full tests/test_packing_plan_demo_seeder.py``.
 """
 
 from __future__ import annotations
 
-import json
 import re
 from collections import Counter
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -43,7 +45,6 @@ from types import SimpleNamespace
 import pytest
 import pytest_asyncio
 from app.api.routes.production_plans import ALL_POSITIONS_PLANNING_STATUSES
-from app.core.config import settings
 from app.models.daily_plan import DailyPlan, DailyPlanItem
 from app.models.internal_plan import SectionPlanLine
 from app.models.product import Product, ProductLength
@@ -69,6 +70,7 @@ from app.seeds.seeders.packing_plan_demo_seeder import (
     PACKING_PLAN_ROWS,
     PAIR_ARTICLE_ROWS,
     PAIR_NORMS,
+    PAIR_PROGRESS_GROUPS,
     PENDING_PLAN_ROWS,
     PREP_PLAN_ROWS,
     PREP_STAGE_PLAN_ROWS,
@@ -76,6 +78,8 @@ from app.seeds.seeders.packing_plan_demo_seeder import (
     _daily_plan_specs,
     _fold_row_groups,
     _lifecycle_of,
+    _pair_keys_for,
+    _pair_progress_modes,
     _plan_workbook,
     _prep_stage_workbook,
     _progress_mode,
@@ -83,7 +87,6 @@ from app.seeds.seeders.packing_plan_demo_seeder import (
     _target_section_for,
     seed_packing_plan_demo,
 )
-from app.services.daily_plan_service import TERMINAL_TASK_STATUSES
 from app.services.excel_import import parse_factory_plan_workbook
 from app.services.plan_position_hanger import (
     position_dimensions_for_task,
@@ -99,6 +102,20 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests import dbcleaner
+from tests.helpers.packing_demo import (
+    DEMO_SLICE_ROWS,
+    DEMO_STAGE_SLICE_ROWS,
+    _balance_at_key,
+    _count,
+    _demo_sections,
+    _dimensions_key,
+    _fold_rows,
+    _opening_rows,
+    _position_production_tasks,
+    _positions,
+    _route_source_section_id,
+    _slice_positions,
+)
 
 #: Срез демо-сида закоммичен один раз на модуль и только читается —
 #: dbcleaner'у тут откатывать нечего (`Null`).
@@ -186,39 +203,6 @@ def _plan_sheet() -> tuple[list[str], list[list[object]]]:
     return headers, data
 
 
-
-async def _demo_sections(session) -> dict[str, Section]:
-    """Участки демо по коду; падение здесь = не засеян справочник, а не пустой тест."""
-    rows = (
-        await session.scalars(select(Section).where(Section.code.in_(DEMO_SECTION_CODES)))
-    ).all()
-    sections = {section.code: section for section in rows}
-    assert set(sections) == set(DEMO_SECTION_CODES), f"не засеяны участки демо: {sorted(sections)}"
-    return sections
-
-
-async def _positions(session, plan_id: int) -> list[PlanPosition]:
-    return list(
-        (
-            await session.scalars(
-                select(PlanPosition)
-                .where(PlanPosition.production_plan_id == plan_id)
-                .order_by(PlanPosition.id)
-            )
-        ).all()
-    )
-
-async def _demo_plans(session) -> list[ProductionPlan]:
-    """Оба набора демо-плана в порядке сида: упаковочный, затем подготовительный."""
-    return list((await session.scalars(select(ProductionPlan).order_by(ProductionPlan.id))).all())
-
-
-async def _slice_positions(session, plan_index: int = 0) -> list[PlanPosition]:
-    """Позиции среза по индексу набора плана — готовый список для проверок."""
-    return await _positions(session, (await _demo_plans(session))[plan_index].id)
-
-
-
 async def _position_section_ids(session, position_id: int) -> list[int]:
     """Участки, через которые позиция проходит по своему маршруту."""
     return list(
@@ -230,6 +214,7 @@ async def _position_section_ids(session, position_id: int) -> list[int]:
             )
         ).all()
     )
+
 
 async def _expected_color_ops(session) -> dict[str, str]:
     """Операция анодирования, которую правило разбора даёт каждому цвету фикстуры.
@@ -272,12 +257,6 @@ async def _balances_by_key(
     return totals
 
 
-def _dimensions_key(dimensions: dict | None) -> str:
-    """Габарит в виде ключа словаря: JSONB-поля не хешируются, а совпадение по
-    значению должно быть точным — остаток другого размера выдаче не подойдёт."""
-    return json.dumps(dimensions, sort_keys=True, ensure_ascii=False)
-
-
 async def _target_task(session, position_id: int, section_id: int) -> WorkTask:
     """Задание участка по позиции плана — то, что видно на доске этого участка."""
     task = await session.scalar(
@@ -290,13 +269,6 @@ async def _target_task(session, position_id: int, section_id: int) -> WorkTask:
     )
     assert task is not None, f"у позиции {position_id} нет задания на участке {section_id}"
     return task
-
-
-async def _count(session, model, *where) -> int:
-    statement = select(func.count()).select_from(model)
-    for clause in where:
-        statement = statement.where(clause)
-    return await session.scalar(statement) or 0
 
 
 async def _demo_product_lengths(session, rows: Sequence[Mapping[str, object]]) -> dict[str, float]:
@@ -336,28 +308,6 @@ def _prep_rows_by_section() -> dict[str, tuple[dict[str, object], ...]]:
         "PRESSING": PREP_PLAN_ROWS[1::3],
         "SHOT_BLAST": PREP_PLAN_ROWS[2::3],
     }
-
-
-def _fold_rows(rows: Sequence[Mapping[str, object]]) -> list[list[Mapping[str, object]]]:
-    """Свернуть строки листа в группы — так же, как это делает импорт (ADR-0003).
-
-    Единица импорта — группа строк с объединённой ячейкой входа, а не строка:
-    открывающая строка задаёт вход, а каждая следующая без своего входного
-    количества становится ещё одним выходом той же позиции. Признак
-    продолжения — ``input_continuation``, ровно тот же, что и в сидере.
-    """
-    groups: list[list[Mapping[str, object]]] = []
-    for row in rows:
-        if row.get("input_continuation") and groups:
-            groups[-1].append(row)
-        else:
-            groups.append([row])
-    return groups
-
-
-def _opening_rows(rows: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
-    """Открывающая строка каждой группы: позиция импорта создаётся ею."""
-    return [group[0] for group in _fold_rows(rows)]
 
 
 def _released(rows: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
@@ -419,41 +369,6 @@ def _expected_stage_tasks_by_section(rows: Sequence[Mapping[str, object]]) -> di
 
 
 # ─── 0. Срез фикстуры и доменный прогон ─────────────────────────────────────
-
-#: Срез фикстуры первого плана: строки, покрывающие все виды строк —
-#: сверловку, пресс (гребёнку), дробеструй, базовую упаковочную группу (пилу),
-#: повтор артикула, пару анодирования, обе пары артикулов, оба незакрытых
-#: состояния и непарный вариант пары. Полный датасет (107 строк) в тестах не
-#: гоняется: форму защищают DB-free проверки, а доменный путь — импорт →
-#: approve → release → маршрут → задания → дневные планы — срез. Порядок строк
-#: внутри блока подготовки — контракт: тройка «сверловка → пресс → дробеструй»
-#: расходится по участкам круговым разбором, а повторный артикул встаёт
-#: четвёртым и снова попадает на сверловку — отдельным заданием.
-DEMO_SLICE_ROWS: tuple[dict[str, object], ...] = (
-    PREP_PLAN_ROWS[0],  # ALS1288, «сверло» → DRILLING
-    PREP_PLAN_ROWS[4],  # АТ-6324, «гребенка» → PRESSING / PRESS_COMB
-    PREP_PLAN_ROWS[2],  # ALS1290, пустая операция → SHOT_BLAST
-    PREP_PLAN_ROWS[3],  # повторный ALS1288 → отдельное задание DRILLING
-    PACKING_PLAN_ROWS[1],  # базовая упаковочная группа (ГП) → SAWING
-    PACKING_PLAN_ROWS[0],  # одинокая строка артикула пары (2616, 300) → своя норма
-    ANOD_PAIR_ROWS[2],  # ЮП-2974 «П/ф» → ANODIZING, бакет «закрыто»
-    ANOD_PAIR_ROWS[0],  # ЮП-2256 спанбонд → ANODIZING, бакет «в работе»
-    ANOD_PAIR_ROWS[1],  # ЮП-2256 стрейч → ANODIZING, бакет «выдано»
-    *PAIR_ARTICLE_ROWS,  # обе пары артикулов: своя норма подвеса у каждой позиции
-    *PENDING_PLAN_ROWS,  # неутверждённые и утверждённые без релиза
-    *UNPAIRED_PAIR_ROWS,  # непарный вариант пары: свои наименования, та же норма
-)
-
-#: Срез второго плана: по строке на каждый вариант маршрута подготовительного
-#: профиля (#313) плюс обе незакрытые позиции второго листа.
-DEMO_STAGE_SLICE_ROWS: tuple[dict[str, object], ...] = tuple(
-    [row for row in PREP_STAGE_PLAN_ROWS if str(row["operation"]).strip()]
-    + [
-        row
-        for row in PREP_STAGE_PLAN_ROWS
-        if _lifecycle_of(row) != LIFECYCLE_RELEASED
-    ]
-)
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
@@ -1151,6 +1066,7 @@ def test_prep_stage_workbook_parses_back_into_the_fixture_rows() -> None:
         }
         assert row.payload["operation"] == (source["operation"] or None)
 
+
 # ─── 3. Раскладка демо-прогресса ────────────────────────────────────────────
 
 
@@ -1178,6 +1094,57 @@ def test_progress_mode_splits_positions_by_declared_shares() -> None:
 )
 def test_progress_mode_respects_bucket_edges(index: int, total: int, expected: str) -> None:
     assert _progress_mode(index, total) == expected
+
+
+def test_pair_progress_modes_distribute_by_actual_pair_key() -> None:
+    """Пара — единица распределения по фактическому ключу: стороны не разъезжаются (T-14).
+
+    Ключ пары строит вызывающий контекст: ``anod`` — SKU, ``pair`` — пара из
+    ``PAIR_NORMS``. Для двух единиц ``_progress_mode`` дала бы done/issued, но
+    пара в done не печатается — явное правило парной группы заменяет done на
+    partial. Группировка по индексу позиции здесь неверна (spec-ревью T-14b).
+    """
+    # Срез anod по SKU: [ЮП-2974, ЮП-2256, ЮП-2256] — единицы [0,1,1] из 2 →
+    # partial/issued/issued. По index//2 было [0,0,1]: 2974 стыковался с
+    # чужим 2256-спанбондом, а стороны 2256 разъезжались по режимам.
+    assert _pair_progress_modes(["ЮП-2974", "ЮП-2256", "ЮП-2256"]) == [
+        "partial",
+        "issued",
+        "issued",
+    ]
+    # Полный anod-набор (2256/2974/2976 парами подряд) — единицы [0,0,1,1,2,2]
+    # из 3: unit0 done→partial, unit1 (1/3) partial, unit2 issued.
+    assert _pair_progress_modes(
+        ["ЮП-2256", "ЮП-2256", "ЮП-2974", "ЮП-2974", "ЮП-2976", "ЮП-2976"]
+    ) == [
+        "partial",
+        "partial",
+        "partial",
+        "partial",
+        "issued",
+        "issued",
+    ]
+    # Ключ anod — SKU: одиночная строка без партнёра — собственная единица.
+    anod_positions = [
+        SimpleNamespace(source_sku=sku) for sku in ("ЮП-2974", "ЮП-2256", "ЮП-2256")
+    ]
+    assert _pair_keys_for("anod", anod_positions) == ["ЮП-2974", "ЮП-2256", "ЮП-2256"]
+    # Ключ pair — фактическая пара PAIR_NORMS: срез [2604, 2616, 2878, 2695]
+    # идёт единицами [2604↔2616, 2695↔2878] из 2 → partial/partial/issued/issued.
+    pair_positions = [
+        SimpleNamespace(source_sku=sku)
+        for sku in ("ЮП-2604", "ЮП-2616", "ЮП-2878", "ЮП-2695")
+    ]
+    pair_keys = _pair_keys_for("pair", pair_positions)
+    assert pair_keys[0] == pair_keys[1]
+    assert pair_keys[2] == pair_keys[3]
+    assert pair_keys[0] != pair_keys[2]
+    assert _pair_progress_modes(pair_keys) == [
+        "partial",
+        "partial",
+        "issued",
+        "issued",
+    ]
 
 
 # ─── 4. Спецификация дневных планов ──────────────────────────────────────────
@@ -1273,7 +1240,9 @@ _SLICE_GROUP_CODES = {
     "run": DEMO_RUN_SECTION_CODES,
     "prep": DEMO_PREP_SECTION_CODES,
     "anod": DEMO_ANOD_SECTION_CODES,
-    "pair": DEMO_RUN_SECTION_CODES,
+    # Обе стороны каждой пары останавливаются на анодировании (T-14): иначе
+    # ЮП-2695 уезжал на пилу, и пара на печати участка не сходилась.
+    "pair": DEMO_ANOD_SECTION_CODES,
     "unpaired": DEMO_RUN_SECTION_CODES,
 }
 
@@ -1410,6 +1379,23 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
             continue
         assert len(group_positions) == len(live_rows), f"группа {name}: позиций {len(group_positions)}"
         target_ids = [sections[code].id for code in _SLICE_GROUP_CODES[name]]
+        # Парные группы распределяют прогресс по фактической паре, а не по
+        # индексу позиции (T-14 — «pair», T-14b — «anod», spec-ревью). Пересчёт
+        # среза вручную: anod [ЮП-2974, ЮП-2256, ЮП-2256] по ключу SKU даёт
+        # единицы [2974, 2256] из 2 → partial/issued/issued (2974: done→partial,
+        # иначе work_left на ANODIZING равен нулю); pair
+        # [ЮП-2604, ЮП-2616, ЮП-2878, ЮП-2695] по PAIR_NORMS даёт единицы
+        # [2604↔2616, 2695↔2878] из 2 → partial/partial/issued/issued.
+        # Ожидаемые режимы — ассерты этого теста; а вот какие группы парные,
+        # решает сидер (PAIR_PROGRESS_GROUPS), а не дубль словаря здесь:
+        # множество ключей обязано совпадать с константой сидера целиком.
+        pair_modes = {
+            "anod": ["partial", "issued", "issued"],
+            "pair": ["partial", "partial", "issued", "issued"],
+        }
+        assert set(pair_modes) == set(PAIR_PROGRESS_GROUPS), (
+            f"ожидаемые режимы теста разошлись с парными группами сидера: {sorted(pair_modes)}"
+        )
         for index, position in enumerate(group_positions):
             route_ids = set(await _position_section_ids(demo_db, position.id))
             target = _target_section_for(index, target_ids, route_ids)
@@ -1419,8 +1405,13 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
             issued = Decimal(str(cache["issued_quantity"]))
             assert issued > 0, f"задание участка позиции {position.source_sku} не выдано"
             share = float(Decimal(str(cache["completed_quantity"])) / issued)
+            expected_mode = (
+                pair_modes[name][index]
+                if name in PAIR_PROGRESS_GROUPS
+                else _progress_mode(index, len(group_positions))
+            )
             assert share == pytest.approx(
-                expected_share[_progress_mode(index, len(group_positions))], abs=0.01
+                expected_share[expected_mode], abs=0.01
             ), f"позиция {position.source_sku}: доля {share}"
 
     stage_live = positions_by_group["prep_stage"]
@@ -1434,6 +1425,190 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
         assert Decimal(str(cache["issued_quantity"])) > 0, (
             f"задание участка позиции {position.source_sku} не выдано"
         )
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_slice_product_pairs_share_anodizing_remainder(
+    demo_seed: dict, demo_db: AsyncSession
+) -> None:
+    """Обе стороны товарной пары имеют остаток на ANODIZING после сида (T-14).
+
+    Печатный лист сводит пару по меньшей стороне (pairedQuantity = min);
+    если одна сторона закрыта (work_left=0), пара на анодировании не
+    собирается. Стороны пары должны держать один режим прогресса и одну
+    целевую стадию — ANODIZING.
+    """
+    _ = demo_seed
+    sections = await _demo_sections(demo_db)
+    positions = await _slice_positions(demo_db)
+    pair_rows = {str(row["sku"]): row for row in PAIR_ARTICLE_ROWS}
+    offenders: list[str] = []
+    for sku_a, sku_b, _length_m, _per_hanger in PAIR_NORMS:
+        for sku in (sku_a, sku_b):
+            row = pair_rows[sku]
+            matches = [
+                position
+                for position in positions
+                if position.source_sku == sku
+                and position.quantity == Decimal(str(row["output_quantity"]))
+            ]
+            assert len(matches) == 1, f"{sku}: пара не дала ровно позицию ({len(matches)})"
+            task = await _target_task(demo_db, matches[0].id, sections["ANODIZING"].id)
+            cache = await StockProjectionManager().get_task_cache(demo_db, task.id)
+            work_left = (
+                Decimal(str(cache["issued_quantity"]))
+                - Decimal(str(cache["completed_quantity"]))
+                - Decimal(str(cache["rejected_quantity"]))
+            )
+            if work_left <= 0:
+                offenders.append(f"{sku}#pos{matches[0].id}: work_left={work_left}")
+    assert not offenders, "сторона пары без остатка на ANODIZING: " + "; ".join(offenders)
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_slice_anod_pairs_share_anodizing_remainder(
+    demo_seed: dict, demo_db: AsyncSession
+) -> None:
+    """Обе стороны каждой anod-пары среза имеют остаток на ANODIZING (T-14b).
+
+    Группа ``anod`` распределяет прогресс тем же механизмом, что и товарные
+    пары (T-14): единица бакетов — фактическая пара по ключу SKU, ``done``
+    паре не достаётся. Фактический порядок anod-строк среза — ``ЮП-2974``
+    «П/ф» (партнёра «ГП» в срезе нет — собственная единица), затем обе
+    стороны ``ЮП-2256`` (одна единица); до фикса первая позиция группы
+    попадала в ``done`` (``work_left=0`` на ANODIZING), и печатный лист
+    пару не сводил.
+    """
+    _ = demo_seed
+    sections = await _demo_sections(demo_db)
+    positions = await _slice_positions(demo_db)
+    anod_rows = [
+        row
+        for row in _opening_rows(DEMO_SLICE_ROWS)
+        if _row_group(row) == "anod" and _lifecycle_of(row) == LIFECYCLE_RELEASED
+    ]
+    assert [str(row["sku"]) for row in anod_rows] == ["ЮП-2974", "ЮП-2256", "ЮП-2256"], (
+        "фактический порядок anod-строк среза изменился — пересчитать единицы пар"
+    )
+    offenders: list[str] = []
+    for row in anod_rows:
+        sku = str(row["sku"])
+        matches = [
+            position
+            for position in positions
+            if position.source_sku == sku
+            and position.quantity == Decimal(str(row["output_quantity"]))
+        ]
+        assert len(matches) == 1, f"{sku}: строка среза не дала ровно позицию ({len(matches)})"
+        task = await _target_task(demo_db, matches[0].id, sections["ANODIZING"].id)
+        cache = await StockProjectionManager().get_task_cache(demo_db, task.id)
+        work_left = (
+            Decimal(str(cache["issued_quantity"]))
+            - Decimal(str(cache["completed_quantity"]))
+            - Decimal(str(cache["rejected_quantity"]))
+        )
+        if work_left <= 0:
+            offenders.append(
+                f"{sku} {row['kind']}#pos{matches[0].id}: work_left={work_left}"
+            )
+    assert not offenders, "сторона anod-пары без остатка на ANODIZING: " + "; ".join(offenders)
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_slice_anod_progress_modes_follow_sku_pairing(
+    demo_seed: dict, demo_db: AsyncSession
+) -> None:
+    """Режим прогресса anod-строк — по фактической паре (один SKU), не по индексу.
+
+    Spec-ревью T-14b: срез anod-группы — [ЮП-2974 «П/ф», ЮП-2256 спанбонд,
+    ЮП-2256 стрейч]. Группировка по ``index // 2`` стыковала 2974 с чужим
+    2256-спанбондом в единицу 0 (оба ``partial``) и разводила стороны 2256
+    по разным единицам. По ключу SKU единицы среза — [2974, 2256]: обе
+    стороны 2256 держат один режим (единица 1 из 2 → ``issued``, доля 0.0),
+    а одиночный 2974 — отдельную единицу 0 (``done`` → ``partial``, доля
+    0.6). work_left>0 на ANODIZING при этом у всех anod-позиций среза.
+    """
+    _ = demo_seed
+    sections = await _demo_sections(demo_db)
+    positions = await _slice_positions(demo_db)
+    anod_rows = [
+        row
+        for row in _opening_rows(DEMO_SLICE_ROWS)
+        if _row_group(row) == "anod" and _lifecycle_of(row) == LIFECYCLE_RELEASED
+    ]
+    assert [str(row["sku"]) for row in anod_rows] == ["ЮП-2974", "ЮП-2256", "ЮП-2256"], (
+        "фактический порядок anod-строк среза изменился — пересчитать единицы пар"
+    )
+    shares: dict[str, float] = {}
+    for row in anod_rows:
+        sku = str(row["sku"])
+        label = f"{sku} {row['kind']}"
+        matches = [
+            position
+            for position in positions
+            if position.source_sku == sku
+            and position.quantity == Decimal(str(row["output_quantity"]))
+        ]
+        assert len(matches) == 1, f"{label}: строка среза не дала ровно позицию ({len(matches)})"
+        task = await _target_task(demo_db, matches[0].id, sections["ANODIZING"].id)
+        cache = await StockProjectionManager().get_task_cache(demo_db, task.id)
+        issued = Decimal(str(cache["issued_quantity"]))
+        assert issued > 0, f"{label}: задание ANODIZING не выдано"
+        work_left = (
+            issued
+            - Decimal(str(cache["completed_quantity"]))
+            - Decimal(str(cache["rejected_quantity"]))
+        )
+        assert work_left > 0, f"{label}: work_left={work_left} на ANODIZING"
+        shares[label] = float(Decimal(str(cache["completed_quantity"])) / issued)
+    single = shares["ЮП-2974 П/ф"]
+    spunbond = shares["ЮП-2256 П/ф"]
+    stretch = shares["ЮП-2256 ГП"]
+    assert spunbond == pytest.approx(stretch, abs=0.01), (
+        f"стороны ЮП-2256 разошлись по режимам: спанбонд={spunbond}, стрейч={stretch}"
+    )
+    assert single != pytest.approx(spunbond, abs=0.01), (
+        f"ЮП-2974 попал в одну единицу с ЮП-2256: обе доли {single}"
+    )
+    assert single == pytest.approx(0.6, abs=0.01)
+    assert spunbond == pytest.approx(0.0, abs=0.01)
+    assert stretch == pytest.approx(0.0, abs=0.01)
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_slice_no_rejected_before_last_production_task(
+    demo_seed: dict, demo_db: AsyncSession
+) -> None:
+    """Брак сидера не должен списываться до последней производственной стадии (T-12).
+
+    Терминальный partial-стоп сидера ставил ~1% брака; когда стоп-стадия не
+    последняя производственная, годные уже никогда не доберут план следующей
+    задачи (SAWING закрывается по processed-входу), и задача зависает с
+    work_left>0 при исчерпанной выдаче. Инвариант: rejected_quantity == 0 на
+    всех производственных задачах, кроме последней в маршруте позиции.
+    """
+    _ = demo_seed
+    positions = await _slice_positions(demo_db, 0) + await _slice_positions(demo_db, 1)
+    offenders: list[str] = []
+    checked = 0
+    for position in positions:
+        if position.status != PlanPositionStatus.released:
+            continue
+        for task, section in (await _position_production_tasks(demo_db, position.id))[:-1]:
+            checked += 1
+            cache = await StockProjectionManager().get_task_cache(demo_db, task.id)
+            rejected = Decimal(str(cache["rejected_quantity"]))
+            if rejected != 0:
+                offenders.append(
+                    f"{position.source_sku}#pos{position.id} {section.code}: "
+                    f"rejected={rejected}"
+                )
+    assert checked > 0, "ни одной производственной задачи до последней не проверено"
+    assert not offenders, "брак до последней производственной стадии: " + "; ".join(offenders)
 
 
 @pytest.mark.slow
@@ -1636,6 +1811,16 @@ async def test_pair_and_unpaired_positions_carry_their_own_hanger_norms(
             "строка посчитана парой"
         )
         assert value.quantity_per_hanger != per_hanger
+        # Payload непары не утверждает одновременно «пара разрешена» и свою
+        # норму (T-17): корректность не должна держаться только на
+        # приоритете резолверов override > снапшот.
+        payload = position.source_payload or {}
+        assert payload.get("quantity_per_hanger") == int(row["own_norm"]), payload
+        marker = payload.get("product_pair") or {}
+        assert marker.get("resolved") is False, (
+            f"{position.source_sku}: снапшот пары всё ещё resolved при своём override: {marker}"
+        )
+        assert marker.get("quantity_per_hanger") is None, marker
 
     # Вторая партия той же пары в незакрытых — то же, что выпущенная: норма пары
     # и одно общее наименование на оба артикула.
@@ -1749,13 +1934,15 @@ async def test_pending_positions_stop_before_issuing_work(
 async def test_pending_positions_have_stock_to_take_into_work(
     demo_seed: dict, demo_db: AsyncSession
 ) -> None:
-    """Под каждую незакрытую позицию на складе готовой продукции лежит остаток
-    того же артикула и того же габарита.
+    """Под каждую незакрытую позицию лежит остаток ровно под ключом выдачи
+    первой стадии (T-10).
 
-    Позиция с нулевым остатком — мёртвая строка плана: взять её в работу нечем.
-    Остаток ключуется ``product + section + dimensions`` (ADR-0001), поэтому
-    проверяется не «сколько всего на складе», а совпадение по всем трём частям
-    ключа — остаток другого размера выдаче тоже не найдётся.
+    Выдача первой стадии ищет предшествующий склад маршрута (не склад готовой
+    продукции), входной габарит позиции, входное количество и явный признак
+    ``completed_operations=[]``: ``null`` — «не зафиксировано», и оба пути
+    выдачи такой остаток отвергают. Прежняя проверка смотрела баланс тем же
+    ключом, каким его клал сидер (``FINISHED_STOCK`` + габарит), и потому была
+    тавтологией: она проходила, пока выдача падала.
     """
     stock_stats = demo_seed["pending_stock"]
     finished = await demo_db.scalar(
@@ -1768,12 +1955,44 @@ async def test_pending_positions_have_stock_to_take_into_work(
     assert stock_stats["items"] == len(pending)
     assert stock_stats["imported"] == len(pending), "часть остатков не завелась"
 
-    balances = await _balances_by_key(demo_db, finished.id, [p.product_id for p in pending])
     for position in pending:
-        key = (position.product_id, _dimensions_key(position_dimensions_for_task(position)))
-        assert balances.get(key, Decimal(0)) > 0, (
-            f"{position.source_sku}: на ГХП нет остатка под незакрытую позицию "
-            f"(габарит {key[1]}) — её нечего будет взять в работу"
+        dimensions = position_dimensions_for_task(position)
+        expected = Decimal(
+            str(position.input_quantity if position.input_quantity is not None else position.quantity)
+        )
+        source_section_id = await _route_source_section_id(demo_db, position)
+        on_source = await _balance_at_key(
+            demo_db,
+            product_id=position.product_id,
+            section_id=source_section_id,
+            dimensions=dimensions,
+            completed_operations=[],
+        )
+        assert on_source >= expected, (
+            f"{position.source_sku}: на складе-источнике маршрута лежит {on_source} "
+            f"при входном количестве {expected} — выдаче первой стадии взять нечего"
+        )
+        unfixed_on_source = await _balance_at_key(
+            demo_db,
+            product_id=position.product_id,
+            section_id=source_section_id,
+            dimensions=dimensions,
+            completed_operations=None,
+        )
+        assert unfixed_on_source == 0, (
+            f"{position.source_sku}: пре-сид лёг с completed_operations=null "
+            "«не зафиксировано» — выдача такой материал не спишет"
+        )
+        unfixed_on_finished = await _balance_at_key(
+            demo_db,
+            product_id=position.product_id,
+            section_id=finished.id,
+            dimensions=dimensions,
+            completed_operations=None,
+        )
+        assert unfixed_on_finished == 0, (
+            f"{position.source_sku}: остаток под незакрытую позицию по-прежнему "
+            "лежит на складе готовой продукции с null-признаком"
         )
 
 
@@ -1856,138 +2075,4 @@ async def test_second_plan_builds_prep_stage_routes_up_to_prep_stock(
         assert task_codes - {"RAW_STOCK"} == set(DEMO_PREP_SECTION_CODES) & set(route_codes), (
             f"{position.source_sku}: задания {task_codes} не совпали с маршрутом {route_codes}"
         )
-
-@pytest.mark.slow
-@pytest.mark.asyncio
-async def test_slice_daily_plans_and_rerun_replaces(demo_seed: dict, demo_db: AsyncSession) -> None:
-    """Дневные планы собираются из всех заданий среза, кроме отменённых: в
-    открытом плане есть и закрытые позиции, поэтому «Обзор» показывает процент.
-    Повторный прогон заменяет набор, не наслаивая второй."""
-
-    def expected_plan_count(planned: int) -> int:
-        if planned <= 1:
-            return planned
-        return min(DAILY_PLANS_PER_SECTION, planned // 2)
-
-    first = demo_seed
-    plans = list((await demo_db.scalars(select(DailyPlan))).all())
-    expected_plans = {
-        code: expected_plan_count(entry["planned"])
-        for code, entry in first["tasks_by_section"].items()
-    }
-    assert len(plans) == first["daily_plans"] == sum(expected_plans.values())
-
-    all_statuses: set[WorkTaskStatus] = set()
-    sections = await _demo_sections(demo_db)
-    for code, section in sections.items():
-        section_plans = [plan for plan in plans if plan.section_id == section.id]
-        assert len(section_plans) == expected_plans[code], f"участок {code}: {len(section_plans)} карточек"
-        section_items = 0
-        for plan in section_plans:
-            task_ids = (
-                await demo_db.scalars(
-                    select(DailyPlanItem.work_task_id).where(DailyPlanItem.daily_plan_id == plan.id)
-                )
-            ).all()
-            assert task_ids, f"карточка участка {code} осталась без заданий"
-            if first["tasks_by_section"][code]["planned"] >= 2:
-                assert len(task_ids) >= 2, f"карточка участка {code} из одной позиции не покажет процент"
-            rows = (
-                await demo_db.execute(
-                    select(WorkTask.section_id, WorkTask.status).where(WorkTask.id.in_(task_ids))
-                )
-            ).all()
-            assert {row.section_id for row in rows} == {section.id}, (
-                f"в план участка {code} попало чужое задание"
-            )
-            all_statuses.update(row.status for row in rows)
-            section_items += len(task_ids)
-        assert section_items == first["tasks_by_section"][code]["planned"]
-
-    assert WorkTaskStatus.completed in all_statuses, "в планах нет ни одного выполненного задания"
-    assert any(status not in TERMINAL_TASK_STATUSES for status in all_statuses), (
-        "в планах нет открытых заданий — процент снова был бы 0"
-    )
-
-    items = await _count(demo_db, DailyPlanItem)
-    distinct = await demo_db.scalar(select(func.count(func.distinct(DailyPlanItem.work_task_id))))
-    assert items == distinct == sum(
-        entry["planned"] for entry in first["tasks_by_section"].values()
-    )
-
-    # Второй прогон тех же срезов: тот же набор, без второго датасета.
-    second = await seed_packing_plan_demo(
-        demo_db,
-        reset=True,
-        run_route=True,
-        rows=DEMO_SLICE_ROWS,
-        prep_stage_rows=DEMO_STAGE_SLICE_ROWS,
-        lamination_rows=(),
-    )
-    assert second["positions"] == first["positions"]
-    assert second["positions_by_status"] == first["positions_by_status"]
-    assert second["tasks_by_section"] == first["tasks_by_section"]
-    assert second["daily_plans"] == first["daily_plans"]
-    assert second["route_progress"] == first["route_progress"]
-    assert second["cleared_daily_plans"] == first["daily_plans"], "прежние карточки не снесены"
-    assert second["products"] == 0, "артикулы пересозданы вместо upsert"
-    assert second["product_pairs"] == 0, "пары пересозданы вместо upsert"
-
-    skus = [str(row["sku"]) for row in DEMO_SLICE_ROWS + DEMO_STAGE_SLICE_ROWS]
-    assert await _count(demo_db, ProductionPlan) == 2
-    # Позиция на группу строк, а не на строку (ADR-0003): распил — одна позиция.
-    assert await _count(demo_db, PlanPosition) == len(
-        _fold_rows(DEMO_SLICE_ROWS)
-    ) + len(_fold_rows(DEMO_STAGE_SLICE_ROWS))
-    assert await _count(demo_db, DailyPlan) == first["daily_plans"]
-    assert await _count(demo_db, Product, Product.sku.in_(skus)) == len(set(skus))
-
-
-# ─── 6. Запрет запуска в прод-окружении ──────────────────────────────────────
-
-
-@pytest.mark.parametrize("env_value", ["prod", "production", "PROD", " prod "])
-@pytest.mark.asyncio
-async def test_demo_seed_refuses_to_run_in_prod_env(demo_db: AsyncSession, monkeypatch, env_value: str) -> None:
-    """Сид сносит планы, задания и проводки: на проде он обязан отказать, а ENV
-    приходит из переменной окружения и пишется с любым регистром."""
-    monkeypatch.setattr(settings, "ENV", env_value)
-    with pytest.raises(RuntimeError, match="Демо-сид упаковочного плана запрещён"):
-        await seed_packing_plan_demo(
-            demo_db,
-            reset=True,
-            run_route=True,
-            rows=DEMO_SLICE_ROWS,
-            prep_stage_rows=DEMO_STAGE_SLICE_ROWS,
-            lamination_rows=(),
-        )
-
-
-@pytest.mark.slow
-@pytest.mark.asyncio
-async def test_slice_prod_guard_fires_before_any_write(
-    demo_seed: dict, demo_db: AsyncSession, monkeypatch
-) -> None:
-    """Проверка окружения — до сноса: под продом засеянный срез должен остаться
-    нетронутым (числа строк до и после совпадают)."""
-    _ = demo_seed
-    models = (ProductionPlan, PlanPosition, WorkTask, DailyPlan, DailyPlanItem, Product)
-    before = [await _count(demo_db, model) for model in models]
-
-    monkeypatch.setattr(settings, "ENV", "production")
-    with pytest.raises(RuntimeError, match="Демо-сид упаковочного плана запрещён"):
-        await seed_packing_plan_demo(
-            demo_db,
-            reset=True,
-            run_route=True,
-            rows=DEMO_SLICE_ROWS,
-            prep_stage_rows=DEMO_STAGE_SLICE_ROWS,
-            lamination_rows=(),
-        )
-
-    after = [await _count(demo_db, model) for model in models]
-    assert after == before, "прод-защита сработала не на входе: демо-данные уже тронуты"
-    assert before[3] > 0, "у среза не оказалось дневных планов"
-
-
 
