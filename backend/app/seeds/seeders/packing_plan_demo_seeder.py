@@ -100,6 +100,24 @@ from app.transfers.services import transfer_send
 PACKING_SECTION_CODE = "PACKING"
 DEMO_PLAN_MARKER = "DEMO"
 
+# Префиксы имён файлов и release-batch демо (T-11): единственное место, где
+# они строятся. Имена файлов собирает ``_demo_filename``, имена батчей —
+# ``_demo_batch_name``; guard «уже загружено» (``_existing_demo_seed_marker``)
+# сверяется с этими же константами, поэтому переименование шаблона имени
+# больше не может молча отключить guard: маркер один, билдеры одни.
+_DEMO_FILE_PREFIX = f"demo-{DEMO_PLAN_MARKER.lower()}-"
+_DEMO_BATCH_PREFIX = f"{DEMO_PLAN_MARKER}: {_DEMO_FILE_PREFIX}"
+
+
+def _demo_filename(plan_name: str, day: str) -> str:
+    """Имя xlsx-файла демо-плана: префикс демо + план + день снятия."""
+    return f"{_DEMO_FILE_PREFIX}{plan_name}-{day}.xlsx"
+
+
+def _demo_batch_name(filename: str) -> str:
+    """Имя release-batch по имени файла демо-плана (тот же префикс, T-11)."""
+    return f"{DEMO_PLAN_MARKER}: {filename.rsplit('.', 1)[0]}"
+
 # Склад готовой продукции: на него сид кладёт витрину готовой продукции
 # ламинации. Остатки под незакрытые позиции сюда не ложатся (T-10): выдача
 # первой стадии ищет предшествующий склад маршрута, а не конечный транзит.
@@ -2816,6 +2834,15 @@ def _progress_mode(index: int, total: int) -> str:
             return name
 
 
+#: Группы прогона с парным прогрессом: стороны фактической пары держат один
+#: режим (``_pair_keys_for`` строит ключ пары, ``_pair_progress_modes``
+#: распределяет по нему). Единственное место этого множества: его читают
+#: построение плана (``_build_plan_demo`` — передавать ли ключи пар в прогон),
+#: ключ пары (``_pair_keys_for`` — валидация группы) и тесты-дожиматели,
+#: которым иначе пришлось бы держать дубль словаря парных групп.
+PAIR_PROGRESS_GROUPS = frozenset({"anod", "pair"})
+
+
 def _pair_progress_modes(pair_keys: Sequence[Hashable]) -> list[str]:
     """Режимы прогресса парной группы — по фактической паре, а не по индексу.
 
@@ -2859,20 +2886,21 @@ def _pair_keys_for(group_name: str, positions: Sequence[PlanPosition]) -> list[H
     парой. Партнёры по фикстуре идут соседями, но ключом является сама пара
     из ``PAIR_NORMS``, а не соседство позиций.
     """
+    if group_name not in PAIR_PROGRESS_GROUPS:
+        raise RuntimeError(f"Группа {group_name!r} не парная: ключ пары для неё не строится")
     if group_name == "anod":
         return [str(position.source_sku) for position in positions]
-    if group_name == "pair":
-        pair_by_sku: dict[str, tuple[str, str]] = {}
-        for sku_a, sku_b, _length_m, _per_hanger in PAIR_NORMS:
-            canonical = (sku_a, sku_b) if sku_a <= sku_b else (sku_b, sku_a)
-            pair_by_sku[sku_a] = canonical
-            pair_by_sku[sku_b] = canonical
-        keys: list[Hashable] = []
-        for index, position in enumerate(positions):
-            pair = pair_by_sku.get(str(position.source_sku))
-            keys.append(pair if pair is not None else ("single", index))
-        return keys
-    raise RuntimeError(f"Группа {group_name!r} не парная: ключ пары для неё не строится")
+    # Осталась единственная группа из PAIR_PROGRESS_GROUPS — «pair».
+    pair_by_sku: dict[str, tuple[str, str]] = {}
+    for sku_a, sku_b, _length_m, _per_hanger in PAIR_NORMS:
+        canonical = (sku_a, sku_b) if sku_a <= sku_b else (sku_b, sku_a)
+        pair_by_sku[sku_a] = canonical
+        pair_by_sku[sku_b] = canonical
+    keys: list[Hashable] = []
+    for index, position in enumerate(positions):
+        pair = pair_by_sku.get(str(position.source_sku))
+        keys.append(pair if pair is not None else ("single", index))
+    return keys
 
 
 def _whole_pieces(value: Decimal) -> Decimal:
@@ -3387,7 +3415,7 @@ async def _build_plan_demo(
         production_plan_id=plan_id,
         positions=releasable,
         batch_type=ReleaseBatchType.manual,
-        name=f"{DEMO_PLAN_MARKER}: {filename.rsplit('.', 1)[0]}",
+        name=_demo_batch_name(filename),
     )
     await release_batch(db, int(batch["id"]))
     await db.flush()
@@ -3414,7 +3442,7 @@ async def _build_plan_demo(
                     # лист не сводит.
                     pair_keys=(
                         _pair_keys_for(group_name, group_positions)
-                        if group_name in ("pair", "anod")
+                        if group_name in PAIR_PROGRESS_GROUPS
                         else None
                     ),
                 )
@@ -3438,22 +3466,21 @@ async def _existing_demo_seed_marker(db: AsyncSession) -> bool:
     """Есть ли на БД уже загруженное этим сидером демо (T-11).
 
     Признак — не имя плана (импорт именует его «Import …» по листу) и не дата
-    в имени файла, а два префикса, которые пишет сам сидер из
-    ``DEMO_PLAN_MARKER``: имя release-batch в ``_build_plan_demo``
-    (``DEMO: demo-demo-<план>-<дата>``) и имя import-файла в
-    ``seed_packing_plan_demo`` (``demo-demo-<план>-<дата>.xlsx``). Дата —
-    суффикс после префикса и в проверку не входит.
+    в имени файла, а два префикса, которые пишет сам сидер: имя release-batch
+    в ``_build_plan_demo`` (строит ``_demo_batch_name``) и имя import-файла в
+    ``seed_packing_plan_demo`` (строит ``_demo_filename``). Проверка читает те
+    же константы префиксов (``_DEMO_BATCH_PREFIX`` / ``_DEMO_FILE_PREFIX``),
+    из которых строятся имена, — переименование шаблона не может молча
+    отключить guard. Дата — суффикс после префикса и в проверку не входит.
     """
-    batch_prefix = f"{DEMO_PLAN_MARKER}: demo-{DEMO_PLAN_MARKER.lower()}-"
     demo_batch = await db.scalar(
-        select(ReleaseBatch.id).where(ReleaseBatch.name.startswith(batch_prefix)).limit(1)
+        select(ReleaseBatch.id).where(ReleaseBatch.name.startswith(_DEMO_BATCH_PREFIX)).limit(1)
     )
     if demo_batch is not None:
         return True
-    file_prefix = f"demo-{DEMO_PLAN_MARKER.lower()}-"
     demo_file = await db.scalar(
         select(ImportFile.id)
-        .where(ImportFile.original_filename.startswith(file_prefix))
+        .where(ImportFile.original_filename.startswith(_DEMO_FILE_PREFIX))
         .limit(1)
     )
     return demo_file is not None
@@ -3615,7 +3642,7 @@ async def seed_packing_plan_demo(
                 db,
                 plan_rows=plan_rows,
                 group_of_row=_row_group,
-                filename=f"demo-{DEMO_PLAN_MARKER.lower()}-packing-plan-{day}.xlsx",
+                filename=_demo_filename("packing-plan", day),
                 content=_plan_workbook(plan_rows),
                 column_mapping=None,
                 profile_id=profiles[DEMO_ROUTE_PROFILE_CODE].id,
@@ -3645,7 +3672,7 @@ async def seed_packing_plan_demo(
                 db,
                 plan_rows=stage_rows,
                 group_of_row=lambda _row: "prep_stage",
-                filename=f"demo-{DEMO_PLAN_MARKER.lower()}-prep-stage-plan-{day}.xlsx",
+                filename=_demo_filename("prep-stage-plan", day),
                 content=_prep_stage_workbook(stage_rows),
                 column_mapping=template.column_mapping,
                 profile_id=profiles[DEMO_PREP_STAGE_PROFILE_CODE].id,
@@ -3670,7 +3697,7 @@ async def seed_packing_plan_demo(
                 db,
                 plan_rows=lam_rows,
                 group_of_row=_row_group,
-                filename=f"demo-{DEMO_PLAN_MARKER.lower()}-lamination-plan-{day}.xlsx",
+                filename=_demo_filename("lamination-plan", day),
                 content=_plan_workbook(lam_rows),
                 column_mapping=lamination_template.column_mapping,
                 profile_id=profiles[DEMO_LAMINATION_PROFILE_CODE].id,

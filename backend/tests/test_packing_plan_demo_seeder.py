@@ -70,6 +70,7 @@ from app.seeds.seeders.packing_plan_demo_seeder import (
     PACKING_PLAN_ROWS,
     PAIR_ARTICLE_ROWS,
     PAIR_NORMS,
+    PAIR_PROGRESS_GROUPS,
     PENDING_PLAN_ROWS,
     PREP_PLAN_ROWS,
     PREP_STAGE_PLAN_ROWS,
@@ -1385,10 +1386,16 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
         # иначе work_left на ANODIZING равен нулю); pair
         # [ЮП-2604, ЮП-2616, ЮП-2878, ЮП-2695] по PAIR_NORMS даёт единицы
         # [2604↔2616, 2695↔2878] из 2 → partial/partial/issued/issued.
+        # Ожидаемые режимы — ассерты этого теста; а вот какие группы парные,
+        # решает сидер (PAIR_PROGRESS_GROUPS), а не дубль словаря здесь:
+        # множество ключей обязано совпадать с константой сидера целиком.
         pair_modes = {
             "anod": ["partial", "issued", "issued"],
             "pair": ["partial", "partial", "issued", "issued"],
         }
+        assert set(pair_modes) == set(PAIR_PROGRESS_GROUPS), (
+            f"ожидаемые режимы теста разошлись с парными группами сидера: {sorted(pair_modes)}"
+        )
         for index, position in enumerate(group_positions):
             route_ids = set(await _position_section_ids(demo_db, position.id))
             target = _target_section_for(index, target_ids, route_ids)
@@ -1400,7 +1407,7 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
             share = float(Decimal(str(cache["completed_quantity"])) / issued)
             expected_mode = (
                 pair_modes[name][index]
-                if name in pair_modes
+                if name in PAIR_PROGRESS_GROUPS
                 else _progress_mode(index, len(group_positions))
             )
             assert share == pytest.approx(
