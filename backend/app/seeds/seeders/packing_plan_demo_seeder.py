@@ -42,7 +42,7 @@ approve → release batch → ``work_tasks``, затем поверх — дне
 Запуск: ``npm run db:seed:packing-demo`` (см. ``backend/scripts/seed_packing_demo.py``).
 """
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
@@ -2816,25 +2816,63 @@ def _progress_mode(index: int, total: int) -> str:
             return name
 
 
-def _pair_progress_mode(index: int, total: int) -> str:
-    """Режим прогресса позиции парной группы — по единице-пара, а не по позиции.
+def _pair_progress_modes(pair_keys: Sequence[Hashable]) -> list[str]:
+    """Режимы прогресса парной группы — по фактической паре, а не по индексу.
 
-    Строки парных групп (``PAIR_ARTICLE_ROWS`` и ``ANOD_PAIR_ROWS``, T-14/T-14b)
-    в полном наборе идут соседними сторонами пары, поэтому единица
-    распределения бакетов — пара целиком: обе стороны держат один режим.
+    Ключ пары задаёт вызывающий контекст (``_pair_keys_for``): строки одной
+    пары несут одинаковый ключ, поэтому обе стороны держат один режим, а
+    единицы нумеруются по порядку первого появления ключа в группе.
     Индекс единицы среди единиц группы идёт в те же бакеты, но
     ``_progress_mode(0, N)`` даёт ``done``, а пара в done не печатается:
     закрытая сторона даёт ``work_left=0`` на целевой стадии, и печатный лист
     пару не сводит. Поэтому для парных групп ``done`` явным правилом
     заменяется на ``partial``; глобальная ``_progress_mode`` для остальных
-    групп не меняется. В тестовом срезе порядок anod-строк иной (одиночная
-    строка ``ЮП-2974`` первой) — единицами там становятся пары позиций подряд
-    в фактическом порядке группы, что те же ``partial``/``issued`` и даёт.
+    групп не меняется.
+
+    Группировка по индексу позиции (``index // 2``) здесь неверна: в срезе
+    anod-группы порядок строк ``[ЮП-2974, ЮП-2256 спанбонд, ЮП-2256 стрейч]``
+    стыковал чужую одиночную строку с чужой парой и разводил стороны пары
+    по разным единицам.
     """
-    unit_index = index // 2
-    unit_total = (total + 1) // 2
-    mode = _progress_mode(unit_index, unit_total)
-    return "partial" if mode == "done" else mode
+    unit_index_by_key: dict[Hashable, int] = {}
+    unit_indexes: list[int] = []
+    for key in pair_keys:
+        if key not in unit_index_by_key:
+            unit_index_by_key[key] = len(unit_index_by_key)
+        unit_indexes.append(unit_index_by_key[key])
+    unit_total = len(unit_index_by_key)
+    modes: list[str] = []
+    for unit_index in unit_indexes:
+        mode = _progress_mode(unit_index, unit_total)
+        modes.append("partial" if mode == "done" else mode)
+    return modes
+
+
+def _pair_keys_for(group_name: str, positions: Sequence[PlanPosition]) -> list[Hashable]:
+    """Ключ фактической пары каждой позиции парной группы.
+
+    ``anod``: пара — один SKU (две строки одного артикула в группе); одиночная
+    строка без партнёра в наборе получает собственный ключ и потому свою
+    единицу. ``pair``: пара — запись ``PAIR_NORMS``, содержащая SKU позиции
+    (канонически упорядоченная пара артикулов); позиция без такой записи —
+    одиночная единица по собственному индексу, чтобы не стыковать её с чужой
+    парой. Партнёры по фикстуре идут соседями, но ключом является сама пара
+    из ``PAIR_NORMS``, а не соседство позиций.
+    """
+    if group_name == "anod":
+        return [str(position.source_sku) for position in positions]
+    if group_name == "pair":
+        pair_by_sku: dict[str, tuple[str, str]] = {}
+        for sku_a, sku_b, _length_m, _per_hanger in PAIR_NORMS:
+            canonical = (sku_a, sku_b) if sku_a <= sku_b else (sku_b, sku_a)
+            pair_by_sku[sku_a] = canonical
+            pair_by_sku[sku_b] = canonical
+        keys: list[Hashable] = []
+        for index, position in enumerate(positions):
+            pair = pair_by_sku.get(str(position.source_sku))
+            keys.append(pair if pair is not None else ("single", index))
+        return keys
+    raise RuntimeError(f"Группа {group_name!r} не парная: ключ пары для неё не строится")
 
 
 def _whole_pieces(value: Decimal) -> Decimal:
@@ -2962,7 +3000,7 @@ async def _run_route_progress(
     actor_id: int,
     scrap_policy,
     start: datetime,
-    progress_mode_for: Callable[[int, int], str] | None = None,
+    pair_keys: Sequence[Hashable] | None = None,
 ) -> dict[str, object]:
     """Прогнать позиции по маршруту до назначенного участка.
 
@@ -2974,6 +3012,11 @@ async def _run_route_progress(
     stats: dict[str, object] = {"stages": 0, "completed": 0, "partial": 0, "issued": 0, "skipped": []}
     action = await action_journal_service.log(db, action_type="seed_demo_packing_plan")
     total = len(positions)
+    if pair_keys is not None and len(pair_keys) != total:
+        raise RuntimeError(
+            f"Ключей пар {len(pair_keys)} на {total} позиций: режим пары не определён"
+        )
+    pair_modes = _pair_progress_modes(pair_keys) if pair_keys is not None else None
     for index, position in enumerate(positions):
         rows = await _position_task_rows(db, position.id)
         target_section_id = _target_section_for(index, target_order, {row[3].id for row in rows})
@@ -2981,7 +3024,7 @@ async def _run_route_progress(
             stats["skipped"].append(f"{position.source_sku}#pos{position.id}: нет демо-участка в маршруте")
             continue
         stop_index = next((i for i, row in enumerate(rows) if row[3].id == target_section_id), None)
-        mode = (progress_mode_for or _progress_mode)(index, total)
+        mode = pair_modes[index] if pair_modes is not None else _progress_mode(index, total)
         try:
             carry: Decimal | None = None
             for stage_index, (task, line, stage, _section) in enumerate(rows[: stop_index + 1]):
@@ -3363,12 +3406,16 @@ async def _build_plan_demo(
                     actor_id=actor.id,
                     scrap_policy=scrap_policy,
                     start=start,
-                    # Парные группы распределяют прогресс парами-единицами
-                    # (T-14 — товарные пары, T-14b — anod-пары): стороны пары
-                    # не должны разъезжаться по бакетам, иначе done-сторона
-                    # даёт work_left=0 на ANODIZING и печатный лист не сводит.
-                    progress_mode_for=(
-                        _pair_progress_mode if group_name in ("pair", "anod") else None
+                    # Парные группы распределяют прогресс по фактическому
+                    # ключу пары, который строит вызывающий контекст (T-14 —
+                    # товарные пары из PAIR_NORMS, T-14b — SKU anod-пар):
+                    # стороны пары не должны разъезжаться по бакетам, иначе
+                    # done-сторона даёт work_left=0 на ANODIZING и печатный
+                    # лист не сводит.
+                    pair_keys=(
+                        _pair_keys_for(group_name, group_positions)
+                        if group_name in ("pair", "anod")
+                        else None
                     ),
                 )
             )

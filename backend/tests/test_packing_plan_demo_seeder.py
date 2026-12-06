@@ -79,7 +79,8 @@ from app.seeds.seeders.packing_plan_demo_seeder import (
     _daily_plan_specs,
     _fold_row_groups,
     _lifecycle_of,
-    _pair_progress_mode,
+    _pair_keys_for,
+    _pair_progress_modes,
     _plan_workbook,
     _prep_stage_workbook,
     _progress_mode,
@@ -531,9 +532,9 @@ DEMO_SLICE_ROWS: tuple[dict[str, object], ...] = (
     PREP_PLAN_ROWS[3],  # повторный ALS1288 → отдельное задание DRILLING
     PACKING_PLAN_ROWS[1],  # базовая упаковочная группа (ГП) → SAWING
     PACKING_PLAN_ROWS[0],  # одинокая строка артикула пары (2616, 300) → своя норма
-    ANOD_PAIR_ROWS[2],  # ЮП-2974 «П/ф» → ANODIZING, единица 0 → «в работе» (T-14b, не «закрыто»)
-    ANOD_PAIR_ROWS[0],  # ЮП-2256 спанбонд → ANODIZING, та же единица 0 → «в работе»
-    ANOD_PAIR_ROWS[1],  # ЮП-2256 стрейч → ANODIZING, единица 1 → «выдано»
+    ANOD_PAIR_ROWS[2],  # ЮП-2974 «П/ф» → ANODIZING, своя единица по SKU → «в работе» (T-14b, не «закрыто»)
+    ANOD_PAIR_ROWS[0],  # ЮП-2256 спанбонд → ANODIZING, единица «ЮП-2256» → «выдано»
+    ANOD_PAIR_ROWS[1],  # ЮП-2256 стрейч → ANODIZING, та же единица «ЮП-2256» → «выдано»
     *PAIR_ARTICLE_ROWS,  # обе пары артикулов: своя норма подвеса у каждой позиции
     *PENDING_PLAN_ROWS,  # неутверждённые и утверждённые без релиза
     *UNPAIRED_PAIR_ROWS,  # непарный вариант пары: свои наименования, та же норма
@@ -1275,29 +1276,50 @@ def test_progress_mode_respects_bucket_edges(index: int, total: int, expected: s
     assert _progress_mode(index, total) == expected
 
 
-def test_pair_progress_mode_distributes_by_pair_units() -> None:
-    """Пара — единица распределения: стороны не разъезжаются по бакетам (T-14).
+def test_pair_progress_modes_distribute_by_actual_pair_key() -> None:
+    """Пара — единица распределения по фактическому ключу: стороны не разъезжаются (T-14).
 
-    Для двух единиц ``_progress_mode`` дала бы done/issued, но пара в done не
-    печатается — явное правило парной группы заменяет done на partial.
+    Ключ пары строит вызывающий контекст: ``anod`` — SKU, ``pair`` — пара из
+    ``PAIR_NORMS``. Для двух единиц ``_progress_mode`` дала бы done/issued, но
+    пара в done не печатается — явное правило парной группы заменяет done на
+    partial. Группировка по индексу позиции здесь неверна (spec-ревью T-14b).
     """
-    assert [_pair_progress_mode(index, 4) for index in range(4)] == [
+    # Срез anod по SKU: [ЮП-2974, ЮП-2256, ЮП-2256] — единицы [0,1,1] из 2 →
+    # partial/issued/issued. По index//2 было [0,0,1]: 2974 стыковался с
+    # чужим 2256-спанбондом, а стороны 2256 разъезжались по режимам.
+    assert _pair_progress_modes(["ЮП-2974", "ЮП-2256", "ЮП-2256"]) == [
+        "partial",
+        "issued",
+        "issued",
+    ]
+    # Полный anod-набор (2256/2974/2976 парами подряд) — единицы [0,0,1,1,2,2]
+    # из 3: unit0 done→partial, unit1 (1/3) partial, unit2 issued.
+    assert _pair_progress_modes(
+        ["ЮП-2256", "ЮП-2256", "ЮП-2974", "ЮП-2974", "ЮП-2976", "ЮП-2976"]
+    ) == [
+        "partial",
+        "partial",
         "partial",
         "partial",
         "issued",
         "issued",
     ]
-    # Anod-группа тем же механизмом (T-14b), пересчитано по единицам вручную:
-    # срез из 3 позиций — единицы [0,0,1] из 2 → partial/partial/issued;
-    # полный набор из 6 (2256/2974/2976 парами) — единицы [0,0,1,1,2,2] из 3.
-    assert [_pair_progress_mode(index, 3) for index in range(3)] == [
-        "partial",
-        "partial",
-        "issued",
+    # Ключ anod — SKU: одиночная строка без партнёра — собственная единица.
+    anod_positions = [
+        SimpleNamespace(source_sku=sku) for sku in ("ЮП-2974", "ЮП-2256", "ЮП-2256")
     ]
-    assert [_pair_progress_mode(index, 6) for index in range(6)] == [
-        "partial",
-        "partial",
+    assert _pair_keys_for("anod", anod_positions) == ["ЮП-2974", "ЮП-2256", "ЮП-2256"]
+    # Ключ pair — фактическая пара PAIR_NORMS: срез [2604, 2616, 2878, 2695]
+    # идёт единицами [2604↔2616, 2695↔2878] из 2 → partial/partial/issued/issued.
+    pair_positions = [
+        SimpleNamespace(source_sku=sku)
+        for sku in ("ЮП-2604", "ЮП-2616", "ЮП-2878", "ЮП-2695")
+    ]
+    pair_keys = _pair_keys_for("pair", pair_positions)
+    assert pair_keys[0] == pair_keys[1]
+    assert pair_keys[2] == pair_keys[3]
+    assert pair_keys[0] != pair_keys[2]
+    assert _pair_progress_modes(pair_keys) == [
         "partial",
         "partial",
         "issued",
@@ -1537,11 +1559,17 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
             continue
         assert len(group_positions) == len(live_rows), f"группа {name}: позиций {len(group_positions)}"
         target_ids = [sections[code].id for code in _SLICE_GROUP_CODES[name]]
-        # Парные группы распределяют прогресс парами-единицами, а не позициями
-        # (T-14 — «pair», T-14b — «anod»): ЮП-2616 при этом остаётся partial 0.6,
-        # а первая anod-позиция среза (ЮП-2974 «П/ф») уходит из done (1.0) в
-        # partial (0.6) — иначе её work_left на ANODIZING равен нулю.
-        mode_for = _pair_progress_mode if name in ("pair", "anod") else _progress_mode
+        # Парные группы распределяют прогресс по фактической паре, а не по
+        # индексу позиции (T-14 — «pair», T-14b — «anod», spec-ревью). Пересчёт
+        # среза вручную: anod [ЮП-2974, ЮП-2256, ЮП-2256] по ключу SKU даёт
+        # единицы [2974, 2256] из 2 → partial/issued/issued (2974: done→partial,
+        # иначе work_left на ANODIZING равен нулю); pair
+        # [ЮП-2604, ЮП-2616, ЮП-2878, ЮП-2695] по PAIR_NORMS даёт единицы
+        # [2604↔2616, 2695↔2878] из 2 → partial/partial/issued/issued.
+        pair_modes = {
+            "anod": ["partial", "issued", "issued"],
+            "pair": ["partial", "partial", "issued", "issued"],
+        }
         for index, position in enumerate(group_positions):
             route_ids = set(await _position_section_ids(demo_db, position.id))
             target = _target_section_for(index, target_ids, route_ids)
@@ -1551,8 +1579,13 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
             issued = Decimal(str(cache["issued_quantity"]))
             assert issued > 0, f"задание участка позиции {position.source_sku} не выдано"
             share = float(Decimal(str(cache["completed_quantity"])) / issued)
+            expected_mode = (
+                pair_modes[name][index]
+                if name in pair_modes
+                else _progress_mode(index, len(group_positions))
+            )
             assert share == pytest.approx(
-                expected_share[mode_for(index, len(group_positions))], abs=0.01
+                expected_share[expected_mode], abs=0.01
             ), f"позиция {position.source_sku}: доля {share}"
 
     stage_live = positions_by_group["prep_stage"]
@@ -1615,11 +1648,12 @@ async def test_slice_anod_pairs_share_anodizing_remainder(
     """Обе стороны каждой anod-пары среза имеют остаток на ANODIZING (T-14b).
 
     Группа ``anod`` распределяет прогресс тем же механизмом, что и товарные
-    пары (T-14): единица бакетов — пара строк подряд в группе, ``done`` паре
-    не достаётся. Фактический порядок anod-строк среза — ``ЮП-2974`` «П/ф»
-    (партнёра «ГП» в срезе нет), затем обе стороны ``ЮП-2256``; до фикса
-    первая позиция группы попадала в ``done`` (``work_left=0`` на ANODIZING),
-    и печатный лист пару не сводил.
+    пары (T-14): единица бакетов — фактическая пара по ключу SKU, ``done``
+    паре не достаётся. Фактический порядок anod-строк среза — ``ЮП-2974``
+    «П/ф» (партнёра «ГП» в срезе нет — собственная единица), затем обе
+    стороны ``ЮП-2256`` (одна единица); до фикса первая позиция группы
+    попадала в ``done`` (``work_left=0`` на ANODIZING), и печатный лист
+    пару не сводил.
     """
     _ = demo_seed
     sections = await _demo_sections(demo_db)
@@ -1654,6 +1688,68 @@ async def test_slice_anod_pairs_share_anodizing_remainder(
                 f"{sku} {row['kind']}#pos{matches[0].id}: work_left={work_left}"
             )
     assert not offenders, "сторона anod-пары без остатка на ANODIZING: " + "; ".join(offenders)
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_slice_anod_progress_modes_follow_sku_pairing(
+    demo_seed: dict, demo_db: AsyncSession
+) -> None:
+    """Режим прогресса anod-строк — по фактической паре (один SKU), не по индексу.
+
+    Spec-ревью T-14b: срез anod-группы — [ЮП-2974 «П/ф», ЮП-2256 спанбонд,
+    ЮП-2256 стрейч]. Группировка по ``index // 2`` стыковала 2974 с чужим
+    2256-спанбондом в единицу 0 (оба ``partial``) и разводила стороны 2256
+    по разным единицам. По ключу SKU единицы среза — [2974, 2256]: обе
+    стороны 2256 держат один режим (единица 1 из 2 → ``issued``, доля 0.0),
+    а одиночный 2974 — отдельную единицу 0 (``done`` → ``partial``, доля
+    0.6). work_left>0 на ANODIZING при этом у всех anod-позиций среза.
+    """
+    _ = demo_seed
+    sections = await _demo_sections(demo_db)
+    positions = await _slice_positions(demo_db)
+    anod_rows = [
+        row
+        for row in _opening_rows(DEMO_SLICE_ROWS)
+        if _row_group(row) == "anod" and _lifecycle_of(row) == LIFECYCLE_RELEASED
+    ]
+    assert [str(row["sku"]) for row in anod_rows] == ["ЮП-2974", "ЮП-2256", "ЮП-2256"], (
+        "фактический порядок anod-строк среза изменился — пересчитать единицы пар"
+    )
+    shares: dict[str, float] = {}
+    for row in anod_rows:
+        sku = str(row["sku"])
+        label = f"{sku} {row['kind']}"
+        matches = [
+            position
+            for position in positions
+            if position.source_sku == sku
+            and position.quantity == Decimal(str(row["output_quantity"]))
+        ]
+        assert len(matches) == 1, f"{label}: строка среза не дала ровно позицию ({len(matches)})"
+        task = await _target_task(demo_db, matches[0].id, sections["ANODIZING"].id)
+        cache = await StockProjectionManager().get_task_cache(demo_db, task.id)
+        issued = Decimal(str(cache["issued_quantity"]))
+        assert issued > 0, f"{label}: задание ANODIZING не выдано"
+        work_left = (
+            issued
+            - Decimal(str(cache["completed_quantity"]))
+            - Decimal(str(cache["rejected_quantity"]))
+        )
+        assert work_left > 0, f"{label}: work_left={work_left} на ANODIZING"
+        shares[label] = float(Decimal(str(cache["completed_quantity"])) / issued)
+    single = shares["ЮП-2974 П/ф"]
+    spunbond = shares["ЮП-2256 П/ф"]
+    stretch = shares["ЮП-2256 ГП"]
+    assert spunbond == pytest.approx(stretch, abs=0.01), (
+        f"стороны ЮП-2256 разошлись по режимам: спанбонд={spunbond}, стрейч={stretch}"
+    )
+    assert single != pytest.approx(spunbond, abs=0.01), (
+        f"ЮП-2974 попал в одну единицу с ЮП-2256: обе доли {single}"
+    )
+    assert single == pytest.approx(0.6, abs=0.01)
+    assert spunbond == pytest.approx(0.0, abs=0.01)
+    assert stretch == pytest.approx(0.0, abs=0.01)
 
 
 @pytest.mark.slow
