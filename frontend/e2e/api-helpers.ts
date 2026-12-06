@@ -585,6 +585,164 @@ export async function apiGetAllPlanPositions(): Promise<AllPlanPositionsResponse
   return (await res.json()) as AllPlanPositionsResponse;
 }
 
+/**
+ * Задача из `GET /api/production-planning/overview` (`WorkTaskOut`).
+ * Поля — ровно контракт backend (`production_planning.py`).
+ */
+export type OverviewWorkTask = {
+  id: number;
+  route_stage_id: number;
+  operation_name: string | null;
+  operation_code: string | null;
+  status: string;
+  planned_quantity: number;
+  completed_quantity: number;
+  sequence: number;
+};
+
+/** Позиция из overview (`PositionOut`). */
+export type OverviewPosition = {
+  plan_position_id: number;
+  production_plan_id: number;
+  source_row_number: number | null;
+  source_sku: string;
+  source_name: string | null;
+  quantity: number;
+  route_id: number | null;
+  route_name: string | null;
+  route_source: string | null;
+  status: string;
+  progress: { total_steps: number; completed_steps: number; percent: number };
+  work_tasks: OverviewWorkTask[];
+};
+
+/** Секция overview (`SectionOut`). */
+export type OverviewSection = {
+  section_id: number;
+  section_code: string;
+  section_name: string;
+  section_type: string;
+  positions_count: number;
+  ready_count: number;
+  in_progress_count: number;
+  completed_count: number;
+  positions: OverviewPosition[];
+};
+
+/** Ответ `GET /api/production-planning/overview` (`ProductionPlanningOverview`). */
+export type ProductionPlanningOverview = { sections: OverviewSection[] };
+
+/**
+ * @ui — снимок overview: утверждённые/запущенные позиции с их задачами,
+ * сгруппированные по секциям. Черновиков здесь нет вовсе (ручка отдаёт
+ * только `approved`/`released`).
+ */
+export async function apiGetProductionPlanningOverview(): Promise<ProductionPlanningOverview> {
+  const res = await fetch(`${BACKEND_URL}/api/production-planning/overview`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(`Get production-planning overview failed: ${res.statusText} (${res.status})`);
+  }
+  return (await res.json()) as ProductionPlanningOverview;
+}
+
+/**
+ * Реальные задачи позиции из overview: синтетические `id = 0` не считаем —
+ * их overview дорисовывает утверждённой позиции без задач ради очереди на
+ * участке, и «задач нет» через них было бы непроверяемо. Дубли одного `id`
+ * между секциями схлопываются (та же задача может значится в двух ветках).
+ */
+export function realOverviewTasks(
+  overview: ProductionPlanningOverview,
+  positionId: number,
+): OverviewWorkTask[] {
+  const byId = new Map<number, OverviewWorkTask>();
+  for (const section of overview.sections) {
+    for (const position of section.positions) {
+      if (position.plan_position_id !== positionId) continue;
+      for (const task of position.work_tasks) {
+        if (task.id > 0) byId.set(task.id, task);
+      }
+    }
+  }
+  return [...byId.values()];
+}
+
+/**
+ * Детали строки плана (`PlanningRowDetailOut`): объявлены только поля,
+ * нужные e2e-сценариям; сервер отдаёт больше (`stages`, `route_snapshot`, …).
+ */
+export type PlanningRowDetail = {
+  plan_position_id: number;
+  position_status: string;
+  has_tasks: boolean;
+  is_released: boolean;
+};
+
+/** @ui — детали конкретной позиции плана по её id. */
+export async function apiGetPlanningRowDetail(positionId: number): Promise<PlanningRowDetail> {
+  const res = await fetch(`${BACKEND_URL}/api/production-planning/rows/${positionId}`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(`Get planning row ${positionId} failed: ${res.statusText} (${res.status})`);
+  }
+  return (await res.json()) as PlanningRowDetail;
+}
+
+/** Итог выдачи запуска (`IssueSummary`): номер, собрано/дефицит, передачи и пропущенные этапы. */
+export type TakeToWorkIssueSummary = {
+  issue_no: string | null;
+  required: string | null;
+  collected: string | null;
+  deficit: string | null;
+  transfers: Array<{
+    transfer_id: number;
+    transfer_no: string;
+    from_location_name: string | null;
+    to_location_name: string | null;
+    target_sequence: number | null;
+    quantity: string;
+  }>;
+  skipped_stages: Array<{ task_id: number; sequence: number; stage_name: string | null }>;
+};
+
+/** Результат запуска одной позиции (`TakeToWorkResult`). */
+export type TakeToWorkResult = {
+  position_id: number;
+  /** `"success" | "already_started" | "failed"` — серверная строка, не enum. */
+  status: string;
+  reason: string | null;
+  release_batch_id: number | null;
+  internal_plan_id: number | null;
+  tasks_created: number | null;
+  issue: TakeToWorkIssueSummary | null;
+};
+
+/** Ответ `POST /api/production-planning/rows/take-to-work` (`TakeToWorkResponse`). */
+export type TakeToWorkResponse = {
+  results: TakeToWorkResult[];
+  issue_summary: TakeToWorkIssueSummary | null;
+};
+
+/**
+ * @ui — запуск позиций в работу напрямую по API (без UI и его диалогов
+ * автоподбора): повторный вызов по уже запущенным обязан вернуть
+ * `already_started` по каждой и не плодить задач.
+ */
+export async function apiTakeToWork(positionIds: number[]): Promise<TakeToWorkResponse> {
+  const res = await fetch(`${BACKEND_URL}/api/production-planning/rows/take-to-work`, {
+    method: "POST",
+    headers: await authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ position_ids: positionIds }),
+  });
+  if (!res.ok) {
+    throw new Error(`Take to work failed: ${res.statusText} (${res.status}) - ${await res.text()}`);
+  }
+  return (await res.json()) as TakeToWorkResponse;
+}
+
 /** Этап `GET /api/routes/{id}` (`StepOut`): участок + операция маршрута. */
 export type RouteStepOut = {
   id: number;
@@ -593,6 +751,9 @@ export type RouteStepOut = {
   section_id: number | null;
   section_code: string | null;
   section_name: string | null;
+  // `StepOut.section_type` (backend `routes.py`): тип участка этапа —
+  // по нему `pending-lifecycle` считает производственные этапы маршрута.
+  section_type: string | null;
   operation_code: string | null;
   operation_name: string;
   is_final: boolean;

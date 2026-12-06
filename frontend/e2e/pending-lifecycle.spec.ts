@@ -5,18 +5,21 @@ import {
   apiEnsureCatalogProduct,
   apiGetActiveTemplate,
   apiGetAllPlanPositions,
+  apiGetPlanningRowDetail,
   apiGetProductBySku,
+  apiGetProductionPlanningOverview,
   apiGetRouteDetail,
   apiGetSectionByCode,
   apiGetStockTransactions,
   apiResetAll,
   apiSimulatePlanImport,
-  BACKEND_URL,
-  authHeaders,
+  apiTakeToWork,
+  realOverviewTasks,
   type PlanPositionRow,
 } from "./api-helpers";
 import {
   approvePositionViaUI,
+  arriveAtRoute,
   seedReferenceDataViaUI,
   takeToWorkViaUI,
   waitForPlanningTableViaUI,
@@ -53,8 +56,9 @@ import {
  * Сетап — API (`apiSimulatePlanImport` / `after_release`-аналог не нужен:
  * позиции создаёт импорт), утверждения и запуски — из UI, как у
  * `single-line-cycle` / `prep-stock-source-cycle`. Переходы на `/planning`
- * и `/execution` — паттерн соседей (`page.goto` + заголовок): `arriveAtRoute`
- * поддерживает только `/transfers`, `/section-tasks`, `/spg`.
+ * и `/execution` — через `arriveAtRoute` (`ui-helpers`), как все маршруты:
+ * голый `page.goto` может не сменить документ, и ожидание заголовка в
+ * прежнем документе бессмысленно (§7 `frontend/e2e/AGENTS.md`, #289).
  */
 
 const NORMAL_LENGTH_MM = 2700;
@@ -67,79 +71,26 @@ const ROWS = [
   { sku: "ЮП-009", name: "Уголок 15*15", qty: 240 },
 ] as const;
 
-/** Задача из `GET /api/production-planning/overview` (`WorkTaskOut`). */
-type OverviewTask = { id: number; route_stage_id: number; status: string };
-type OverviewPosition = {
-  plan_position_id: number;
-  status: string;
-  work_tasks: OverviewTask[];
-};
-type Overview = { sections: Array<{ positions: OverviewPosition[] }> };
-
-/** Детали строки плана (`PlanningRowDetailOut`, нужны только поля ниже). */
-type RowDetail = {
-  plan_position_id: number;
-  position_status: string;
-  has_tasks: boolean;
-  is_released: boolean;
-};
-
-/** Реальные задачи позиции из overview: синтетические `id = 0` не считаем. */
-function realTasksOf(overview: Overview, positionId: number): OverviewTask[] {
-  const byId = new Map<number, OverviewTask>();
-  for (const section of overview.sections) {
-    for (const position of section.positions) {
-      if (position.plan_position_id !== positionId) continue;
-      for (const task of position.work_tasks) {
-        if (task.id > 0) byId.set(task.id, task);
-      }
-    }
-  }
-  return [...byId.values()];
-}
-
-async function fetchOverview(): Promise<Overview> {
-  const res = await fetch(`${BACKEND_URL}/api/production-planning/overview`, {
-    headers: await authHeaders(),
-  });
-  // Тело читаем один раз текстом: `await res.text()` в сообщении expect
-  // вычисляется всегда и вычитал бы тело до последующего json().
-  const text = await res.text();
-  expect(res.ok, `overview: HTTP ${res.status} ${text}`).toBeTruthy();
-  return JSON.parse(text) as Overview;
-}
-
-async function fetchRowDetail(positionId: number): Promise<RowDetail> {
-  const res = await fetch(`${BACKEND_URL}/api/production-planning/rows/${positionId}`, {
-    headers: await authHeaders(),
-  });
-  const text = await res.text();
-  expect(res.ok, `детали строки #${positionId}: HTTP ${res.status} ${text}`).toBeTruthy();
-  return JSON.parse(text) as RowDetail;
-}
-
 /**
  * Число производственных этапов маршрута — ожидаемое число задач позиции:
  * `release_batch` создаёт `WorkTask` только на этапах, чья секция —
  * производственная (`is_production_section`); транзитные этапы склада
- * получают `SectionPlanLine` без задачи. `section_type` есть в серверном
- * `StepOut`, в локальном типе хелпера поля нет — дочитываем локальным типом.
+ * получают `SectionPlanLine` без задачи. Оба поля (`stage_kind`,
+ * `section_type`) есть в `RouteStepOut` из api-helpers — локального
+ * расширения типа спеке больше не нужно.
+ *
+ * Кеша по `route_id` нет специально: прежний module-level кеш переживал
+ * `apiResetAll` между тестами, а после сброса и пересева маршрутов тот же
+ * `route_id` мог достаться маршруту с другим составом этапов — ожидание
+ * считалось бы по чужому маршруту. Вызовов за тест — единицы (по одному
+ * GET на позицию), экономия кеша не стоит неверного ожидания.
  */
-const expectedTasksCache = new Map<number, number>();
 async function expectedTaskCount(position: PlanPositionRow): Promise<number> {
   expect(position.route_id, `у позиции #${position.id} нет route_id`).toBeTruthy();
-  const routeId = position.route_id!;
-  const cached = expectedTasksCache.get(routeId);
-  if (cached !== undefined) return cached;
-  const route = await apiGetRouteDetail(routeId);
-  type StepFull = (typeof route.steps)[number] & { section_type?: string | null };
-  const productionStageIds = new Set(
-    (route.steps as StepFull[])
-      .filter((s) => s.stage_kind === "production" && s.section_type === "production")
-      .map((s) => s.id),
-  );
-  expectedTasksCache.set(routeId, productionStageIds.size);
-  return productionStageIds.size;
+  const route = await apiGetRouteDetail(position.route_id!);
+  return route.steps.filter(
+    (s) => s.stage_kind === "production" && s.section_type === "production",
+  ).length;
 }
 
 test.describe("@ui Pending-жизненный цикл: draft/approved без задач, релиз без дублей", () => {
@@ -211,10 +162,7 @@ test.describe("@ui Pending-жизненный цикл: draft/approved без з
     );
     await apiApplyChangeSet(importRes.production_plan_id, importRes.change_set_id);
 
-    await page.goto("/planning");
-    await expect(page.getByRole("heading", { name: "План", exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
+    await arriveAtRoute(page, "/planning");
     await waitForPlanningTableViaUI(page);
     await expect(page.locator('[id^="plan-position-"]')).toHaveCount(3);
     console.log("[step1] план импортирован (3 строки)");
@@ -258,32 +206,32 @@ test.describe("@ui Pending-жизненный цикл: draft/approved без з
       // Статусы читаем деталями строки по каждой позиции: список
       // `all-positions` отдаёт только черновой срез (approved/released он
       // отсекает), и «позиция исчезла из списка» выглядело бы сменой статуса.
-      const overview = await fetchOverview();
+      const overview = await apiGetProductionPlanningOverview();
 
-      const draftDetail = await fetchRowDetail(draftOne.id);
+      const draftDetail = await apiGetPlanningRowDetail(draftOne.id);
       expect(draftDetail.position_status, "draft-позиция сменила статус при релизе чужой").toBe(
         "draft",
       );
       expect(draftDetail.has_tasks, "draft-позиция получила задачи при релизе чужой").toBe(false);
       expect(draftDetail.is_released, "draft-позиция помечена запущенной").toBe(false);
       expect(
-        realTasksOf(overview, draftOne.id),
+        realOverviewTasks(overview, draftOne.id),
         "у draft-позиции есть реальные задачи в overview",
       ).toEqual([]);
 
-      const approvedDetail = await fetchRowDetail(approvedOnly.id);
+      const approvedDetail = await apiGetPlanningRowDetail(approvedOnly.id);
       expect(approvedDetail.position_status, "approved-позиция сменила статус").toBe("approved");
       expect(approvedDetail.has_tasks, "approved-без-релиза позиция получила задачи").toBe(false);
       expect(approvedDetail.is_released, "approved-без-релиза помечена запущенной").toBe(false);
       expect(
-        realTasksOf(overview, approvedOnly.id),
+        realOverviewTasks(overview, approvedOnly.id),
         "у approved-без-релиза есть реальные задачи",
       ).toEqual([]);
 
-      const releasedDetail = await fetchRowDetail(releasedOne.id);
+      const releasedDetail = await apiGetPlanningRowDetail(releasedOne.id);
       expect(releasedDetail.position_status, "запущенная позиция не released").toBe("released");
       expect(releasedDetail.has_tasks, "запущенная позиция без задач").toBe(true);
-      const releasedTasks = realTasksOf(overview, releasedOne.id);
+      const releasedTasks = realOverviewTasks(overview, releasedOne.id);
       expect(
         releasedTasks,
         "запущенная позиция: число задач не равно числу производственных этапов маршрута",
@@ -296,17 +244,14 @@ test.describe("@ui Pending-жизненный цикл: draft/approved без з
 
     // UI-сторона шага 3: draft виден на «Плане» с кнопкой «Утвердить»,
     // approved-без-релиза видна в контроле выполнения с кнопкой запуска.
-    await page.goto("/planning");
-    await expect(page.getByRole("heading", { name: "План", exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
+    await arriveAtRoute(page, "/planning");
     await waitForPlanningTableViaUI(page);
     await expect(
       page.locator(`#plan-position-${draftOne.id}`).getByRole("button", { name: "Утвердить" }),
       "draft-позиция на «Плане» потеряла кнопку «Утвердить»",
     ).toBeVisible({ timeout: 10_000 });
 
-    await page.goto("/execution");
+    await arriveAtRoute(page, "/execution");
     const execSearch = page.getByPlaceholder("Поиск");
     await expect(execSearch).toBeVisible({ timeout: 10_000 });
     await execSearch.fill(approvedOnly.source_sku);
@@ -322,10 +267,7 @@ test.describe("@ui Pending-жизненный цикл: draft/approved без з
     console.log("[step3] UI: draft — на «Плане» с «Утвердить», approved — в контроле с запуском");
 
     // ── ШАГ 4. Approve draft + релиз обеих оставшихся ─────────────────────
-    await page.goto("/planning");
-    await expect(page.getByRole("heading", { name: "План", exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
+    await arriveAtRoute(page, "/planning");
     await waitForPlanningTableViaUI(page);
     await approvePositionViaUI(page, { id: draftOne.id, sku: draftOne.source_sku });
     console.log(`[step4] позиция #${draftOne.id} утверждена`);
@@ -337,11 +279,11 @@ test.describe("@ui Pending-жизненный цикл: draft/approved без з
     const allThree = [releasedOne, approvedOnly, draftOne];
     const countsBefore = new Map<number, number>();
     {
-      const overview = await fetchOverview();
+      const overview = await apiGetProductionPlanningOverview();
       for (const position of allThree) {
-        const detail = await fetchRowDetail(position.id);
+        const detail = await apiGetPlanningRowDetail(position.id);
         expect(detail.position_status, `позиция #${position.id} не released`).toBe("released");
-        const tasks = realTasksOf(overview, position.id);
+        const tasks = realOverviewTasks(overview, position.id);
         countsBefore.set(position.id, tasks.length);
         expect(
           tasks,
@@ -352,16 +294,9 @@ test.describe("@ui Pending-жизненный цикл: draft/approved без з
     }
 
     // Повторный релиз-батч по уже запущенным: дублей быть не должно.
-    const repeatRes = await fetch(`${BACKEND_URL}/api/production-planning/rows/take-to-work`, {
-      method: "POST",
-      headers: await authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ position_ids: allThree.map((p) => p.id) }),
-    });
-    const repeatText = await repeatRes.text();
-    expect(repeatRes.ok, `повторный take-to-work: HTTP ${repeatRes.status} ${repeatText}`).toBeTruthy();
-    const repeatBody = JSON.parse(repeatText) as {
-      results: Array<{ position_id: number; status: string }>;
-    };
+    // `apiTakeToWork` бросает с телом ответа при HTTP-ошибке — прежний
+    // `expect(res.ok, …)` на этом месте не нужен.
+    const repeatBody = await apiTakeToWork(allThree.map((p) => p.id));
     expect(repeatBody.results, "повторный релиз не ответил по всем позициям").toHaveLength(3);
     for (const result of repeatBody.results) {
       expect(
@@ -370,10 +305,10 @@ test.describe("@ui Pending-жизненный цикл: draft/approved без з
       ).toBe("already_started");
     }
     {
-      const overview = await fetchOverview();
+      const overview = await apiGetProductionPlanningOverview();
       for (const position of allThree) {
         expect(
-          realTasksOf(overview, position.id),
+          realOverviewTasks(overview, position.id),
           `после повторного релиза у позиции #${position.id} появились дубли задач`,
         ).toHaveLength(countsBefore.get(position.id)!);
       }
@@ -385,8 +320,8 @@ test.describe("@ui Pending-жизненный цикл: draft/approved без з
     // `transfer_receive` с task_id из набора задач этой позиции.
     const issuedProduct = productBySku.get(approvedOnly.source_sku)!;
     const transactions = await apiGetStockTransactions(issuedProduct.id);
-    const overviewAfter = await fetchOverview();
-    const ownTaskIds = new Set(realTasksOf(overviewAfter, approvedOnly.id).map((t) => t.id));
+    const overviewAfter = await apiGetProductionPlanningOverview();
+    const ownTaskIds = new Set(realOverviewTasks(overviewAfter, approvedOnly.id).map((t) => t.id));
     const receives = transactions.filter(
       (tx) => tx.reason === "transfer_receive" && tx.task_id !== null && ownTaskIds.has(tx.task_id),
     );
