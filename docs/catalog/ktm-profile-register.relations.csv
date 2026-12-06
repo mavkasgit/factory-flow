@@ -124,14 +124,11 @@ ALS917,alias_of,335,confirmed,db:aliases,DB-алиас: тот же товар �
 Кр.труба 16мм,alias_of,ЮП-2972,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 Кр.труба 16мм,shared_photo_full,Кр.труба 25мм,confirmed,storage:sha256,4e25e6debfc2
 Кр.труба 16мм,shared_photo_full,Кр.труба 28мм,confirmed,storage:sha256,4e25e6debfc2
-Кр.труба 16мм,shared_photo_full,ПС20,confirmed,storage:sha256,4e25e6debfc2
 Кр.труба 25мм,alias_of,ЮП-1053,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 Кр.труба 25мм,shared_photo_full,Кр.труба 16мм,confirmed,storage:sha256,4e25e6debfc2
 Кр.труба 25мм,shared_photo_full,Кр.труба 28мм,confirmed,storage:sha256,4e25e6debfc2
-Кр.труба 25мм,shared_photo_full,ПС20,confirmed,storage:sha256,4e25e6debfc2
 Кр.труба 28мм,shared_photo_full,Кр.труба 16мм,confirmed,storage:sha256,4e25e6debfc2
 Кр.труба 28мм,shared_photo_full,Кр.труба 25мм,confirmed,storage:sha256,4e25e6debfc2
-Кр.труба 28мм,shared_photo_full,ПС20,confirmed,storage:sha256,4e25e6debfc2
 МС16-20,alias_of,ЮП-3270,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 МС16-25,alias_of,ЮП-3271,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 МС18,alias_of,ЮП-3233,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
@@ -150,9 +147,6 @@ ALS917,alias_of,335,confirmed,db:aliases,DB-алиас: тот же товар �
 ПП79,alias_of,ЮП-2975,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 ПП95,alias_of,ЮП-2076,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 ПС20,alias_of,ЮП-003,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
-ПС20,shared_photo_full,Кр.труба 16мм,confirmed,storage:sha256,4e25e6debfc2
-ПС20,shared_photo_full,Кр.труба 25мм,confirmed,storage:sha256,4e25e6debfc2
-ПС20,shared_photo_full,Кр.труба 28мм,confirmed,storage:sha256,4e25e6debfc2
 ПТ40,alias_of,ЮП-3035,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 ПТ40,shared_photo_full,ПТ60,confirmed,storage:sha256,3eca25d3c716
 ПТ60,alias_of,ЮП-1875,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
@@ -329,7 +323,6 @@ ALS917,alias_of,335,confirmed,db:aliases,DB-алиас: тот же товар �
 ЮП-2910,alias_of,325,confirmed,db:aliases,"Одна позиция: 325 — 26×8/P=69,3 (2018), 2910 — 23,2×8,5/P=64,1 (2021, устарело)."
 ЮП-2910,alias_of,ЮП-3473,confirmed,db:aliases,"Одна позиция: 3473 — 26×9/P=70,6 (2025), 2910 — старое 23,2/64,1."
 ЮП-2910,shared_photo_full,ЮП-3473,confirmed,storage:sha256,014dd7bfc3a0
-ЮП-2910,shared_photo_thumb,ЮП-3473,confirmed,storage:sha256,d3d259269b7e
 ЮП-2972,alias_of,Кр.труба 16мм,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 ЮП-2974,alias_of,481,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 ЮП-2975,alias_of,ПП79,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
@@ -352,7 +345,6 @@ ALS917,alias_of,335,confirmed,db:aliases,DB-алиас: тот же товар �
 ЮП-3473,alias_of,325,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 ЮП-3473,alias_of,ЮП-2910,confirmed,db:aliases,"Одна позиция: 3473 — 26×9/P=70,6 (2025), 2910 — старое 23,2/64,1."
 ЮП-3473,shared_photo_full,ЮП-2910,confirmed,storage:sha256,014dd7bfc3a0
-ЮП-3473,shared_photo_thumb,ЮП-2910,confirmed,storage:sha256,d3d259269b7e
 ЮП-3485,alias_of,АТ-4893,confirmed,db:aliases,DB-алиас: тот же товар под другим кодом
 ЮП-3485,shared_photo_full,АТ-4893,confirmed,storage:sha256,7a38ca01fcfa
 ЮП-3485,shared_photo_thumb,АТ-4893,confirmed,storage:sha256,2800522983fa
