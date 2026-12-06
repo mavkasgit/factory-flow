@@ -18,10 +18,15 @@ from app.models.product import Product, ProductType
 from app.models.production_plan import PlanChangeItem, ProductionPlan
 from app.models.route import RouteRuleProfile, RouteStage, SectionOperation
 from app.models.section import Section
-from app.seeds.canon.models import SelectionRuleDef
+from app.seeds.canon.models import RouteRuleProfileDef, SelectionRuleDef
+from app.seeds.canon.registry import build_plant_config
 from app.seeds.import_templates import IMPORT_TEMPLATES
 from app.seeds.route_rule_profiles import ROUTE_RULE_PROFILES
 from app.seeds.sections import SECTION_OPS, SECTIONS_DATA
+from app.seeds.seeders.import_template_seeder import seed_import_template
+from app.seeds.seeders.route_rule_profile_seeder import (
+    seed_route_rule_profile_for_template,
+)
 from app.seeds.seeders.selection_rules_seeder import seed_selection_rules
 from app.seeds.selection_rules import SELECTION_RULES
 from app.services.excel_import import parse_factory_plan_workbook
@@ -61,6 +66,21 @@ def _profile_seed() -> dict:
     for profile in ROUTE_RULE_PROFILES:
         if profile["code"] == PROFILE_CODE:
             return profile
+    raise AssertionError(f"профиль {PROFILE_CODE} не найден в сидах")
+
+
+def _template_seed() -> dict:
+    for template in IMPORT_TEMPLATES:
+        if template["code"] == TEMPLATE_CODE:
+            return template
+    raise AssertionError(f"шаблон {TEMPLATE_CODE} не найден в сидах")
+
+
+def _profile_def() -> RouteRuleProfileDef:
+    """Typed-профиль из того же источника, что берёт ``run_seed`` (``PlantConfig``)."""
+    for profile_def in build_plant_config().routing.route_rule_profiles:
+        if profile_def.code == PROFILE_CODE:
+            return profile_def
     raise AssertionError(f"профиль {PROFILE_CODE} не найден в сидах")
 
 
@@ -371,28 +391,12 @@ async def test_prep_import_via_template_resolves_profile_and_builds_prep_route(s
     чужой (ламинационный) маршрут вместо prep-маршрута до ``PREP_STOCK``.
     """
     await _seed_sections(session)
-    template = ImportTemplate(
-        code=TEMPLATE_CODE,
-        name="План подготовительного участка",
-        is_active=True,
-        column_mapping=_template_mapping(),
-    )
-    session.add(template)
-    await session.flush()
-
-    seed = _profile_seed()
-    # Связь — из сида, как в run_seed.py: нет кода шаблона в профиле → нет связи.
-    profile = RouteRuleProfile(
-        code=PROFILE_CODE,
-        name=seed["name"],
-        is_active=True,
-        priority=seed["priority"],
-        route_name_pattern=seed["route_name_pattern"],
-        route_sections=list(seed["route_sections"]),
-        import_template_id=template.id if seed.get("import_template_code") == TEMPLATE_CODE else None,
-    )
-    session.add(profile)
-    await session.flush()
+    template = await seed_import_template(session, _template_seed())
+    templates_by_code = {template.code: template}
+    # Профиль и его связь с шаблоном — ровно сид-путём run_seed: та же функция
+    # сидера и тот же typed-источник (build_plant_config), что у боевого сида.
+    # Нет import_template_code в сиде профиля → нет связи (регресс T-27).
+    profile = await seed_route_rule_profile_for_template(session, _profile_def(), templates_by_code)
 
     sections = (await session.execute(select(Section))).scalars().all()
     section_map = {s.code: s for s in sections}
