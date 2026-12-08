@@ -153,7 +153,8 @@ def test_factory_plan_parser_keeps_pair_rows_apart_and_groups_continuations() ->
         ("900", {"length_mm": 1800}),
     ]
     # Баланс группы сходится: 1100×2700 = 1500×900 + 900×1800.
-    assert not any(w.startswith("plan_group_balance_mismatch") for w in group.warnings)
+    assert not group.errors
+    assert not any(w.startswith("plan_cut_balance_") for w in group.warnings)
 
 
 _CUT_GROUP_HEADERS = [
@@ -222,7 +223,8 @@ def test_continuation_with_filled_input_length_joins_group() -> None:
     ]
     assert "product_name_missing" not in group.warnings
     # Баланс сходится: 100×2700 = 100×900 + 100×1800.
-    assert not any(w.startswith("plan_group_balance_mismatch") for w in group.warnings)
+    assert not group.errors
+    assert not any(w.startswith("plan_cut_balance_") for w in group.warnings)
 
 
 def test_continuation_with_empty_input_length_joins_group() -> None:
@@ -247,6 +249,75 @@ def test_continuation_with_empty_input_length_joins_group() -> None:
         ("160", {"length_mm": 1800}),
     ]
     assert "product_name_missing" not in group.warnings
+
+
+def test_single_row_cut_overflow_is_an_error_with_exact_meters() -> None:
+    """#553 (ADR-0091): одиночный выход длиннее входа — материал из воздуха.
+
+    Баланс считается по метрам и для одиночной строки, а не только для группы:
+    100 × 2,7 м = 270 м, а 200 × 1,8 м = 360 м — излишек ровно 90 м.
+    """
+    parsed = parse_factory_plan_workbook(
+        _cut_group_workbook(
+            [["ЮП-700", "ТЗ", "Кант 47мм", 5000, "титан", 100, 2.7, "", "", "", 1.8, 200, "", "", "П/ф"]]
+        ),
+        "plan.xlsx",
+    )
+    row = parsed.parsed_rows[0]
+    assert row.warnings == [], f"излишек не должен быть предупреждением: {row.warnings}"
+    assert row.errors == [
+        "plan_cut_balance_overflow:вход 270 м, выход 360 м (излишек 90 м)"
+    ]
+
+
+def test_single_row_cut_shortfall_is_a_warning_with_exact_meters() -> None:
+    """#553 (ADR-0091): выход короче входа — план теряет материал, но не блокируется.
+
+    100 × 2,7 м = 270 м, 100 × 1,8 м = 180 м — недостаёт 90 м.
+    """
+    parsed = parse_factory_plan_workbook(
+        _cut_group_workbook(
+            [["ЮП-701", "ТЗ", "Кант 47мм", 5000, "титан", 100, 2.7, "", "", "", 1.8, 100, "", "", "П/ф"]]
+        ),
+        "plan.xlsx",
+    )
+    row = parsed.parsed_rows[0]
+    assert row.errors == []
+    assert row.warnings == [
+        "plan_cut_balance_shortfall:вход 270 м, выход 180 м (недостаёт 90 м)"
+    ]
+
+
+def test_single_row_balanced_cut_has_no_balance_codes() -> None:
+    """#553: 100 × 2,7 м = 150 × 1,8 м — баланс сходится, кодов нет."""
+    parsed = parse_factory_plan_workbook(
+        _cut_group_workbook(
+            [["ЮП-702", "ТЗ", "Кант 47мм", 5000, "титан", 100, 2.7, "", "", "", 1.8, 150, "", "", "П/ф"]]
+        ),
+        "plan.xlsx",
+    )
+    row = parsed.parsed_rows[0]
+    assert row.errors == []
+    assert row.warnings == []
+
+
+def test_group_cut_overflow_is_an_error() -> None:
+    """#553: группа проверяется тем же правилом метров, что и одиночная строка."""
+    parsed = parse_factory_plan_workbook(
+        _cut_group_workbook(
+            [
+                ["ЮП-703", "ТЗ", "Кант 47мм", 5000, "титан", 100, 2.7, "", "", "", 1.8, 200, "", "", "П/ф"],
+                ["ЮП-703", None, None, None, None, None, None, "", "", "", 0.9, 100, "", "", "ГП"],
+            ]
+        ),
+        "plan.xlsx",
+    )
+    row = parsed.parsed_rows[0]
+    # 100 × 2,7 = 270 м; 200 × 1,8 + 100 × 0,9 = 450 м — излишек 180 м.
+    assert row.warnings == [], row.warnings
+    assert row.errors == [
+        "plan_cut_balance_overflow:вход 270 м, выход 450 м (излишек 180 м)"
+    ]
 
 
 def test_adjacent_same_sku_with_own_input_quantity_stays_separate_row() -> None:
