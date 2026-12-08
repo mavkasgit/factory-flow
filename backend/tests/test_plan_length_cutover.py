@@ -90,6 +90,9 @@ async def _seed_route(session: AsyncSession, sku: str) -> None:
             sequence=index * 10,
             section_id=section.id,
             is_final=index == len(sections),
+            # #553: CUT — трансформирующий этап; иначе выход 2,7 при входе 2,75
+            # читается как резка без этапа трансформации.
+            transforms_dimensions=section.code.endswith("-CUT"),
         )
         session.add(stage)
         await session.flush()
@@ -284,7 +287,12 @@ async def test_raw_length_from_excel_points_to_file_not_catalog(
 
     assert full["status"] == "invalid"
     assert full["after_data"]["input_dimensions"] == {"length_mm": 2750}
-    assert item["codes"] == ["normal_length_not_found:raw:2,75:2,7"]
+    # #553: 18 × 2,75 = 49,5 м входа, 18 × 2,7 = 48,6 м выхода — недостаток
+    # 0,9 м остаётся предупреждением, а не ошибкой (ADR-0091).
+    assert item["codes"] == [
+        "normal_length_not_found:raw:2,75:2,7",
+        "plan_cut_balance_shortfall:вход 49,5 м, выход 48,6 м (недостаёт 0,9 м)",
+    ]
 
 
 @pytest.mark.asyncio

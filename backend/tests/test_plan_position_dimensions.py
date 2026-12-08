@@ -94,7 +94,8 @@ def test_merged_input_group_is_single_position() -> None:
         ("50", {"length_mm": 1800}),
     ]
     # Баланс сходится: 150×2700 = 350×900 + 50×1800.
-    assert not any(w.startswith("plan_group_balance_mismatch") for w in group.warnings)
+    assert not group.errors
+    assert not any(w.startswith("plan_cut_balance_") for w in group.warnings)
 
 
 def test_same_sku_empty_input_row_joins_group_without_merge() -> None:
@@ -261,25 +262,36 @@ def test_unbalanced_group_gets_warning() -> None:
 
     assert len(parsed.parsed_rows) == 1
     group = parsed.parsed_rows[0]
-    assert any(w.startswith("plan_group_balance_mismatch") for w in group.warnings)
+    assert any(w.startswith("plan_cut_balance_shortfall") for w in group.warnings)
 
 
 @pytest.mark.parametrize(
-    ("input_qty", "input_len", "outputs", "expected"),
+    ("input_qty", "input_len", "outputs", "side", "code", "expected"),
     [
-        # 200 × 1,8 м = 360 м; 300 × 1,8 + 100 × 0,9 = 630 м.
-        (200, 1.8, [(1.8, 300), (0.9, 100)], "вход 360 м, выход 630 м (разница 270 м)"),
-        # Обратное расхождение: разница печатается со знаком минус.
-        (350, 1.8, [(1.8, 100), (0.9, 200)], "вход 630 м, выход 360 м (разница -270 м)"),
+        # 200 × 1,8 м = 360 м; 300 × 1,8 + 100 × 0,9 = 630 м — излишек.
+        (
+            200, 1.8, [(1.8, 300), (0.9, 100)], "errors",
+            "plan_cut_balance_overflow", "вход 360 м, выход 630 м (излишек 270 м)",
+        ),
+        # 350 × 1,8 м = 630 м; 100 × 1,8 + 200 × 0,9 = 360 м — недостаток.
+        (
+            350, 1.8, [(1.8, 100), (0.9, 200)], "warnings",
+            "plan_cut_balance_shortfall", "вход 630 м, выход 360 м (недостаёт 270 м)",
+        ),
     ],
 )
-def test_unbalanced_group_warning_prints_meters_without_exponent(
+def test_unbalanced_group_marker_prints_meters_without_exponent(
     input_qty: int,
     input_len: float,
     outputs: list[tuple[float, int]],
+    side: str,
+    code: str,
     expected: str,
 ) -> None:
-    """#473: маркер читается оператором — метры, запятая, без экспоненты."""
+    """#473/#553: маркер читается оператором — метры, запятая, без экспоненты.
+
+    Излишек — ошибка строки (материал из воздуха), недостаток — предупреждение.
+    """
     content = _plan_workbook(
         [
             _plan_row("AT-7121", "Профиль ПВХ", input_qty, input_len, *outputs[0]),
@@ -290,7 +302,8 @@ def test_unbalanced_group_warning_prints_meters_without_exponent(
 
     assert len(parsed.parsed_rows) == 1
     group = parsed.parsed_rows[0]
-    assert f"plan_group_balance_mismatch:{expected}" in group.warnings
+    markers = getattr(group, side)
+    assert f"{code}:{expected}" in markers
 
 
 def test_group_fingerprint_is_idempotent_and_output_sensitive() -> None:
@@ -420,6 +433,9 @@ async def _seed_product_with_route(session, sku: str):
             sequence=index * 10,
             section_id=section.id,
             is_final=index == len(sections),
+            # #553: участок CUT — трансформирующий, иначе группа 2,7 → 0,9/1,8
+            # без этапа резки становится ошибкой импорта (ADR-0091).
+            transforms_dimensions=section.code == "CUT",
         )
         session.add(stage)
         await session.flush()

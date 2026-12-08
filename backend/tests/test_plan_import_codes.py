@@ -45,6 +45,9 @@ SPEC_ERROR_CODES = frozenset(
         "color_not_set",
         "unknown_color",
         "ambiguous_color",
+        # #553 (ADR-0091): излишек метров и резка без трансформирующего этапа.
+        "plan_cut_balance_overflow",
+        "cut_without_transform_stage",
     }
 )
 # Валидационная сторона (#327): коды, которые добавляют plan_validation.py и
@@ -68,7 +71,7 @@ SPEC_WARNING_BASES = frozenset(
         "invalid_input_length",
         "invalid_output_length",
         "paired_row_auto_included",
-        "plan_group_balance_mismatch",  # фактический row-warning вне спеки §3 (баланс группы)
+        "plan_cut_balance_shortfall",  # #553 (ADR-0091): недостаток метров раскроя
         "row_selection_applied",
         "row_selection_auto_included",
         "sku_matched_by_part",  # #347: привязка по части составного артикула
@@ -141,7 +144,7 @@ def test_classify_warnings_with_params():
         "paired_row_auto_included:7",
         "row_selection_applied:1,2,3",
         "row_selection_auto_included:4,5",
-        "plan_group_balance_mismatch:in=2700mm,out=2600mm",
+        "plan_cut_balance_shortfall:вход 2700 м, выход 2600 м (недостаёт 100 м)",
         "sku_matched_by_part:1875",
         "sku_matched_by_alias:ЮП-3485",
         "sku_ambiguous_numeric:33, 033",
