@@ -234,6 +234,9 @@ GitHub Actions — фоновый второй взгляд. Готовност�
 - Сложная команда в shell (`python -c`, вложенные кавычки, `rg` с флагами, `$_`,
   here-string) — не изобретать на ходу: `../harness/docs/stack/shell-grammar.md`.
   Длинный вызов кладётся в `.ps1`/`.mjs` и запускается файлом.
+- Ретро и разбор сессий: логи — `~/.local/share/opencode/opencode.db`, готовый
+  дамп — `../harness/scripts/agents/session-dump.mjs`. Ответы на `question` лежат
+  в `session_part.state.content`, финальные тексты — в `session_part` `type='text'`.
 - Полная матрица MCP → [`docs/agent-registry.md`](docs/agent-registry.md).
 - После значимых правок кода: `npx @colbymchenry/codegraph sync`. Индекс стареет незаметно — ответы по коду, изменённому после последнего `sync`, берутся из устаревшей выдачи, и это выглядит как правда. Сверить возраст: индекс лежит в `.codegraph/codegraph.db`, если он старше последнего коммита — `sync` ещё не делали.
 - Индекс CodeGraph локальный и не в git (`.codegraph/` в `.gitignore`), поэтому на новой машине/клоне — один раз `npx @colbymchenry/codegraph init -y`, и только потом `sync`. `sync` не инициализирует: без индекса он падает с `CodeGraph not initialized`.
