@@ -490,6 +490,25 @@ export async function apiApplyChangeSet(planId: number, changeSetId: number) {
   return res.json();
 }
 
+/** Пары артикула из справочника (одна запись на пару, с обеих сторон). */
+export async function apiGetProductPairs(productId: number) {
+  const res = await fetch(`${BACKEND_URL}/api/products/${productId}/pairs`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(`Get product pairs failed: ${res.statusText} (${res.status})`);
+  }
+  return (await res.json()) as Promise<
+    Array<{
+      id: number;
+      product_a_id: number;
+      product_b_id: number;
+      lengths: number[];
+      quantity_per_hanger?: Record<string, { auto?: number | null; manual?: number | null }>;
+    }>
+  >;
+}
+
 /**
  * Завести пару сырьевых артикулов с ручной N на общих длинах (#312).
  *
@@ -1005,8 +1024,18 @@ export type TransferHistoryRow = {
   product_sku: string;
   sent_quantity: string;
   comment: string | null;
+  from_section_code: string | null;
   from_section_name: string;
+  to_section_code: string | null;
   to_section_name: string;
+  /**
+   * Позиция плана стороны отправки (или приёмки у выдачи со склада) —
+   * единственный признак, по которому передачи двух позиций одного артикула
+   * различимы (#560).
+   */
+  plan_position_id: number | null;
+  /** Габарит переданного (колонка «Размер»). */
+  dimensions: Record<string, unknown> | null;
 };
 
 /**

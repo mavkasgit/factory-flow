@@ -570,7 +570,11 @@ async function clickFirstRowAndWaitGone(
  * стадии. Возвращает суммарное количество проведённых строк (передачи +
  * выпуски) — вызывающий читает `0` как «на маршруте больше нечего делать».
  */
-export async function sendReadyTransfersViaUI(page: Page, sku: string): Promise<number> {
+export async function sendReadyTransfersViaUI(
+  page: Page,
+  sku: string,
+  opts: { positionId?: number } = {},
+): Promise<number> {
   await arriveAtRoute(page, "/transfers");
 
   // Ready-строки — в таблице «Готово к передаче»:
@@ -581,11 +585,20 @@ export async function sendReadyTransfersViaUI(page: Page, sku: string): Promise<
   // разом — тогда и счётчик `sent`, и ожидание исчезновения строки врут.
   // Таблица грузится асинхронно (VirtualizedTableBody): ждём либо строки, либо пустое
   // состояние «Нет заданий…» (валидный результат между операциями маршрута).
-  const sendRows = page
-    .locator('tr[data-row-kind="ready-task"]', { hasText: sku })
+  // Позиция в первой колонке (`#<id>`) — единственный признак, различающий
+  // строки двух позиций одного артикула (#560). Без `positionId` поведение
+  // прежнее: все строки SKU.
+  const taskRows =
+    opts.positionId !== undefined
+      ? page
+          .locator('tr[data-row-kind="ready-task"]')
+          .filter({ has: page.getByText(`#${opts.positionId}`, { exact: true }) })
+      : page.locator('tr[data-row-kind="ready-task"]');
+  const sendRows = taskRows
+    .filter({ hasText: sku })
     .filter({ has: page.getByRole("button", { name: "Передать" }) });
-  const releaseRows = page
-    .locator('tr[data-row-kind="ready-task"]', { hasText: sku })
+  const releaseRows = taskRows
+    .filter({ hasText: sku })
     .filter({ has: page.getByRole("button", { name: "Отправить" }) });
   const emptyState = page.getByText(/Нет заданий, готовых к передаче/);
   let present = false;
