@@ -2,13 +2,28 @@ import { test, expect, type Page } from "./fixtures";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
+  apiAddRemainder,
   apiEnsureCatalogProduct,
   apiGetAllPlanPositions,
+  apiGetProductBySku,
   apiGetRouteDetail,
+  apiGetSectionByCode,
+  apiGetStockBalances,
+  apiGetStockTransactions,
+  apiGetTransferHistory,
   apiResetAll,
   type RouteDetailOut,
 } from "./api-helpers";
-import { seedReferenceDataViaUI } from "./ui-helpers";
+import {
+  approvePositionViaUI,
+  completeAllSectionTasksViaUI,
+  expectShippedViaUI,
+  seedReferenceDataViaUI,
+  sendReadyTransfersViaUI,
+  takeToWorkViaUI,
+  waitForPlanningTableViaUI,
+  type ApprovablePosition,
+} from "./ui-helpers";
 
 /**
  * @ui — тикет #504: приёмочный сценарий «План ламинации» (эпик #497).
@@ -95,6 +110,72 @@ function routeOperation(route: RouteDetailOut, sectionCode: string): string | nu
   return (
     route.steps.find((step) => step.section_code === sectionCode)?.operation_code ?? null
   );
+}
+
+/** Строки файла «План ламинации E2E.xlsx», которые создают позиции. */
+const GP_ROW = 5;
+const PF_ROW = 6;
+/** Количество каждой строки файла (штуки; шаблон ламинации не округляет). */
+const ROW_QTY = 100;
+/** Вход ГП 2,7 м раскраивается пилой на 0,9 м (операция SAW_0900). */
+const GP_INPUT_LENGTH_MM = 2700;
+const GP_OUTPUT_LENGTH_MM = 900;
+/** П/ф приходит 1,35 м и не проходит пилу. */
+const PF_LENGTH_MM = 1350;
+
+/** Применить файл плана ламинации через визард, не читая превью построчно. */
+async function applyLaminationPlanViaUI(page: Page): Promise<void> {
+  // Точка входа — страница плана: без неё у визарда нет ни кнопки шаблона,
+  // ни «Добавить файл» (первый тест делает этот переход сам).
+  await page.goto("/planning");
+  await expect(page.getByRole("heading", { name: "План", exact: true })).toBeVisible({
+    timeout: 10_000,
+  });
+  // Шаблоны приходят отдельным запросом: ждём любую из двух точек входа,
+  // иначе выбор падает на ещё не отрисованную кнопку.
+  await expect(
+    page
+      .getByRole("button", { name: "Добавить файл" })
+      .or(page.getByRole("button", { name: new RegExp(LAMINATION_TEMPLATE_NAME, "i") }))
+      .first(),
+  ).toBeVisible({ timeout: 30_000 });
+
+  const wizard = await openPlanImportWithTemplateViaUI(
+    page,
+    LAMINATION_PLAN_XLS_PATH,
+    LAMINATION_TEMPLATE_NAME,
+  );
+  await expect(wizard.getByTestId("plan-preview-row")).toHaveCount(3);
+
+  const applyBtn = wizard.getByRole("button", { name: /применить изменения/i });
+  await expect(applyBtn).toBeEnabled({ timeout: 120_000 });
+  await applyBtn.click();
+
+  const confirmDialog = page.getByRole("alertdialog");
+  await expect(confirmDialog).toBeVisible({ timeout: 10_000 });
+  // «Без ошибок» — тот же путь, что у приёмочного теста: невалидная строка
+  // с неизвестным цветом позицию не создаёт.
+  await confirmDialog.getByRole("button", { name: /загрузить без ошибок/i }).click();
+  await expect(confirmDialog).not.toBeVisible({ timeout: 30_000 });
+  await expect(wizard.getByText("Изменения применены")).toBeVisible({ timeout: 120_000 });
+  await wizard.getByRole("button", { name: "Закрыть" }).first().click();
+  await expect(wizard).not.toBeVisible({ timeout: 10_000 });
+}
+
+function lengthOf(balance: { dimensions?: Record<string, unknown> | null }): number | null {
+  const mm = balance.dimensions?.length_mm;
+  return typeof mm === "number" ? mm : null;
+}
+
+/** Остаток участка по конкретной длине: сумма всех строк (качество/операции). */
+function balanceAt(
+  balances: Array<{ location_id: number; balance_qty: string; dimensions?: Record<string, unknown> | null }>,
+  locationId: number,
+  lengthMm: number,
+): number {
+  return balances
+    .filter((row) => row.location_id === locationId && lengthOf(row) === lengthMm)
+    .reduce((sum, row) => sum + Number(row.balance_qty), 0);
 }
 
 test.describe("@ui План ламинации: цвет → LAMINATION → сверло/пила/упаковка", () => {
@@ -269,6 +350,195 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
       `[api] позиций ${LAMINATION_SKU}: ${positions.length}; ` +
         `ГП «${gpRoute.name}»: ${describeSteps(gpRoute)}; ` +
         `П/ф «${pfRoute.name}»: ${describeSteps(pfRoute)}`,
+    );
+  });
+
+  // ── #560: исполнение плана ламинации ──────────────────────────────────────
+  // Импорт проверен выше; здесь тот же файл проходит производство через UI:
+  // утверждение → запуск → ламинация → сверловка → пила → упаковка → отгрузка.
+  // Пила — единственный этап, меняющий длину: вход 2,7 м списывается, выход
+  // 0,9 м приходуется. П/ф после ламинации уходит на склад готовой продукции,
+  // не получая задач сверловки, пилы и упаковки.
+  test("исполнение: ГП до SHIPPED, П/ф останавливается после ламинации, ledger по длинам", async ({
+    page,
+  }) => {
+    // Полный маршрут двух позиций не укладывается в дефолтный таймаут.
+    test.setTimeout(900_000);
+
+    const product = await apiGetProductBySku(LAMINATION_SKU);
+    const rawStock = await apiGetSectionByCode("RAW_STOCK");
+    await apiAddRemainder(
+      product.id,
+      rawStock.id,
+      ROW_QTY,
+      "E2E lamination: вход ГП 2,7 м",
+      { length_mm: GP_INPUT_LENGTH_MM },
+    );
+    await apiAddRemainder(
+      product.id,
+      rawStock.id,
+      ROW_QTY,
+      "E2E lamination: вход П/ф 1,35 м",
+      { length_mm: PF_LENGTH_MM },
+    );
+
+    await applyLaminationPlanViaUI(page);
+
+    const all = await apiGetAllPlanPositions();
+    const positions = all.positions.filter((p) => p.source_sku === LAMINATION_SKU);
+    expect(positions, "импорт ламинации дал не две позиции").toHaveLength(2);
+    const byRow = new Map(positions.map((p) => [p.source_row_number, p]));
+    const gp = byRow.get(GP_ROW);
+    const pf = byRow.get(PF_ROW);
+    expect(gp, "нет позиции ГП из строки 5").toBeTruthy();
+    expect(pf, "нет позиции П/ф из строки 6").toBeTruthy();
+
+    // Маршрут — канон профиля: у ГП пила и упаковка, у П/ф только ламинация.
+    const gpRoute = await apiGetRouteDetail(gp!.route_id!);
+    const pfRoute = await apiGetRouteDetail(pf!.route_id!);
+    expect(gpRoute.steps.map((step) => step.section_code)).toEqual(GP_SECTIONS);
+    expect(pfRoute.steps.map((step) => step.section_code)).toEqual(PF_SECTIONS);
+
+    // ── Утверждение и запуск через UI ─────────────────────────────────────
+    await page.goto("/planning");
+    await expect(page.getByRole("heading", { name: "План", exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
+    await waitForPlanningTableViaUI(page);
+    const routePositions: ApprovablePosition[] = [
+      { id: gp!.id, sku: gp!.source_sku },
+      { id: pf!.id, sku: pf!.source_sku },
+    ];
+    for (const position of routePositions) {
+      await approvePositionViaUI(page, position);
+    }
+    for (const position of routePositions) {
+      await takeToWorkViaUI(page, position);
+    }
+
+    // ── Списание сырья с RAW_STOCK ───────────────────────────────────────
+    // Оба входа ушли в работу: склад сырья по этим длинам пуст, а ledger
+    // хранит расход именно с RAW_STOCK (а не «где-то в производстве»).
+    let balances = await apiGetStockBalances(product.id);
+    expect(
+      balanceAt(balances, rawStock.id, GP_INPUT_LENGTH_MM),
+      "вход ГП 2,7 м не списан с RAW_STOCK",
+    ).toBe(0);
+    expect(
+      balanceAt(balances, rawStock.id, PF_LENGTH_MM),
+      "вход П/ф 1,35 м не списан с RAW_STOCK",
+    ).toBe(0);
+
+    const transactions = await apiGetStockTransactions(product.id);
+    for (const [lengthMm, expected] of [
+      [GP_INPUT_LENGTH_MM, ROW_QTY],
+      [PF_LENGTH_MM, ROW_QTY],
+    ] as const) {
+      const writtenOff = transactions
+        .filter(
+          (tx) => tx.from_location_id === rawStock.id && lengthOf(tx) === lengthMm,
+        )
+        .reduce((sum, tx) => sum + Number(tx.quantity), 0);
+      expect(writtenOff, `с RAW_STOCK списано ${writtenOff} вместо ${expected} (${lengthMm} мм)`).toBe(
+        expected,
+      );
+    }
+
+    // ── Маршрут: ламинация → сверловка → пила ────────────────────────────
+    const lamination = await apiGetSectionByCode("LAMINATION");
+    const drilling = await apiGetSectionByCode("DRILLING");
+    const sawing = await apiGetSectionByCode("SAWING");
+    const packing = await apiGetSectionByCode("PACKING");
+
+    // Завершение задания на доске само передаёт материал дальше
+    // (`auto_transfer_next`): ГП уходит на сверловку/пилу, П/ф — на склад
+    // готовой продукции. Поэтому между участками отдельная «Передача» не
+    // нужна — иначе готовые строки остаются в ready-списке без остатка.
+    await completeAllSectionTasksViaUI(page, LAMINATION_SKU, [lamination.name]);
+    await completeAllSectionTasksViaUI(page, LAMINATION_SKU, [drilling.name]);
+    await completeAllSectionTasksViaUI(page, LAMINATION_SKU, [sawing.name]);
+
+    // ── Балансы по длинам сразу после пилы ───────────────────────────────
+    // Вход 2,7 м списан целиком; выход 0,9 м приходован на участке пилы.
+    balances = await apiGetStockBalances(product.id);
+    expect(
+      balanceAt(balances, sawing.id, GP_INPUT_LENGTH_MM),
+      "вход 2,7 м остался на пиле после раскроя",
+    ).toBe(0);
+    // Выход мог уехать автопередачей на следующий этап — длина важнее
+    // локации: 0,9 м в остатках ровно столько, сколько дала пила.
+    const outputLeft = balances
+      .filter((row) => lengthOf(row) === GP_OUTPUT_LENGTH_MM)
+      .reduce((sum, row) => sum + Number(row.balance_qty), 0);
+    expect(outputLeft, "выход 0,9 м не приходован после пилы").toBe(ROW_QTY);
+
+    const afterSawing = await apiGetStockTransactions(product.id);
+    const consumedInput = afterSawing
+      .filter(
+        (tx) =>
+          tx.reason === "transform_consume" &&
+          tx.from_location_id === sawing.id &&
+          lengthOf(tx) === GP_INPUT_LENGTH_MM,
+      )
+      .reduce((sum, tx) => sum + Number(tx.quantity), 0);
+    const producedOutput = afterSawing
+      .filter(
+        (tx) =>
+          tx.reason === "complete" &&
+          tx.to_location_id === sawing.id &&
+          lengthOf(tx) === GP_OUTPUT_LENGTH_MM,
+      )
+      .reduce((sum, tx) => sum + Number(tx.quantity), 0);
+    expect(consumedInput, "ledger пилы не списал вход 2,7 м").toBe(ROW_QTY);
+    expect(producedOutput, "ledger пилы не приходовал выход 0,9 м").toBe(ROW_QTY);
+
+    // Раскрой меняет длину — выход передаётся на упаковку передачей, а не
+    // автопередачей завершения (та работает для нетрансформирующих этапов).
+    await sendReadyTransfersViaUI(page, LAMINATION_SKU, {
+      skipFinalRelease: true,
+      positionId: gp!.id,
+    });
+
+    // ── Упаковка и отгрузка ГП ───────────────────────────────────────────
+    // Упаковка завершается на доске (автопередача на склад ГП), дальше идут
+    // только складские передачи. Ведём их по позиции ГП: П/ф остаётся на
+    // складе готовой продукции и дальше ламинации не едет.
+    await completeAllSectionTasksViaUI(page, LAMINATION_SKU, [packing.name]);
+    for (let round = 0; round < 10; round++) {
+      const sent = await sendReadyTransfersViaUI(page, LAMINATION_SKU, {
+        skipFinalRelease: true,
+        positionId: gp!.id,
+      });
+      if (sent === 0) break;
+    }
+    await expectShippedViaUI(page, LAMINATION_SKU, [gp!.id]);
+
+    // ── П/ф: после ламинации — только склад, без производственных этапов ──
+    // Позиции одного артикула различаются `plan_position_id` журнала передач:
+    // у П/ф нет ни одной передачи на сверловку, пилу или упаковку.
+    const history = await apiGetTransferHistory(LAMINATION_SKU);
+    const pfHistory = history.filter((row) => row.plan_position_id === pf!.id);
+    expect(pfHistory.length, "П/ф не прошёл ни одной передачи").toBeGreaterThan(0);
+    const pfDestinations = pfHistory.map((row) => row.to_section_code ?? row.to_section_name);
+    expect(pfDestinations, "П/ф получил сверловку").not.toContain(drilling.code);
+    expect(pfDestinations, "П/ф получил пилу").not.toContain(sawing.code);
+    expect(pfDestinations, "П/ф получил упаковку").not.toContain(packing.code);
+    expect(pfDestinations, "П/ф уехал дальше склада готовой продукции").not.toContain(
+      "SHIPPED",
+    );
+    const pfAfterLamination = pfHistory.filter(
+      (row) => row.from_section_code === lamination.code,
+    );
+    expect(pfAfterLamination.length, "П/ф не передавался с ламинации").toBeGreaterThan(0);
+    for (const row of pfAfterLamination) {
+      expect(
+        row.to_section_code,
+        "П/ф после ламинации ушёл не на склад готовой продукции",
+      ).toBe("FINISHED_STOCK");
+    }
+    console.log(
+      `[execution] ГП #${gp!.id} до SHIPPED; П/ф #${pf!.id} после ламинации → ` +
+        `${pfAfterLamination.map((row) => row.to_section_code).join(", ")}`,
     );
   });
 });
