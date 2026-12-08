@@ -404,6 +404,7 @@ async def release_batch(
             stage_id = step.get("route_stage_id")
             if stage_id is None:
                 continue
+            step_seq = step["sequence"]
 
             line = SectionPlanLine(
                 internal_plan_id=internal_plan.id,
@@ -428,6 +429,15 @@ async def release_batch(
             sec_meta = await db.get(_Section, step["section_id"])
             if sec_meta is not None and not is_production_section(sec_meta):
                 # SectionPlanLine нужен (привязка к маршруту), WorkTask — нет
+                continue
+
+            # #555 (ADR-0002): после трансформирующего этапа задача не
+            # предсоздаётся. Материал приходит выходами раскроя со своим
+            # фактическим габаритом, и приёмника заводит первая передача
+            # (``transfer_send`` → ``_ensure_receiver``). Предсозданная задача
+            # несла входной габарит (2,7 м) и навсегда оставалась
+            # ``waiting_previous``: 25 сирот после полного прохода демо.
+            if transform_seq is not None and step_seq > transform_seq:
                 continue
 
             if planned_qty <= 0:

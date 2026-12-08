@@ -95,8 +95,8 @@ from app.services.plan_position_hanger import (
 )
 from app.services.route_builder import _resolve_operations
 from app.services.shopfloor.queries_sections import get_section_board
-from app.stock import QualityState
-from app.stock.models import StockBalance
+from app.stock import QualityState, Reason
+from app.stock.models import StockBalance, StockTransaction
 from app.stock.services import StockProjectionManager
 from openpyxl import load_workbook
 from sqlalchemy import func, select
@@ -1368,6 +1368,19 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
     for code, counts in _expected_stage_tasks_by_section(DEMO_STAGE_SLICE_ROWS).items():
         expected_by_section[code] += counts
     for code, section in sections.items():
+        if code == "PACKING":
+            # #555: задача после пилы создаётся по первому приходу, а не
+            # релизом. Срез останавливает позиции раньше упаковки, поэтому
+            # здесь заданий не больше, чем ГП-строк через участок; наличие
+            # упаковки на доске демо проверяет ламинационный набор.
+            assert stats["tasks_by_section"][code]["total"] <= expected_by_section[code], (
+                f"PACKING: заданий {stats['tasks_by_section'][code]['total']} "
+                f"больше, чем ГП-строк {expected_by_section[code]}"
+            )
+            assert await _count(
+                demo_db, WorkTask, WorkTask.section_id == section.id
+            ) <= expected_by_section[code]
+            continue
         assert stats["tasks_by_section"][code]["total"] == expected_by_section[code], (
             f"участок {code}: заданий {stats['tasks_by_section'][code]['total']}, "
             f"а через срезы проходит {expected_by_section[code]}"
@@ -1375,6 +1388,50 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
         assert await _count(
             demo_db, WorkTask, WorkTask.section_id == section.id
         ) == expected_by_section[code]
+
+    # #555: после демо-прогона нет сирот ПОСЛЕ трансформирующего этапа —
+    # заданий ``waiting_previous`` с планом, на которые не пришло ни одной
+    # передачи. Задания ДО пилы ждут своей очереди законно: релиз создаёт всю
+    # цепочку до трансформа, а прогон останавливает позицию на своём участке.
+    received_task_ids = set(
+        (
+            await demo_db.scalars(
+                select(StockTransaction.task_id).where(
+                    StockTransaction.reason == Reason.TRANSFER_RECEIVE,
+                    StockTransaction.task_id.is_not(None),
+                )
+            )
+        ).all()
+    )
+    transform_sequence = dict(
+        (
+            await demo_db.execute(
+                select(RouteStage.route_id, func.min(RouteStage.sequence))
+                .where(RouteStage.transforms_dimensions.is_(True))
+                .group_by(RouteStage.route_id)
+            )
+        ).all()
+    )
+    waiting = (
+        await demo_db.scalars(
+            select(WorkTask).where(
+                WorkTask.status == WorkTaskStatus.waiting_previous,
+                WorkTask.planned_quantity > 0,
+            )
+        )
+    ).all()
+    orphans: list[str] = []
+    for task in waiting:
+        if task.id in received_task_ids:
+            continue
+        line = await demo_db.get(SectionPlanLine, task.section_plan_line_id)
+        stage = await demo_db.get(RouteStage, task.route_stage_id)
+        if line is None or stage is None:
+            continue
+        transform_seq = transform_sequence.get(line.route_id)
+        if transform_seq is not None and stage.sequence > transform_seq:
+            orphans.append(f"task#{task.id} section={task.section_id} seq={stage.sequence}")
+    assert orphans == [], f"сироты после трансформа без прихода: {orphans}"
 
     # Нормативная длина — вход последней строки артикула (у ALS1288 их две,
     # и у пары ЮП-2256 тоже).
