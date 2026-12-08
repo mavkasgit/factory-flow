@@ -300,6 +300,145 @@ async def test_stock_transferable_limited_to_task_dimension_group(client, sessio
     assert fake_task is not None and fake_task.dimensions == {"length_mm": 2000}
 
 
+@pytest.mark.parametrize(
+    ("outputs", "expected"),
+    [
+        (
+            [
+                {"quantity": "50", "dimensions": {"length_mm": 900}},
+                {"quantity": "50", "dimensions": {"length_mm": 1800}},
+            ],
+            {900: "50", 1800: "50"},
+        ),
+        (
+            [{"quantity": "300", "dimensions": {"length_mm": 1350}}],
+            {1350: "300"},
+        ),
+    ],
+    ids=["multi-output", "single-output"],
+)
+async def test_stock_ready_rows_split_by_transform_output_dimensions(
+    client, session, outputs: list[dict], expected: dict[int, str]
+) -> None:
+    """#561: складская ready-строка раскроя — по КАЖДОЙ выходной длине.
+
+    После финального выпуска трансформирующая позиция лежит на складе
+    размерными кучами выходов. Пока строка считалась по габариту входа
+    (``position_dimensions_for_task`` → 2700), выходные длины (900/1800 или
+    единственная 1350) не попадали в «Готово к передаче» и застревали.
+    """
+    from app.models.route import RouteStage
+    from app.models.spg import SpgSection, StorageProductionGroup
+    from app.services.material_operations import completed_operations_through_stage
+
+    user = await _make_user(session, "dim-stock-out@test.local")
+    total = sum((Decimal(str(output["quantity"])) for output in outputs), Decimal(0))
+    fx = await _make_transform_route_fixture(
+        session,
+        sku="DIMSTOCKOUT",
+        qty=total,
+        input_quantity=total,
+        input_dimensions={"length_mm": 2700},
+        outputs=outputs,
+        separate_ghps=True,
+    )
+    await _release_via_take_to_work(client, fx["position"].id)
+
+    pack = fx["sections"][2]
+    pack_line = await session.scalar(
+        select(SectionPlanLine).where(SectionPlanLine.section_id == pack.id)
+    )
+    assert pack_line is not None
+
+    fg = Section(
+        code="DIMSTOCKOUT-STOCK-FG", name="STOCK-FG", type="finished_stock",
+        is_active=True, sort_order=91,
+    )
+    terminal = Section(
+        code="DIMSTOCKOUT-TERMINAL", name="TERMINAL", type="terminal",
+        is_active=True, sort_order=110,
+    )
+    session.add_all([fg, terminal])
+    await session.flush()
+    for idx, section in enumerate((fg, terminal), start=1):
+        spg = StorageProductionGroup(
+            code=f"DIMSTOCKOUT-GHP-{idx}", name=f"GHP-{idx}",
+            is_active=True, sort_order=idx,
+        )
+        session.add(spg)
+        await session.flush()
+        session.add(SpgSection(spg_id=spg.id, section_id=section.id, sort_order=0))
+    fg_stage = RouteStage(
+        route_id=pack_line.route_id,
+        sequence=pack_line.sequence + 1,
+        section_id=fg.id,
+        is_final=False,
+    )
+    terminal_stage = RouteStage(
+        route_id=pack_line.route_id,
+        sequence=pack_line.sequence + 2,
+        section_id=terminal.id,
+        is_final=False,
+    )
+    session.add_all([fg_stage, terminal_stage])
+    await session.flush()
+    session.add_all([
+        SectionPlanLine(
+            internal_plan_id=pack_line.internal_plan_id,
+            plan_position_id=pack_line.plan_position_id,
+            section_id=fg.id,
+            product_id=pack_line.product_id,
+            route_id=pack_line.route_id,
+            route_stage_id=fg_stage.id,
+            sequence=pack_line.sequence + 1,
+            planned_quantity=pack_line.planned_quantity,
+        ),
+        SectionPlanLine(
+            internal_plan_id=pack_line.internal_plan_id,
+            plan_position_id=pack_line.plan_position_id,
+            section_id=terminal.id,
+            product_id=pack_line.product_id,
+            route_id=pack_line.route_id,
+            route_stage_id=terminal_stage.id,
+            sequence=pack_line.sequence + 2,
+            planned_quantity=pack_line.planned_quantity,
+        ),
+    ])
+    # Финальный этап теперь последний производственный — pack перестаёт быть финальным.
+    pack_stage = await session.get(RouteStage, pack_line.route_stage_id)
+    assert pack_stage is not None
+    pack_stage.is_final = False
+    await session.commit()
+
+    # На складе — выходные кучи. Признак операций тот же, что выведет
+    # списание склада (операции маршрута до этапа склада включительно).
+    ops = await completed_operations_through_stage(
+        session, route_id=pack_line.route_id, through_sequence=fg_stage.sequence
+    )
+    for length_mm, quantity in expected.items():
+        await _seed_balance(
+            session,
+            user_id=user.id,
+            location_id=fg.id,
+            product_id=fx["product"].id,
+            qty=Decimal(quantity),
+            dimensions={"length_mm": length_mm},
+            ops=ops,
+        )
+
+    resp = await client.get(
+        f"/api/transfers/ready?section_id={fg.id}", headers=_auth_headers(user)
+    )
+    assert resp.status_code == 200, resp.text
+    items = resp.json()["items"]
+    by_length = {
+        (item["dimensions"] or {}).get("length_mm"): item for item in items
+    }
+    assert set(by_length) == set(expected), items
+    for length_mm, quantity in expected.items():
+        assert by_length[length_mm]["transferable_quantity"] == quantity
+
+
 async def test_production_ready_row_carries_dimensions(client, session) -> None:
     """Production ready-строка несёт dimensions и dimensions_label из задания."""
     user = await _make_user(session, "dim-prodready@test.local")
