@@ -245,7 +245,10 @@ async def test_each_file_variant_builds_its_own_route(session, operation: str, e
     assert not built.error, f"маршрут не собрался: {built.error}"
     assert [s.section_code for s in built.steps] == expected_sections
     assert built.route_sections[-1] == "PREP_STOCK", "финиш подготовительного маршрута — PREP_STOCK"
-    assert built.steps[-1].is_final, "финальным объявлен последний этап"
+    # ADR-0092: финальный этап — последняя ПРОИЗВОДСТВЕННАЯ секция; PREP_STOCK
+    # после неё — транзитный склад и финальным не бывает.
+    assert built.steps[-2].is_final
+    assert not built.steps[-1].is_final
 
 
 @pytest.mark.asyncio
@@ -472,7 +475,10 @@ async def test_prep_import_via_template_resolves_profile_and_builds_prep_route(s
         actual = [section_by_id.get(s.storage_section_id or s.section_id) for s in stages]
         assert actual == codes, f"{sku}: {actual} != {codes}"
         assert forbidden.isdisjoint(actual), f"{sku}: в prep-маршруте чужой участок: {actual}"
-        assert stages[-1].is_final, f"{sku}: финален не PREP_STOCK-этап: {actual}"
+        # ADR-0092: финален последний производственный этап, склад подготовки
+        # после него — транзит.
+        assert stages[-2].is_final, f"{sku}: финален не производственный этап: {actual}"
+        assert not stages[-1].is_final, f"{sku}: PREP_STOCK не должен быть финальным: {actual}"
 
 
 # ─── 5. Резка без трансформирующего этапа (#553, ADR-0091) ──────────────────

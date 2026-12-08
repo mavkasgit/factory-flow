@@ -57,6 +57,7 @@ from app.seeds.run_seed import run_full_seed
 from app.seeds.seeders.packing_plan_demo_seeder import (
     ANOD_PAIR_ROWS,
     DEMO_ANOD_SECTION_CODES,
+    DEMO_FINISHED_STOCK_PROFILE_CODE,
     DEMO_PLAN_ROWS,
     DEMO_PREP_SECTION_CODES,
     DEMO_PREP_STAGE_PROFILE_CODE,
@@ -64,6 +65,7 @@ from app.seeds.seeders.packing_plan_demo_seeder import (
     DEMO_ROUTE_PROFILE_CODE,
     DEMO_RUN_SECTION_CODES,
     DEMO_SECTION_CODES,
+    FINISHED_STOCK_PLAN_ROWS,
     LAMINATION_PLAN_ROWS,
     LIFECYCLE_APPROVED,
     LIFECYCLE_DRAFT,
@@ -94,6 +96,7 @@ from app.services.plan_position_hanger import (
     resolve_positions_hanger,
 )
 from app.services.route_builder import _resolve_operations
+from app.services.shopfloor.operations_tasks import resolve_final_release_destination
 from app.services.shopfloor.queries_sections import get_section_board
 from app.stock import QualityState, Reason
 from app.stock.models import StockBalance, StockTransaction
@@ -2125,9 +2128,13 @@ async def test_second_plan_builds_prep_stage_routes_up_to_prep_stock(
             f"{position.source_sku}: маршрут {codes}"
         )
         route_codes = expected_routes[str(row["operation"]).strip().lower()]
-        assert stages[-1].is_final and section_by_id.get(
+        # ADR-0092: финален последний производственный этап, а PREP_STOCK
+        # после него — транзитный склад (задач на нём нет).
+        assert section_by_id.get(
             stages[-1].storage_section_id or stages[-1].section_id
         ) == "PREP_STOCK", f"{position.source_sku}: маршрут не заканчивается складом подготовки"
+        assert stages[-1].is_final is False
+        assert stages[-2].is_final, f"{position.source_sku}: финален не производственный этап"
         if _lifecycle_of(row) != LIFECYCLE_RELEASED:
             assert not await _position_section_ids(demo_db, position.id), (
                 f"{position.source_sku}: не выпущена, а строка внутреннего плана уже есть"
@@ -2162,4 +2169,73 @@ async def test_second_plan_builds_prep_stage_routes_up_to_prep_stock(
         assert task_codes - {"RAW_STOCK"} == set(DEMO_PREP_SECTION_CODES) & set(route_codes), (
             f"{position.source_sku}: задания {task_codes} не совпали с маршрутом {route_codes}"
         )
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_finished_stock_demo_plan_exposes_send_at_packing(cleaner: dbcleaner.Cleaner) -> None:
+    """#554 (ADR-0092): четвёртый план кончается складом ГП.
+
+    Финальная производственная стадия — PACKING: на ней есть задание с
+    ``is_final``, а адресат выпуска — FINISHED_STOCK (не терминал). Именно этот
+    план показывает кнопку «Отправить» на штатной форме маршрута.
+    """
+    async with cleaner.session() as db:
+        await run_full_seed(db, force=True)
+        stats = await seed_packing_plan_demo(
+            db,
+            reset=True,
+            run_route=True,
+            rows=(),
+            prep_stage_rows=(),
+            lamination_rows=(),
+            finished_stock_rows=FINISHED_STOCK_PLAN_ROWS,
+        )
+        assert len(stats["production_plan_ids"]) == 1
+        plan_id = stats["production_plan_id"]
+        positions = (
+            await db.scalars(
+                select(PlanPosition).where(PlanPosition.production_plan_id == plan_id)
+            )
+        ).all()
+        assert len(positions) == len(FINISHED_STOCK_PLAN_ROWS)
+        profile_id = await db.scalar(
+            select(RouteRuleProfile.id).where(
+                RouteRuleProfile.code == DEMO_FINISHED_STOCK_PROFILE_CODE
+            )
+        )
+        assert profile_id is not None, "профиль выпуска на склад ГП не засеян"
+        sections = {
+            section.id: section for section in (await db.scalars(select(Section))).all()
+        }
+        finished_stock = next(s for s in sections.values() if s.code == "FINISHED_STOCK")
+
+        for position in positions:
+            assert position.route_profile_id == profile_id
+            stages = (
+                await db.scalars(
+                    select(RouteStage)
+                    .where(RouteStage.route_id == position.route_id)
+                    .order_by(RouteStage.sequence)
+                )
+            ).all()
+            codes = [
+                sections[stage.storage_section_id or stage.section_id].code
+                for stage in stages
+            ]
+            assert codes[-1] == "FINISHED_STOCK", codes
+            assert "SHIPPED" not in codes and "SHIPMENT" not in codes
+            production = [stage for stage in stages if stage.stage_kind == "production"]
+            assert production and production[-1].is_final
+            destination = await resolve_final_release_destination(db, production[-1])
+            assert destination.id == finished_stock.id
+            tasks = (
+                await db.scalars(
+                    select(WorkTask).where(
+                        WorkTask.section_id == production[-1].section_id,
+                        WorkTask.status != WorkTaskStatus.cancelled,
+                    )
+                )
+            ).all()
+            assert tasks, "на финальном PACKING нет задания — кнопка «Отправить» мертва"
 

@@ -183,8 +183,9 @@ async def test_seed_routes_from_profile_marks_storage_as_transit(session: AsyncS
             assert s.section is not None
             assert s.section.code not in storage_codes
             assert len(s.operations) >= 1
-            # Only SENT is final in our profile; SENT here is transit, so nothing is final
-            assert s.is_final is False
+            # ADR-0092: финальный этап — последняя производственная секция.
+            # SENT здесь транзит, поэтому финален PACKING, остальные — нет.
+            assert s.is_final is (s.section.code == "PACKING")
 
 
 # --- demo_production_seeder --------------------------------------------------

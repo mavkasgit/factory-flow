@@ -23,6 +23,7 @@ from app.services.plan_position_hanger import position_dimensions_for_task
 from app.services.route_storage_classifier import (
     SECTION_TYPE_FINISHED_STOCK,
     STAGE_KIND_TRANSIT,
+    is_stock_section,
     is_storage_section,
     is_terminal_section,
 )
@@ -931,27 +932,31 @@ async def resolve_final_release_destination(
 ) -> Section:
     """Адресат FINAL_RELEASE — каскад (#137), вместо «первой по sort_order».
 
-    1. Складский (transit) хоп маршрута, следующий за финальным этапом:
-       контекст маршрута приоритетнее глобального дефолта (SAP: production
-       version → material master; Odoo: выходная локация маршрута).
+    1. Первый склад маршрута после финального этапа (ADR-0092: склад любого
+       типа — ГП, подготовки, полуфабриката): контекст маршрута приоритетнее
+       глобального дефолта. Терминал «Отправлено» и брак выпуск не принимают —
+       материал доезжает до них обычными передачами, поэтому такие хопы
+       пропускаются.
     2. Глобальный дефолт «склад выпуска» — секция с ``is_output_default``.
     3. Неоднозначность/отсутствие адресата → ``ValueError`` (отказ операции,
        не молчаливый выбор).
     """
-    next_stage = await db.scalar(
-        select(RouteStage)
-        .where(
-            RouteStage.route_id == stage.route_id,
-            RouteStage.sequence > stage.sequence,
+    next_stages = (
+        await db.execute(
+            select(RouteStage)
+            .where(
+                RouteStage.route_id == stage.route_id,
+                RouteStage.sequence > stage.sequence,
+            )
+            .order_by(RouteStage.sequence)
         )
-        .order_by(RouteStage.sequence)
-        .limit(1)
-    )
-    if (
-        next_stage is not None
-        and next_stage.stage_kind == STAGE_KIND_TRANSIT
-        and next_stage.storage_section_id is not None
-    ):
+    ).scalars().all()
+    for next_stage in next_stages:
+        if (
+            next_stage.stage_kind != STAGE_KIND_TRANSIT
+            or next_stage.storage_section_id is None
+        ):
+            continue
         hop = await db.get(Section, next_stage.storage_section_id)
         if hop is None or not is_storage_section(hop):
             # Сломанный маршрут: транзитный хоп без склада. Молча
@@ -961,6 +966,10 @@ async def resolve_final_release_destination(
                 f"ссылается на несуществующую или не-складскую секцию "
                 f"(storage_section_id={next_stage.storage_section_id})"
             )
+        # Терминал и брак — не адрес выпуска: «Отправлено» принимает обычную
+        # передачу, а в брак готовая продукция не выпускается.
+        if not is_stock_section(hop):
+            continue
         return hop
 
     defaults = (await db.execute(
