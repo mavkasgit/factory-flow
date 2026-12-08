@@ -72,6 +72,17 @@ const OUTPUTS = [
 /** Порции ввода факта на пиле: 75 + 75 заготовок (ровно половина входа). */
 const PORTIONS = [75, 75] as const;
 const POSITIONS = 4;
+/** Штуки к отгрузке по позициям плана (ШАГ 3), в порядке импорта. */
+const P2_SHIPPED = 50;
+const P3_SHIPPED = 300;
+const P4_SHIPPED = 50;
+const SHIPPED_BY_PLAN_ROW = [
+  // P1: 0,9 × 50 + 1,35 × 100 + 1,8 × 50 + 2,7 × 50 = 250 шт.
+  OUTPUTS.reduce((sum, out) => sum + out.total, 0),
+  P2_SHIPPED,
+  P3_SHIPPED,
+  P4_SHIPPED,
+] as const;
 const PACK_GP =
   "поф, красная этикетка РП 23*150 на каждый профиль и белая этикетка 58*30 на пачку из 10 шт";
 const PACK_SPUN = "смотка спанбондом поштучно в пачке 10 штук";
@@ -401,13 +412,13 @@ test.describe("@ui @ui-narrow Пила: раскрой 2,75 м на четыре
           name: "Стык 38 мм 2,7 анод.серебро, матовый",
           raw_stock: 2958,
           color: "серебро",
-          qty_per_27: 50,
+          qty_per_27: P2_SHIPPED,
           length_m: 2.7,
           packaging: PACK_SPUN,
           output_length_m: 2.7,
-          output_qty: 50,
+          output_qty: P2_SHIPPED,
           west: null,
-          east: 50,
+          east: P2_SHIPPED,
           kind: "П/ф",
         },
         // P3 ГП: 150 × 2,7 м → 1,35 × 300 (одиночный выход раскроя, «сверло»)
@@ -421,8 +432,8 @@ test.describe("@ui @ui-narrow Пила: раскрой 2,75 м на четыре
           operation: "сверло",
           packaging: PACK_GP,
           output_length_m: 1.35,
-          output_qty: 300,
-          west: 300,
+          output_qty: P3_SHIPPED,
+          west: P3_SHIPPED,
           east: 0,
           kind: "ГП",
         },
@@ -432,12 +443,12 @@ test.describe("@ui @ui-narrow Пила: раскрой 2,75 м на четыре
           name: "Стык 38 мм 2,7 анод.серебро, матовый",
           raw_stock: 2958,
           color: "серебро",
-          qty_per_27: 50,
+          qty_per_27: P4_SHIPPED,
           length_m: 2.7,
           packaging: PACK_GP,
           output_length_m: 2.7,
-          output_qty: 50,
-          west: 50,
+          output_qty: P4_SHIPPED,
+          west: P4_SHIPPED,
           east: 0,
           kind: "ГП",
         },
@@ -508,10 +519,15 @@ test.describe("@ui @ui-narrow Пила: раскрой 2,75 м на четыре
     console.log("[step6] маршрут пройден");
 
     // ── ШАГ 7. Все четыре позиции доехали до «Отправлено» ──────────────────
+    // Ожидание по каждой позиции — из плана (ШАГ 3), в порядке импорта:
+    // у P1 к отгрузке идут все четыре выхода раскроя (250 шт).
     await expectShippedViaUI(
       page,
       SAW4_SKU,
-      positions.map((position) => position.id),
+      positions.map((position, index) => ({
+        positionId: position.id,
+        quantity: SHIPPED_BY_PLAN_ROW[index]!,
+      })),
     );
     console.log("[step7] отгрузка подтверждена");
   });

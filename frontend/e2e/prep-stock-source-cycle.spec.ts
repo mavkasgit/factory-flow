@@ -460,7 +460,7 @@ test.describe("@ui Основное задание берёт материал �
     expect(transferred, "маршрут не прошёл ни одной передачи").toBeGreaterThan(0);
     expect(completed, "по маршруту не завершено ни одной задачи").toBeGreaterThan(0);
 
-    await expectShippedViaUI(page, E2E_SKU, [position!.id]);
+    await expectShippedViaUI(page, E2E_SKU, [{ positionId: position!.id, quantity: QTY }]);
     console.log(`[step6] маршрут: prep → ${routeChain.join(" → ")}`);
 
     // ── ШАГ 7. Инварианты после финала и происхождение материала ──────────
