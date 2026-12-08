@@ -131,7 +131,11 @@ async def test_tasks_cover_every_stage_with_working_states(
             )
         ).all()
     }
-    expected_total = {"LAMINATION": 20, "DRILLING": 8, "SAWING": 16, "PACKING": 16}
+    # #555: PACKING после пилы создаётся по первому приходу. Прогон
+    # останавливает позиции по кругу LAMINATION → DRILLING → SAWING →
+    # PACKING; на упаковку попадают индексы 3, 7, 11, 15, 19, а последняя
+    # строка — П/ф без упаковки в маршруте. Отсюда 4 задания, не 16.
+    expected_total = {"LAMINATION": 20, "DRILLING": 8, "SAWING": 16, "PACKING": 4}
     for code, total in expected_total.items():
         section_id = sections[code].id
         actual = Counter(

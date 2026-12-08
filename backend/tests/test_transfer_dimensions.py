@@ -17,7 +17,7 @@ from app.core.security import create_access_token
 from app.models.internal_plan import SectionPlanLine
 from app.models.section import Section
 from app.models.user import User, UserRole
-from app.models.work_task import WorkTask
+from app.models.work_task import WorkTask, WorkTaskStatus
 from app.stock.models import QualityState, Reason, StockBalance, StockTransaction
 from app.stock.services import (
     StockCommand,
@@ -1199,14 +1199,38 @@ async def test_auto_transfer_next_plain_post_transform_task_splits_by_actual_dim
     )
     await _release_via_take_to_work(client, fx["position"].id)
     tasks = await _tasks_for_position(session, fx["position"].id)
-    saw_task, pack_task = tasks[0], tasks[1]
-    # Предсозданная релизом PACKING несёт габарит входа позиции, не выходов пилы.
+    # #555: релиз больше не предсоздаёт задачу после пилы — только сама пила.
+    assert len(tasks) == 1, [task.route_stage_id for task in tasks]
+    saw_task = tasks[0]
+    saw_line = await session.get(SectionPlanLine, saw_task.section_plan_line_id)
+    assert saw_line is not None
+    pack_line = await session.scalar(
+        select(SectionPlanLine).where(
+            SectionPlanLine.plan_position_id == fx["position"].id,
+            SectionPlanLine.sequence == saw_line.sequence + 1,
+        )
+    )
+    assert pack_line is not None, "строки плана после пилы остались (#555)"
+
+    # Историческая/ручная пост-трансформ задача несёт габарит входа позиции
+    # (2700), а материал приходит выходами пилы. Ровно этот случай чинит #556;
+    # #555 убрал её предсоздание релизом, но старые и ручные задачи остаются.
+    pack_task = WorkTask(
+        section_plan_line_id=pack_line.id,
+        section_id=pack_line.section_id,
+        product_id=pack_line.product_id,
+        route_stage_id=pack_line.route_stage_id,
+        planned_quantity=Decimal(100),
+        status=WorkTaskStatus.waiting_previous,
+        due_date=pack_line.due_date,
+        dimensions={"length_mm": 2700},
+    )
+    session.add(pack_task)
+    await session.flush()
     assert pack_task.dimensions == {"length_mm": 2700}
 
     # Следующий шаг после PACKING: фикстура transform заканчивается на PACK,
     # поэтому строка маршрута добавляется вручную (как в batch-300 тесте).
-    pack_line = await session.get(SectionPlanLine, pack_task.section_plan_line_id)
-    assert pack_line is not None
     ship = Section(
         code="T13PLAIN-SHIP", name="SHIP", type="production", is_active=True, sort_order=4
     )
@@ -1245,7 +1269,7 @@ async def test_auto_transfer_next_plain_post_transform_task_splits_by_actual_dim
     await session.commit()
 
     # Пила раскраивает 100×2700 в 50×900 + 50×1350; материал явными передачами
-    # уходит в предсозданную PACKING по фактическим габаритам выходов.
+    # уходит в ручную PACKING по фактическим габаритам выходов.
     await _complete_saw(session, saw_task=saw_task, user=user)
     for length_mm in (900, 1350):
         await transfer_send(

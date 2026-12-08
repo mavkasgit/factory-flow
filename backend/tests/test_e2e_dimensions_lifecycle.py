@@ -38,7 +38,7 @@ from app.models.route import (
 from app.models.section import Section
 from app.models.spg import SpgSection, StorageProductionGroup
 from app.models.user import User, UserRole
-from app.models.work_task import WorkTask
+from app.models.work_task import WorkTask, WorkTaskStatus
 from app.services.shopfloor.operations_transform import resolve_consume_operations
 from app.stock import QualityState, Reason, StockCommand, StockCommandService
 from app.stock.models import StockBalance
@@ -386,8 +386,9 @@ async def test_dimensions_lifecycle_import_to_saw(client, session: AsyncSession)
 
     tasks = await _tasks_by_sequence(session, position)
     # Маршрут: RAW_STOCK (склад, нет WorkTask) → DRILL → ANOD → SAW → PACK → FG (склад, нет WorkTask)
-    # Задания создаются только на production-секциях.
-    assert len(tasks) == 4, f"Expected 4 tasks (production sections), got {len(tasks)}"
+    # #555: задания создаются по пилу включительно; PACKING заводит первая
+    # передача с фактическим габаритом выхода.
+    assert len(tasks) == 3, f"Expected 3 tasks (through SAW), got {len(tasks)}"
 
     # Задание пилы несёт спецификацию трансформации
     saw_task = tasks[2]  # SAW — 3-й production этап
@@ -495,7 +496,31 @@ async def test_dimensions_lifecycle_import_to_saw(client, session: AsyncSession)
     await assert_no_invariants_violations(session, context="after-saw-transform")
 
     # ── Шаг 10: Перемещение на упаковку (несёт 0,9 + 1,8) ──────────────────
-    pack_task = tasks[3]
+    # #555: PACKING после пилы релизом не создаётся. Приход материала с
+    # фактическим габаритом и заводит задачу — здесь это делаем явно, как
+    # первая передача, чтобы продолжить ручной ledger-сценарий.
+    saw_line = await session.get(SectionPlanLine, saw_task.section_plan_line_id)
+    assert saw_line is not None
+    pack_line = await session.scalar(
+        select(SectionPlanLine).where(
+            SectionPlanLine.plan_position_id == position.id,
+            SectionPlanLine.sequence == saw_line.sequence + 1,
+        )
+    )
+    assert pack_line is not None, "строка плана PACKING осталась после пилы"
+    pack_task = WorkTask(
+        section_plan_line_id=pack_line.id,
+        section_id=pack_line.section_id,
+        product_id=pack_line.product_id,
+        route_stage_id=pack_line.route_stage_id,
+        planned_quantity=Decimal(200),
+        status=WorkTaskStatus.waiting_previous,
+        due_date=pack_line.due_date,
+        dimensions={"length_mm": 900},
+    )
+    session.add(pack_task)
+    await session.flush()
+
     # Передаём оба габарита через StockCommand (transfer_send ограничивает
     # одну активную передачу на задание; для мульти-габарита используем ledger).
     svc2 = StockCommandService()

@@ -2932,6 +2932,92 @@ async def _position_task_rows(
     return [tuple(row) for row in rows]
 
 
+async def _position_production_lines(
+    db: AsyncSession, position_id: int
+) -> list[tuple[SectionPlanLine, RouteStage, Section]]:
+    """Строки плана позиции по производственным стадиям, в порядке маршрута.
+
+    #555: строки плана есть на все этапы, а задания после трансформирующего
+    этапа создаются по первому приходу материала. Демо-прогон идёт по строкам,
+    а не по уже существующим заданиям, иначе глубокая цель (упаковка) выглядит
+    отсутствующей в маршруте.
+    """
+    rows = (
+        await db.execute(
+            select(SectionPlanLine, RouteStage, Section)
+            .join(RouteStage, RouteStage.id == SectionPlanLine.route_stage_id)
+            .join(Section, Section.id == SectionPlanLine.section_id)
+            .where(
+                SectionPlanLine.plan_position_id == position_id,
+                Section.type == SECTION_TYPE_PRODUCTION,
+            )
+            .order_by(SectionPlanLine.sequence)
+        )
+    ).all()
+    return [tuple(row) for row in rows]
+
+
+async def _ensure_tasks_through(
+    db: AsyncSession,
+    *,
+    position: PlanPosition,
+    lines: Sequence[tuple[SectionPlanLine, RouteStage, Section]],
+) -> None:
+    """Создать недостающие задания до целевой стадии демо-прогона (#555).
+
+    Задание после трансформирующего этапа не предсоздаётся релизом. Демо
+    моделирует приход материала: для каждой строки до целевой стадии задание
+    создаётся здесь, с габаритом выхода предыдущей стадии. Дальше обычный
+    ``_run_route_progress`` завершает порции и передаёт материал как оператор.
+    Задания ЗА целевой стадией не создаются — иначе они остались бы
+    ``waiting_previous`` без прихода (сироты T-28).
+    """
+    from app.services.route_transform import transform_fields_for_task
+
+    tasks_by_line = {
+        task.section_plan_line_id: task
+        for task in (
+            await db.scalars(
+                select(WorkTask).where(
+                    WorkTask.section_plan_line_id.in_([line.id for line, _stage, _section in lines])
+                )
+            )
+        ).all()
+    }
+    previous: WorkTask | None = None
+    for line, stage, _section in lines:
+        task = tasks_by_line.get(line.id)
+        if task is None:
+            dimensions = None
+            if previous is not None:
+                outgoing = (previous.outputs or [None])[0]
+                dimensions = (
+                    (outgoing or {}).get("dimensions") if outgoing is not None else None
+                ) or previous.dimensions
+            transform_fields = {}
+            if stage.transforms_dimensions:
+                transform_fields = await transform_fields_for_task(
+                    db,
+                    route_stage_id=line.route_stage_id,
+                    plan_position_id=line.plan_position_id,
+                    task_quantity=line.planned_quantity,
+                )
+            task = WorkTask(
+                section_plan_line_id=line.id,
+                section_id=line.section_id,
+                product_id=line.product_id,
+                route_stage_id=line.route_stage_id,
+                planned_quantity=line.planned_quantity,
+                status=WorkTaskStatus.waiting_previous,
+                due_date=line.due_date,
+                dimensions=dimensions,
+                **transform_fields,
+            )
+            db.add(task)
+            await db.flush()
+        previous = task
+
+
 
 async def _ensure_source_stock(
     db: AsyncSession, line: SectionPlanLine, task: WorkTask, actor_id: int, action_id: int
@@ -3046,11 +3132,27 @@ async def _run_route_progress(
         )
     pair_modes = _pair_progress_modes(pair_keys) if pair_keys is not None else None
     for index, position in enumerate(positions):
-        rows = await _position_task_rows(db, position.id)
-        target_section_id = _target_section_for(index, target_order, {row[3].id for row in rows})
+        lines = await _position_production_lines(db, position.id)
+        target_section_id = _target_section_for(
+            index, target_order, {section.id for _line, _stage, section in lines}
+        )
         if target_section_id is None:
             stats["skipped"].append(f"{position.source_sku}#pos{position.id}: нет демо-участка в маршруте")
             continue
+        stop_line_index = next(
+            (i for i, (_line, _stage, section) in enumerate(lines) if section.id == target_section_id),
+            None,
+        )
+        if stop_line_index is None:
+            stats["skipped"].append(f"{position.source_sku}#pos{position.id}: цель вне маршрута")
+            continue
+        # #555: задания после трансформирующего этапа создаются по приходу.
+        # Демо моделирует приход до целевой стадии, поэтому недостающие задания
+        # заводятся здесь; за целью не создаём — это были бы сироты T-28.
+        await _ensure_tasks_through(
+            db, position=position, lines=lines[: stop_line_index + 1]
+        )
+        rows = await _position_task_rows(db, position.id)
         stop_index = next((i for i, row in enumerate(rows) if row[3].id == target_section_id), None)
         mode = pair_modes[index] if pair_modes is not None else _progress_mode(index, total)
         try:
