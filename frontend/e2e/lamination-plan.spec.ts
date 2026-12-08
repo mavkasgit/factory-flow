@@ -17,6 +17,7 @@ import {
 import {
   approvePositionViaUI,
   completeAllSectionTasksViaUI,
+  expectShippedViaUI,
   seedReferenceDataViaUI,
   sendReadyTransfersViaUI,
   takeToWorkViaUI,
@@ -354,11 +355,11 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
 
   // ── #560: исполнение плана ламинации ──────────────────────────────────────
   // Импорт проверен выше; здесь тот же файл проходит производство через UI:
-  // утверждение → запуск → ламинация → сверловка → пила → упаковка → выпуск.
-  // Пила — единственный этап, меняющий длину: вход 2,7 м списывается, выход
-  // 0,9 м приходуется. П/ф после ламинации уходит на склад готовой продукции,
-  // не получая задач сверловки, пилы и упаковки.
-  test("исполнение: ГП выпущена на склад, П/ф останавливается после ламинации, ledger по длинам", async ({
+  // утверждение → запуск → ламинация → сверловка → пила → упаковка → выпуск →
+  // отгрузка. Пила — единственный этап, меняющий длину: вход 2,7 м списывается,
+  // выход 0,9 м приходуется. П/ф после ламинации уходит на склад готовой
+  // продукции, не получая задач сверловки, пилы и упаковки.
+  test("исполнение: ГП до SHIPPED, П/ф останавливается после ламинации, ledger по длинам", async ({
     page,
   }) => {
     // Полный маршрут двух позиций не укладывается в дефолтный таймаут.
@@ -517,6 +518,24 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
       ROW_QTY,
     );
 
+    // Дальше — только складские передачи ГП: склад ГП → к отгрузке → отправлено.
+    // П/ф не трогаем: она остаётся на складе готовой продукции.
+    let idleRounds = 0;
+    for (let round = 0; round < 20; round++) {
+      const sent = await sendReadyTransfersViaUI(page, LAMINATION_SKU, {
+        positionId: gp!.id,
+      });
+      if (sent > 0) {
+        idleRounds = 0;
+        continue;
+      }
+      if (++idleRounds >= 3) break;
+      await page.waitForTimeout(500);
+    }
+    await expectShippedViaUI(page, LAMINATION_SKU, [
+      { positionId: gp!.id, quantity: ROW_QTY },
+    ]);
+
     // ── П/ф: после ламинации — только склад, без производственных этапов ──
     // Позиции одного артикула различаются `plan_position_id` журнала передач:
     // у П/ф нет ни одной передачи на сверловку, пилу или упаковку.
@@ -545,7 +564,7 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
       ROW_QTY,
     );
     console.log(
-      `[execution] ГП #${gp!.id} → ${finishedStock.code} (${gpReleased} шт); ` +
+      `[execution] ГП #${gp!.id} до SHIPPED (${gpReleased} шт выпущено); ` +
         `П/ф #${pf!.id} после ламинации → ${finishedStock.code} (${pfReleased} шт)`,
     );
   });
