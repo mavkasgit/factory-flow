@@ -200,6 +200,9 @@ async def _make_tasks_transferable(
         quantity=src.planned_quantity,
         reason=Reason.COMPLETE,
         task_id=src.id,
+        # #556: COMPLETE с фактическим габаритом, как пишет продуктовый путь.
+        # Без габарита остаётся только осознанная проверка NULL-фолбэка.
+        dimensions=src.dimensions,
         source_ref="test_seed",
         created_by=setup["user"].id,
     ))

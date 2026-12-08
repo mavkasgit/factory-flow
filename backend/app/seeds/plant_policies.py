@@ -56,7 +56,7 @@ VALIDATION_ERROR_MESSAGES: dict[str, str] = {
     "unknown_color": "Цвет не распознан — укажите код или название цвета ламинации из справочника",
     "ambiguous_color": "Цвет неоднозначен — в значении найдены разные цвета, оставьте один",
     "plan_cut_balance_overflow": "Излишек раскроя по метрам: выходы длиннее входа",
-    "cut_without_transform_stage": "Выход другой длины без этапа трансформации в маршруте",
+    "cut_without_transform_stage": "Выход другой длины, а в маршруте нет резки",
 }
 
 PAIRED_PROCESSING_VALUE: str = "paired_processing"
