@@ -352,6 +352,12 @@ export async function apiSimulatePlanImport(
     productionPlanId?: number;
     mode?: "create_plan" | "append_to_plan";
     sheetName?: string;
+    /**
+     * Округлять ли количества под норму подвеса (дефолт сервера — да).
+     * `false` нужен сценариям, где точное количество строки входит в
+     * проверку (например, разбивка упаковки на печати).
+     */
+    normalizeHangerQuantity?: boolean;
   } = {},
 ) {
   const res = await fetch(`${BACKEND_URL}/api/imports/excel/simulate`, {
@@ -363,6 +369,9 @@ export async function apiSimulatePlanImport(
       production_plan_id: opts.productionPlanId ?? null,
       mode: opts.mode ?? "create_plan",
       sheet_name: opts.sheetName ?? "totalplan",
+      // `undefined` отбрасывается: без явного значения серверный дефолт
+      // (округление включено) остаётся прежним.
+      normalize_hanger_quantity: opts.normalizeHangerQuantity,
     }),
   });
   if (!res.ok) {
@@ -391,6 +400,13 @@ export async function apiEnsureCatalogProduct(spec: {
    * per-length значения в авто-режиме не используются.
    */
   hangerMode?: "auto" | "manual";
+  /**
+   * Флаг «не проходит дробеструй» (`skip_shot_blast`). Снимает из маршрута
+   * `SHOT_BLAST` и `PREP_STOCK` (правила `product_skip_shot` и
+   * `prep_stock_no_prep_path`) — сценариям, которые начинают с анодирования,
+   * не нужны подготовительные участки.
+   */
+  skipShotBlast?: boolean;
   type?: string;
   /**
    * Эквивалентные артикулы (ADR-0073). Передаются в PATCH/POST как есть:
@@ -426,6 +442,9 @@ export async function apiEnsureCatalogProduct(spec: {
     mount_width_mm: spec.mountWidthMm ?? null,
     quantity_per_hanger: hanger,
     hanger_mode: spec.hangerMode,
+    // `undefined` JSON.stringify отбрасывает: без явного флага существующий
+    // продукт не трогаем (PATCH не сбрасывает дробеструй).
+    skip_shot_blast: spec.skipShotBlast,
     // `undefined` JSON.stringify отбрасывает: без явного aliases PATCH не
     // трогает существующий список эквивалентов.
     aliases: spec.aliases,
@@ -731,16 +750,63 @@ export type TakeToWorkResponse = {
  * автоподбора): повторный вызов по уже запущенным обязан вернуть
  * `already_started` по каждой и не плодить задач.
  */
-export async function apiTakeToWork(positionIds: number[]): Promise<TakeToWorkResponse> {
+export async function apiTakeToWork(
+  positionIds: number[],
+  opts: {
+    /**
+     * Автоподбор источника выдачи (`issue.auto`). Без него API только создаёт
+     * задания и оставляет материал на складе: задания ждут «Сырьё ещё не
+     * поступило». Для нескольких позиций сервер разрешает только `auto`.
+     */
+    autoIssue?: boolean;
+  } = {},
+): Promise<TakeToWorkResponse> {
   const res = await fetch(`${BACKEND_URL}/api/production-planning/rows/take-to-work`, {
     method: "POST",
     headers: await authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ position_ids: positionIds }),
+    body: JSON.stringify({
+      position_ids: positionIds,
+      ...(opts.autoIssue ? { issue: { auto: true } } : {}),
+    }),
   });
   if (!res.ok) {
     throw new Error(`Take to work failed: ${res.statusText} (${res.status}) - ${await res.text()}`);
   }
   return (await res.json()) as TakeToWorkResponse;
+}
+
+/**
+ * @ui — завершить задачу участка напрямую по API.
+ *
+ * `autoTransferNext` по умолчанию выключен: завершение без авто-передачи
+ * оставляет материал на участке, и остаток/группу операций можно проверить
+ * до того, как его сдвинет передача. Включённый флаг повторяет массовый путь
+ * доски (сразу тянет материал дальше по маршруту).
+ */
+export async function apiCompleteTask(
+  taskId: number,
+  goodQuantity: number,
+  opts: { autoTransferNext?: boolean; defectQuantity?: number } = {},
+) {
+  const res = await fetch(`${BACKEND_URL}/api/shopfloor/tasks/${taskId}/complete`, {
+    method: "POST",
+    headers: await authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      good_quantity: goodQuantity,
+      defect_quantity: opts.defectQuantity ?? 0,
+      auto_transfer_next: opts.autoTransferNext ?? false,
+      idempotency_key: `e2e-complete-${taskId}-${Date.now()}`,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Complete task ${taskId} failed: ${res.statusText} (${res.status}) - ${await res.text()}`);
+  }
+  return res.json() as Promise<{
+    task_id: number;
+    status: string;
+    /** Decimal-строка на выводе («300.000»), как у остальных количеств API. */
+    completed_quantity: string | number;
+  }>;
 }
 
 /** Этап `GET /api/routes/{id}` (`StepOut`): участок + операция маршрута. */
