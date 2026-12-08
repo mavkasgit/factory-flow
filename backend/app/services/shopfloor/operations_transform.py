@@ -177,12 +177,15 @@ async def get_transform_progress(db: AsyncSession, task_id: int) -> TransformPro
 
 async def _net_reason_by_task_dimensions_bulk(
     db: AsyncSession, task_ids: list[int], reason: Reason,
-) -> dict[int, dict[str | None, Decimal]]:
+) -> dict[int, dict[str | None, tuple[dict | None, Decimal]]]:
     """Net заданной причины по каждому габариту списка заданий — один GROUP BY.
 
-    Общая сборка bulk-обёрток ``get_transferred_by_task_dimensions_bulk`` /
-    ``get_released_by_task_dimensions_bulk``: та же формула
-    ``net_quantity_expr()``, что и у скалярных примитивов ledger.
+    Значение — пара ``(габарит, нетто)``: plain-бюджету ручной передачи нужен сам
+    габарит для строки ready (``TransferableLine.dims``), а не только
+    ``hash_key`` группы. Общая сборка bulk-обёрток
+    ``get_transferred_by_task_dimensions_bulk`` /
+    ``get_released_by_task_dimensions_bulk`` / ``get_completed_by_task_dimensions_bulk``:
+    та же формула ``net_quantity_expr()``, что и у скалярных примитивов ledger.
     """
     if not task_ids:
         return {}
@@ -198,12 +201,26 @@ async def _net_reason_by_task_dimensions_bulk(
         )
         .group_by(StockTransaction.task_id, StockTransaction.dimensions)
     )
-    result: dict[int, dict[str | None, Decimal]] = {}
+    result: dict[int, dict[str | None, tuple[dict | None, Decimal]]] = {}
     for task_id, dims, qty in rows:
         per_task = result.setdefault(task_id, {})
         key = _dimensions_hash_key(dims)
-        per_task[key] = (per_task.get(key) or Decimal(0)) + (qty or Decimal(0))
+        per_task[key] = (dims, qty or Decimal(0))
     return result
+
+
+def _net_quantities_by_dimension(
+    groups: dict[int, dict[str | None, tuple[dict | None, Decimal]]],
+) -> dict[int, dict[str | None, Decimal]]:
+    """Свернуть пары ``(габарит, нетто)`` к ``{hash_key: нетто}``.
+
+    Форма нужна потребителям, которым габарит не требуется (``build_output_rows``
+    распределяет количества по строкам выходов по ключу группы).
+    """
+    return {
+        task_id: {key: qty for key, (_dims, qty) in per_task.items()}
+        for task_id, per_task in groups.items()
+    }
 
 
 async def get_transferred_by_task_dimensions_bulk(
@@ -214,8 +231,10 @@ async def get_transferred_by_task_dimensions_bulk(
     Возвращает ``{task_id: {hash_key(габарит): количество}}`` — для строки
     «Передано» выхода трансформирующего задания в «Сдаче» плана (тикет #95).
     """
-    return await _net_reason_by_task_dimensions_bulk(
-        db, task_ids, Reason.TRANSFER_SEND,
+    return _net_quantities_by_dimension(
+        await _net_reason_by_task_dimensions_bulk(
+            db, task_ids, Reason.TRANSFER_SEND,
+        )
     )
 
 
@@ -227,8 +246,25 @@ async def get_released_by_task_dimensions_bulk(
     Bulk-эквивалент ``output_rows.get_used_by_group(NET_FINAL_RELEASE)`` —
     для гидрации ready-строк финальных участков одним запросом (#131).
     """
+    return _net_quantities_by_dimension(
+        await _net_reason_by_task_dimensions_bulk(
+            db, task_ids, Reason.FINAL_RELEASE,
+        )
+    )
+
+
+async def get_completed_by_task_dimensions_bulk(
+    db: AsyncSession, task_ids: list[int],
+) -> dict[int, dict[str | None, tuple[dict | None, Decimal]]]:
+    """Нетто произведённое по каждому ФАКТИЧЕСКОМУ габариту (net COMPLETE).
+
+    Возвращает ``{task_id: {hash_key(габарит): (габарит, количество)}}`` —
+    источник plain-бюджета ручной передачи (#556): строка на каждый размер,
+    которым реально закрывалась задача, а не один общий бюджет на
+    ``task.dimensions``. Габарит нужен потребителю для ready-строки.
+    """
     return await _net_reason_by_task_dimensions_bulk(
-        db, task_ids, Reason.FINAL_RELEASE,
+        db, task_ids, Reason.COMPLETE,
     )
 
 

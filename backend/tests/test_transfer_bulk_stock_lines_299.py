@@ -212,13 +212,14 @@ async def test_stock_guard_reads_plan_line_once(client, session) -> None:
 
 
 @pytest.mark.asyncio
-async def test_plain_guard_reads_produced_from_completed_sq(client, session) -> None:
-    """Write-guard обычной задачи берёт «произведено» тем же SQ, что read-ветка.
+async def test_plain_guard_reads_produced_per_dimension_groups(client, session) -> None:
+    """Write-guard обычной задачи берёт «произведено» grouped-примитивом read-ветки.
 
-    #299, п. 4: отдельного scalar-запроса «на задачу» в списке нет — обе
-    стороны читают gross COMPLETE через ``completed_qty_sq``. Здесь это
-    зафиксировано на одиночном guard'е: produced приходит подзапросом
-    ``completed_qty_sq``, а бюджет равен плану (COMPLETE = 1, передач нет).
+    #299, п. 4: отдельного scalar-запроса «на задачу» в guard нет. #556 перевёл
+    plain-produced на grouped COMPLETE по фактическим габаритам — тот же
+    примитив, которым read-путь разворачивает ready-строки. Здесь это
+    зафиксировано на одиночном guard'е: ровно один grouped-запрос COMPLETE,
+    бюджет равен произведённому (COMPLETE = 1, передач нет).
     """
     from app.transfers.transferable import task_transferable
 
@@ -235,8 +236,13 @@ async def test_plain_guard_reads_produced_from_completed_sq(client, session) -> 
     finally:
         remove()
 
-    produced_reads = [s for s in counter["sql"] if "completed_qty_sq" in s]
+    produced_reads = [
+        statement
+        for statement in counter["sql"]
+        if "GROUP BY stock_transactions.task_id, stock_transactions.dimensions"
+        in statement
+    ]
     assert len(produced_reads) == 1, (
-        f"produced прочитан не через completed_qty_sq: {counter['sql']}"
+        f"produced прочитан не grouped-запросом COMPLETE: {counter['sql']}"
     )
     assert guarded == Decimal(1)

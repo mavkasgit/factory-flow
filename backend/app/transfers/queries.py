@@ -407,7 +407,8 @@ def _hydrate_production_ready_row(
     bulk-словаря ``task_transferable_lines_bulk`` (follow-up #131: один
     bulk-проход на всю страницу вместо запроса на задачу).
 
-    Обычная задача — одна строка ``dimensions = task.dimensions``.
+    Обычная задача — строка на каждый фактический габарит COMPLETE (#556;
+    историческая NULL-группа читается как ``task.dimensions``).
     Трансформирующая (резка, тикет #91) — строка на каждый выход
     спецификации. Строки с бюджетом <= 0 (и выходы с планом <= 0)
     отбрасываются.
@@ -609,6 +610,11 @@ def _build_production_ready_query(
     # агрегатам: выходы трансформации живут в JSON и в SQL не
     # разворачиваются. Точные бюджеты готовых строк считает модуль
     # app.transfers.transferable при гидрации — формулы тут не копируются.
+    # (#556) Предфильтр остаётся верным и для per-dimension plain-бюджетов:
+    # guard держит net переданного ≤ произведённого по каждому габариту,
+    # поэтому положительный бюджет хотя бы одной строки даёт положительный
+    # суммарный остаток. Историческая NULL-группа COMPLETE читается фолбэком
+    # как task.dimensions в обоих местах.
     completed_col = func.coalesce(completed_sq.c.completed_qty, 0)
     transferable_expr = transferable_qty_sql(
         completed_col,

@@ -30,7 +30,9 @@
 - **transform** — задание с выходами спецификации (ADR-0002): строка на
   каждый выход; produced закаплен ``min(output_quantity, produced_by_group)``
   на уровне ``build_output_rows`` (инвариант D2);
-- **plain** — обычное задание: net COMPLETE минус net переданное.
+- **plain** — обычное задание: net COMPLETE по каждому фактическому габариту
+  минус net переданное по нему же (#556); историческая NULL-группа COMPLETE
+  читается как ``task.dimensions`` (временный фолбэк).
 
 Выбор формулы — один раз в :meth:`TransferableLine.budget`, по ветке и
 финальности участка: финальный этап — отправка (``budget.remaining_send``,
@@ -52,8 +54,8 @@ write-guard в transform/plain-ветках вычитает net передан�
   своего понятия;
 - кэш StockProjectionManager (третий adapter) из бюджетной арифметики
   ИСКЛЮЧЁН, а не отложен: plain-produced читается напрямую из ledger (net
-  COMPLETE тем же примитивом :func:`completed_qty_sq`, что и read-SQL), так
-  что у write- и read-путей не остаётся разных источников одного числа.
+  COMPLETE по (задача, размер) + NULL-фолбэк, #556), так что у write- и
+  read-путей не остаётся разных источников одного числа.
 """
 from __future__ import annotations
 
@@ -61,18 +63,18 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import Enum
-from typing import cast as tcast
 
-from sqlalchemy import Subquery, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.dimensions import canonicalize_dimensions, dimensions_equal
+from app.domain.dimensions import LENGTH_MM, canonicalize_dimensions, dimensions_equal
 from app.models.internal_plan import SectionPlanLine
 from app.models.route import RouteStage
 from app.models.section import Section
 from app.models.work_task import WorkTask
 from app.services.route_storage_classifier import is_stock_section
 from app.services.shopfloor.operations_transform import (
+    get_completed_by_task_dimensions_bulk,
     get_released_by_task_dimensions_bulk,
     get_transferred_by_task_dimensions_bulk,
     get_transform_progress,
@@ -84,8 +86,9 @@ from app.services.shopfloor.output_rows import (
     build_task_output_rows,
 )
 from app.stock import Reason
-from app.stock.ledger import net_by_reason, net_by_reason_sq, net_quantity_expr
+from app.stock.ledger import net_by_reason, net_quantity_expr
 from app.stock.models import StockTransaction
+from app.stock.services import _dimensions_hash_key
 from app.transfers import budget
 
 __all__ = [
@@ -183,16 +186,75 @@ def completed_qty_sq():
     )
 
 
-async def plain_produced(db: AsyncSession, task: WorkTask) -> Decimal:
-    """«Произведено» обычной задачи: net COMPLETE по задаче (всё, без размеров).
+async def plain_produced(
+    db: AsyncSession,
+    task: WorkTask,
+    *,
+    dimensions: dict | None = None,
+) -> Decimal:
+    """«Произведено» обычной задачи по (задача, размер): net COMPLETE.
 
-    Читает write-guard (:func:`task_transferable`). Read-путь берёт то же
-    число групповым ``WHERE IN``-проходом внутри
-    :func:`task_transferable_lines_bulk` — это и есть «шов»: обе стороны
-    считают net COMPLETE одним примитивом, просто разной формы выбора.
+    Читает тот же grouped-примитив, что и строки read-пути
+    (:func:`get_completed_by_task_dimensions_bulk`) — у write-guard и ready нет
+    разных источников одного числа. ``dimensions=None`` — размер задания
+    (``task.dimensions``). Исторические COMPLETE без габарита читаются как
+    ``task.dimensions`` — временный фолбэк #556: леджер append-only, старые
+    проводки не переписываются.
     """
-    sq = completed_qty_sq()
-    return _dec(await db.scalar(select(sq.c.completed_qty).where(sq.c.task_id == task.id)))
+    dims = canonicalize_dimensions(
+        dimensions if dimensions is not None else task.dimensions
+    )
+    groups = (
+        await get_completed_by_task_dimensions_bulk(db, [task.id])
+    ).get(task.id) or {}
+    wanted_keys = {_dimensions_hash_key(dims)}
+    # NULL-группа принадлежит размеру задания (#556): складываем её с точной
+    # группой task.dimensions, иначе строка размера задания потеряла бы приход.
+    if dims is not None and dimensions_equal(dims, task.dimensions):
+        wanted_keys.add(None)
+    return sum(
+        (
+            quantity
+            for key, (_dims, quantity) in groups.items()
+            if key in wanted_keys
+        ),
+        Decimal(0),
+    )
+
+
+def _plain_produced_by_dimensions(
+    task: WorkTask,
+    completed: dict[str | None, tuple[dict | None, Decimal]],
+) -> dict[str | None, tuple[dict | None, Decimal]]:
+    """Произведено plain-задачи по фактическим габаритам с фолбэком NULL.
+
+    Группа COMPLETE без габарита (``dimensions IS NULL``) читается как
+    ``task.dimensions`` — временный фолбэк #556. Суммируем её с настоящей
+    группой того же размера, чтобы не отдать две ready-строки на один габарит.
+    """
+    fallback_dims = canonicalize_dimensions(task.dimensions)
+    fallback_key = _dimensions_hash_key(fallback_dims)
+    merged: dict[str | None, tuple[dict | None, Decimal]] = {}
+    for key, (dims, quantity) in completed.items():
+        if key is None:
+            key, dims = fallback_key, fallback_dims
+        total = merged.get(key, (dims, Decimal(0)))[1] + quantity
+        merged[key] = (dims, total)
+    return merged
+
+
+def _plain_line_sort_key(
+    item: tuple[str | None, tuple[dict | None, Decimal]],
+) -> tuple[int, float, str]:
+    """Порядок строк plain-задачи: по длине габарита, безразмерная — в конец."""
+    key, (dims, _quantity) = item
+    length = (dims or {}).get(LENGTH_MM)
+    if length is None:
+        return (1, 0.0, key or "")
+    try:
+        return (0, float(length), key or "")
+    except (TypeError, ValueError):
+        return (1, 0.0, key or "")
 
 
 async def resolve_budget_kind(
@@ -758,9 +820,9 @@ async def task_transferable_lines_bulk(
     - transform — прогресс трансформации (:func:`get_transform_progress_bulk`)
       и net по (задача, размер) для TRANSFER_SEND /
       FINAL_RELEASE — групповыми запросами по всем задачам сразу;
-    - plain — gross COMPLETE + net total одним-двумя SQL с ``WHERE IN``
-      поверх тех же sq-примитивов (:func:`completed_qty_sq`,
-      ``net_by_reason_sq``), что читает read-SQL ready-запроса.
+    - plain — net COMPLETE + net переданное по каждому фактическому габариту
+      групповым запросом ``WHERE IN`` (:func:`get_completed_by_task_dimensions_bulk`),
+      NULL-группа COMPLETE — фолбэк на ``task.dimensions`` (#556).
 
     Формулы не копируются: строки собирает тот же :class:`TransferableLine`
     с выбором формулы в его ``budget``; классификация задач — тот же
@@ -913,55 +975,55 @@ async def task_transferable_lines_bulk(
             for row in rows
         ]
 
-    # ── plain: gross COMPLETE + net total — WHERE IN поверх sq-примитивов ───
+    # ── plain: COMPLETE по фактическим габаритам − отправленное по габариту ──
+    # #556: ручная передача пост-трансформ задачи — строка на каждый габарит,
+    # которым фактически закрыта задача. NULL-группа COMPLETE читается как
+    # task.dimensions (временный фолбэк), леджер при этом не переписывается.
     final_plain = [t for t in plain_tasks if _is_final(t)]
     open_plain = [t for t in plain_tasks if not _is_final(t)]
 
-    completed_total: dict[int, Decimal] = {}
+    completed_by_task: dict[
+        int, dict[str | None, tuple[dict | None, Decimal]]
+    ] = {}
     if plain_tasks:
-        completed_sq = completed_qty_sq()
-        rows = await db.execute(
-            select(completed_sq.c.task_id, completed_sq.c.completed_qty)
-            .where(completed_sq.c.task_id.in_([t.id for t in plain_tasks]))
+        completed_by_task = await get_completed_by_task_dimensions_bulk(
+            db, [t.id for t in plain_tasks],
         )
-        completed_total = {tid: _dec(qty) for tid, qty in rows}
 
-    sent_total: dict[int, Decimal] = {}
+    plain_used_by_task: dict[int, dict[str | None, Decimal]] = {}
     if open_plain:
-        sent_sq = tcast(
-            Subquery,
-            net_by_reason_sq(Reason.TRANSFER_SEND, alias="transferable_plain_sent_sq"),
+        plain_used_by_task.update(
+            await get_transferred_by_task_dimensions_bulk(
+                db, [t.id for t in open_plain],
+            )
         )
-        rows = await db.execute(
-            select(sent_sq.c.task_id, sent_sq.c.net_quantity)
-            .where(sent_sq.c.task_id.in_([t.id for t in open_plain]))
-        )
-        sent_total = {tid: _dec(qty) for tid, qty in rows}
-
-    released_total: dict[int, Decimal] = {}
     if final_plain:
-        released_sq = tcast(
-            Subquery,
-            net_by_reason_sq(Reason.FINAL_RELEASE, alias="transferable_plain_released_sq"),
+        plain_used_by_task.update(
+            await get_released_by_task_dimensions_bulk(
+                db, [t.id for t in final_plain],
+            )
         )
-        rows = await db.execute(
-            select(released_sq.c.task_id, released_sq.c.net_quantity)
-            .where(released_sq.c.task_id.in_([t.id for t in final_plain]))
-        )
-        released_total = {tid: _dec(qty) for tid, qty in rows}
 
     for task in plain_tasks:
         is_final = _is_final(task)
-        used = (released_total if is_final else sent_total).get(task.id, Decimal(0))
+        used_by_dimension = plain_used_by_task.get(task.id) or {}
+        produced_by_dimension = _plain_produced_by_dimensions(
+            task, completed_by_task.get(task.id) or {},
+        )
         result[task.id] = [
             TransferableLine(
                 kind=BudgetKind.PLAIN,
-                dims=task.dimensions,
+                dims=dims,
+                # План у обычной задачи один на задание: он не разложен по
+                # фактическим габаритам, поэтому строка показывает его целиком.
                 planned=_dec(task.planned_quantity),
-                produced=completed_total.get(task.id, Decimal(0)),
-                used=used,
+                produced=produced,
+                used=used_by_dimension.get(key) or Decimal(0),
                 is_final=is_final,
-            ),
+            )
+            for key, (dims, produced) in sorted(
+                produced_by_dimension.items(), key=_plain_line_sort_key,
+            )
         ]
 
     return result
@@ -985,9 +1047,11 @@ async def task_transferable(
     - **transform** — :func:`transform_point_budget`: произведено по размеру
       тем же капом строк выхода, что видит read-path; «уже переданное» —
       net по конкретному размеру;
-    - **plain** — gross COMPLETE минус net переданного этого размера
-      (``received`` в бюджете не участвует — бывший T6, теперь это свойство
-      общей реализации: и read, и write читают одно число из одного места).
+    - **plain** — net COMPLETE по этому размеру минус net переданного этого
+      размера (``received`` в бюджете не участвует — бывший T6, теперь это
+      свойство общей реализации: и read, и write читают одно число из одного
+      места). NULL-группа COMPLETE читается как ``task.dimensions`` — тот же
+      временный фолбэк, что у строк read-пути (#556).
     """
     kind, sec = await resolve_budget_kind(db, task)
 
@@ -1012,8 +1076,11 @@ async def task_transferable(
             db, task, dims=canonicalize_dimensions(dimensions),
         )
 
-    produced = await plain_produced(db, task)
+    dims = canonicalize_dimensions(
+        dimensions if dimensions is not None else task.dimensions
+    )
+    produced = await plain_produced(db, task, dimensions=dims)
     transferred_by_size = await net_by_reason(
-        db, reason=Reason.TRANSFER_SEND, task_id=task.id, dims=dimensions
+        db, reason=Reason.TRANSFER_SEND, task_id=task.id, dims=dims
     )
     return budget.remaining_plain(produced, transferred_by_size)
