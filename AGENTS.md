@@ -60,6 +60,10 @@ frontend стенд **не имеет** — [`frontend/scripts/run-e2e.mjs`](fro
 делу (#359). До первого гейта — `npm run doctor`: он называет и общие
 зависимости, и отсутствующий индекс.
 
+В linked worktree перед коммитом/пушем задай `KTM_WORKTREE`, иначе `guard-tree`
+даёт NO-GO (в основном дереве это явный no-op):
+`$env:KTM_WORKTREE = (git rev-parse --show-toplevel).Trim()`.
+
 Worktree с `node_modules`-junction (и pnpm) Vitest резолвит по реальному пути
 вне корня работы. `realpathSync` для этого уже включён в
 [`frontend/vitest.config.ts`](frontend/vitest.config.ts) — локальные шимы в PR
@@ -192,6 +196,10 @@ GitHub Actions — фоновый второй взгляд. Готовност�
   Красный хук — задача, а не помеха; отключать правило или ослаблять порог нельзя.
 - `e2e` в pre-push не входит: отдельный стенд и слот, запускается
   `npm run gate:e2e` перед релизом.
+- Уборка веток: `git branch --merged main` не ловит патч-эквиваленты, перенесённые
+  под другими SHA. Перед удалением «неслитой» ветки сверь
+  `git cherry -v main <ветка>`: строки `-` означают, что патч уже в `main`.
+  Проверь также, не висит ли за веткой открытый тикет, — и только потом удаляй.
 
 Детали, замеры времени и таблица скоупов →
 [`docs/quality/gates.md`](docs/quality/gates.md); хуки и политика пропуска →
@@ -223,6 +231,9 @@ GitHub Actions — фоновый второй взгляд. Готовност�
   профиль PowerShell, обновление инструментов — `../harness/docs/INDEX.md`
   §«Операционные ветки» (mise → `stack/toolchain.md` §7; профиль и глобальный
   mise-конфиг генерируются harness).
+- Сложная команда в shell (`python -c`, вложенные кавычки, `rg` с флагами, `$_`,
+  here-string) — не изобретать на ходу: `../harness/docs/stack/shell-grammar.md`.
+  Длинный вызов кладётся в `.ps1`/`.mjs` и запускается файлом.
 - Полная матрица MCP → [`docs/agent-registry.md`](docs/agent-registry.md).
 - После значимых правок кода: `npx @colbymchenry/codegraph sync`. Индекс стареет незаметно — ответы по коду, изменённому после последнего `sync`, берутся из устаревшей выдачи, и это выглядит как правда. Сверить возраст: индекс лежит в `.codegraph/codegraph.db`, если он старше последнего коммита — `sync` ещё не делали.
 - Индекс CodeGraph локальный и не в git (`.codegraph/` в `.gitignore`), поэтому на новой машине/клоне — один раз `npx @colbymchenry/codegraph init -y`, и только потом `sync`. `sync` не инициализирует: без индекса он падает с `CodeGraph not initialized`.
