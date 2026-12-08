@@ -172,6 +172,12 @@ DEMO_PREP_STAGE_TEMPLATE_CODE = "plan_prep_stage"
 DEMO_LAMINATION_PROFILE_CODE = "lamination_plan"
 DEMO_LAMINATION_TEMPLATE_CODE = "plan_lamination"
 
+# Четвёртый, маленький план — выпуск на склад ГП (ADR-0092). Маршрут
+# кончается FINISHED_STOCK, поэтому на последней производственной стадии
+# (PACKING) видна кнопка «Отправить», а материал не уезжает на терминал.
+DEMO_FINISHED_STOCK_PROFILE_CODE = "finished_stock_release"
+DEMO_FINISHED_STOCK_TEMPLATE_CODE = "plan_finished_stock"
+
 # Склад сырья: сюда демо кладёт предварительный остаток, из которого маршрут
 # ламинации реально забирает материал. Это не декоративная витрина: выдача
 # первого этапа ищет баланс по этому же ключу (SKU + длина + пустые операции).
@@ -1741,6 +1747,39 @@ UNPAIRED_PAIR_ROWS: tuple[dict[str, object], ...] = (
     },
 )
 
+# Четвёртый план — 2 позиции для показа «Отправки» на штатной форме маршрута,
+# кончающегося складом ГП (ADR-0092). Без раскроя: резка уже показана на
+# упаковочном плане и ламинации, а здесь важна финальная производственная
+# стадия PACKING и адресат FINISHED_STOCK.
+FINISHED_STOCK_PLAN_ROWS: tuple[dict[str, object], ...] = (
+    {
+        "sku": "ДЕМО-ФС-1",
+        "name": "Профиль финального выпуска 1",
+        "color": "серебро",
+        "input_length_m": 2.7,
+        "input_quantity": 120,
+        "output_length_m": 2.7,
+        "output_quantity": 120,
+        "operation": "сверло",
+        "packing": "поф, красная этикетка РП 23*150 на каждый профиль и белая этикетка 58*",
+        "kind": "ГП",
+        "lifecycle": LIFECYCLE_RELEASED,
+    },
+    {
+        "sku": "ДЕМО-ФС-2",
+        "name": "Профиль финального выпуска 2",
+        "color": "черный",
+        "input_length_m": 2.7,
+        "input_quantity": 80,
+        "output_length_m": 2.7,
+        "output_quantity": 80,
+        "operation": "сверло",
+        "packing": "смотка спанбондом поштучно в пачке 10 штук",
+        "kind": "ГП",
+        "lifecycle": LIFECYCLE_RELEASED,
+    },
+)
+
 # Полный вход демо-импорта первого плана: базовый «Упаковочный план» + строки
 # подготовки + пары анодирования + парные артикулы + незакрытые строки +
 # непарный вариант пары.
@@ -2114,6 +2153,7 @@ _ROW_GROUPS: tuple[tuple[str, tuple[dict[str, object], ...]], ...] = (
     ("pending", PENDING_PLAN_ROWS),
     ("run", PACKING_PLAN_ROWS),
     ("lamination", LAMINATION_PLAN_ROWS),
+    ("finished_stock", FINISHED_STOCK_PLAN_ROWS),
 )
 
 #: Круг участков каждой группы прогона. Обе стороны каждой пары парных
@@ -2131,6 +2171,7 @@ _GROUP_TARGET_SECTIONS: dict[str, tuple[str, ...]] = {
     "pending": DEMO_RUN_SECTION_CODES,
     "prep_stage": DEMO_PREP_SECTION_CODES,
     "lamination": ("LAMINATION", "DRILLING", "SAWING", "PACKING"),
+    "finished_stock": ("PACKING",),
 }
 
 def _row_group(row: Mapping[str, object]) -> str:
@@ -3596,6 +3637,7 @@ async def seed_packing_plan_demo(
     rows: Iterable[Mapping[str, object]] | None = None,
     prep_stage_rows: Iterable[Mapping[str, object]] | None = None,
     lamination_rows: Iterable[Mapping[str, object]] | None = None,
+    finished_stock_rows: Iterable[Mapping[str, object]] | None = None,
 ) -> dict:
     """Наполнить «Участки» тремя планами: упаковочным, подготовительным и ламинации.
 
@@ -3649,7 +3691,13 @@ async def seed_packing_plan_demo(
     lam_rows: tuple[Mapping[str, object], ...] = (
         LAMINATION_PLAN_ROWS if lamination_rows is None else tuple(lamination_rows)
     )
-    if not plan_rows and not stage_rows and not lam_rows:
+    # #554: четвёртый план — часть полного демо. Срез фикстуры его не получает,
+    # если строки не переданы явно: тесты среза держат ровно два плана.
+    if finished_stock_rows is not None:
+        fs_rows: tuple[Mapping[str, object], ...] = tuple(finished_stock_rows)
+    else:
+        fs_rows = FINISHED_STOCK_PLAN_ROWS if rows is None else ()
+    if not plan_rows and not stage_rows and not lam_rows and not fs_rows:
         raise RuntimeError("Список строк демо-плана пуст")
     if not reset and await _existing_demo_seed_marker(db):
         raise RuntimeError(
@@ -3698,6 +3746,10 @@ async def seed_packing_plan_demo(
         stats["products"] += lam_stats["products"]
         stats["lengths"] += lam_stats["lengths"]
         stats["processed_flags"] += lam_stats["flags"]
+    if fs_rows:
+        fs_stats = await _ensure_products(db, fs_rows)
+        stats["products"] += fs_stats["products"]
+        stats["lengths"] += fs_stats["lengths"]
 
     # Профили правил обязательны: без них импорт раскладывает все позиции на
     # шаблонный маршрут, где операции — заглушки без кодов, и доска участка
@@ -3708,6 +3760,7 @@ async def seed_packing_plan_demo(
             DEMO_ROUTE_PROFILE_CODE,
             DEMO_PREP_STAGE_PROFILE_CODE,
             DEMO_LAMINATION_PROFILE_CODE,
+            DEMO_FINISHED_STOCK_PROFILE_CODE,
         )
     }
     missing_profiles = [code for code, profile in profiles.items() if profile is None]
@@ -3748,6 +3801,33 @@ async def seed_packing_plan_demo(
                 content=_plan_workbook(plan_rows),
                 column_mapping=None,
                 profile_id=profiles[DEMO_ROUTE_PROFILE_CODE].id,
+                actor=actor,
+                sections=sections,
+                run_route=run_route,
+                start=progress_start,
+                scrap_policy=scrap_policy,
+            )
+        )
+    if fs_rows:
+        fs_template = await db.scalar(
+            select(ImportTemplate).where(
+                ImportTemplate.code == DEMO_FINISHED_STOCK_TEMPLATE_CODE
+            )
+        )
+        if fs_template is None or not fs_template.column_mapping:
+            raise RuntimeError(
+                f"Шаблон импорта «{DEMO_FINISHED_STOCK_TEMPLATE_CODE}» не засеян или пуст — "
+                "выполните `npm run db:seed`"
+            )
+        plans.append(
+            await _build_plan_demo(
+                db,
+                plan_rows=fs_rows,
+                group_of_row=lambda _row: "finished_stock",
+                filename=_demo_filename("finished-stock-plan", day),
+                content=_plan_workbook(fs_rows),
+                column_mapping=fs_template.column_mapping,
+                profile_id=profiles[DEMO_FINISHED_STOCK_PROFILE_CODE].id,
                 actor=actor,
                 sections=sections,
                 run_route=run_route,

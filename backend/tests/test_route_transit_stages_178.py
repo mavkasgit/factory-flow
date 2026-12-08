@@ -234,9 +234,27 @@ async def test_imported_route_stages_match_seeder_for_same_profile(session: Asyn
     imported_signature = await _stage_signature(session, imported.id)
     seeded_signature = await _stage_signature(session, seeded.id)
 
-    # Финальность этапов у путей разная по правилу (сид — «SHIPPED», импорт —
-    # последний шаг билдера), поэтому паритет проверяется по участку и виду этапа.
+    # Оба пути ставят финальность по одному правилу ADR-0092 — последняя
+    # производственная секция; поэтому сигнатуры (включая is_final) совпадают.
     assert imported_signature == seeded_signature
+
+
+@pytest.mark.asyncio
+async def test_final_stage_is_last_production_not_terminal(
+    session: AsyncSession,
+) -> None:
+    """ADR-0092: финален PACKING, а склад и терминал после него — транзит."""
+    ctx = await _seed_178(session)
+    route = await _import_route(session, ctx)
+    stages = await _stage_rows(session, route.id)
+
+    production = [stage for stage in stages if stage.stage_kind == "production"]
+    transit = [stage for stage in stages if stage.stage_kind == "transit"]
+    assert production and transit
+    assert production[-1].is_final
+    assert production[-1].section_id == ctx.sections["PACKING"].id
+    assert all(not stage.is_final for stage in transit)
+    assert all(not stage.is_final for stage in production[:-1])
 
 
 # ─── каскад адресата финального выпуска (#137) ───────────────────────────────

@@ -417,9 +417,13 @@ async def build_route_from_profile(
                         transforms_dimensions=op.transforms_dimensions,
                         is_final=False,
                     ))
-    # Mark last step as final (determined by route structure, not section_code)
-    if steps:
-        steps[-1].is_final = True
+    # Финальный этап — последняя ПРОИЗВОДСТВЕННАЯ секция маршрута (ADR-0092).
+    # Склад и терминал после неё — транзит до «Отправлено», задач там нет;
+    # флаг на последнем шаге оставлял «Отправить» мёртвой на штатных профилях.
+    for step in reversed(steps):
+        if step.stage_kind == "production":
+            step.is_final = True
+            break
 
     # Resolve operation names from SectionOperation reference
     name_by_code = batch.operation_name_by_code if batch is not None else None

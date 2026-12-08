@@ -1197,4 +1197,27 @@ SELECTION_RULES = [
             },
         ],
     },
+    {
+        # Демо-план выпуска на склад ГП (#554, ADR-0092): одна операция
+        # сверловки. Участки профиля фиксированы, пилы и терминала нет —
+        # правило только узнаёт значение колонки, чтобы строка не получала
+        # route_operation_not_recognized.
+        "code": "finished_stock_drill_operation",
+        "name": "Выпуск на склад ГП: операция сверловки",
+        "profile_code": "finished_stock_release",
+        "priority": 100,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "operation", "operator": "contains", "value": "сверл"},
+        ],
+        "actions": [
+            {
+                "action": "set_operation",
+                "section_code": "DRILLING",
+                "group_code": "DRILLING",
+                "operation_code": "DRILL",
+            },
+        ],
+    },
 ]

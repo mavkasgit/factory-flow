@@ -82,6 +82,35 @@ ROUTE_RULE_PROFILES = [
         },
     },
     {
+        # Демо-профиль выпуска на склад ГП (ADR-0092): маршрут кончается
+        # FINISHED_STOCK, а не терминалом. Финальная производственная секция —
+        # PACKING; кнопка «Отправить» везёт материал на склад ГП. Правила
+        # подбора не нужны: участки фиксированы, операция берётся дефолтом
+        # участка, а имя собирается из вида выпуска.
+        "code": "finished_stock_release",
+        "name": "Демо: выпуск на склад ГП",
+        "is_active": True,
+        "priority": 700,
+        "route_name_pattern": "{output_kind} - {drill_op} - {pack_op}",
+        "import_template_code": "plan_finished_stock",
+        "route_sections": ["RAW_STOCK", "DRILLING", "PACKING", "FINISHED_STOCK"],
+        "excel_column_passport": [
+            {"index": 1, "header": "Артикул", "letter": "A", "field_path": "sku"},
+            {"index": 3, "header": "Наименование", "letter": "C", "field_path": "product_name"},
+            {"index": 5, "header": "Цвет", "letter": "E", "field_path": "color"},
+            {"index": 6, "header": "кол-во шт. в 2,7", "letter": "F", "field_path": "input_quantity"},
+            {"index": 7, "header": "Длина, м", "letter": "G", "field_path": "input_length"},
+            {"index": 8, "header": "Пробивка/сверловка", "letter": "H", "field_path": "operation"},
+            {"index": 11, "header": "Длина после упак, м", "letter": "K", "field_path": "output_length"},
+            {"index": 12, "header": "кол-во штук готовой продукции", "letter": "L", "field_path": "output_quantity"},
+            {"index": 15, "header": "Вид конечного продукта", "letter": "O", "field_path": "output_kind"},
+        ],
+        "excel_passport_meta": {
+            "source": "import_template",
+            "synced_at": "2026-12-08T00:00:00.000Z",
+        },
+    },
+    {
         # План подготовительного участка (#313): RAW_STOCK → участки подготовки
         # → PREP_STOCK. `route_sections` — СУПЕРСЕТСТВО всех трёх вариантов:
         # сверло+дробеструй, пресс+дробеструй, чистый дробеструй. Конкретный
