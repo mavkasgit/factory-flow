@@ -102,9 +102,7 @@ npm --prefix frontend run e2e:run -- ui-narrow --project smoke   # smoke + ui-na
 
 | Тест | Время |
 |------|-------|
-| `dimensions-sawing` — API остатков по группам | **0.3s** |
 | `reversal-journal` | 6.8s |
-| `dimensions-sawing` — доска пилы | 6.4s |
 | `final-release` | 7.7s |
 | `route-workflow` — визард импорта | 8.7s |
 | `yup460-shared-raw-pile` | 13.2s |
@@ -122,8 +120,8 @@ npm --prefix frontend run e2e:run -- ui-narrow --project smoke   # smoke + ui-na
 **Не ориентируйтесь на эти числа как на эталон.** Здесь они полезны только для
 выбора, что гонять в первую очередь при правке: дешёвое — в пределах
 10–20 секунд, дорогое — 30+. Но фактическое время сильно плывёт: те же тесты
-в разных прогонах отличались в 2–3 раза (например, `dimensions-sawing` — 5.5s
-и 6.4s, `transfers-auto-accept` — 16s зелёным и ~30s красным), потому что
+в разных прогонах отличались в 2–3 раза (например, `transfers-auto-accept` —
+16s зелёным и ~30s красным), потому что
 время сильно зависит от прогрева бэкенда и от того, на каком тесте стек
 упал. Замерять свои значения: `npx playwright test --project=ui-e2e --no-deps
 --reporter=list`.
@@ -188,7 +186,7 @@ change-set); каталог/остатки — прямые вызовы API (`a
 
 ### @smoke
 
-- Спеки: `transfers-auto-accept`, `final-release`, `catalog-dimensions`, `dimensions-sawing`, `reversal-journal`
+- Спеки: `transfers-auto-accept`, `final-release`, `catalog-dimensions`, `reversal-journal`
 - Хелперы: [`api-helpers.ts`](../../frontend/e2e/api-helpers.ts) — ускоренный setup через API
 - Основные проверки — через UI; setup может идти через API
 - В CI ярус гоняет отдельный джоб
