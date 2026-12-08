@@ -947,6 +947,7 @@ def test_fixture_meters_balance_across_every_block() -> None:
     for block_name, rows in (
         ("packing", DEMO_PLAN_ROWS),
         ("lamination", LAMINATION_PLAN_ROWS),
+        ("finished_stock", FINISHED_STOCK_PLAN_ROWS),
     ):
         for group in _fold_row_groups(rows):
             head = group[0]

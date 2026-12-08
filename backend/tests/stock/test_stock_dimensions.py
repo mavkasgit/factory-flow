@@ -495,7 +495,7 @@ async def test_transfer_send_preserves_dimensions(session: AsyncSession, client)
     await assert_no_stock_ledger_invariants_violations(session, context="dims-cancel")
 
 
-async def test_transfer_send_over_dims_group_balance_rejected(
+async def test_transfer_send_over_dims_group_balance_rejected_by_dimension_budget(
     session: AsyncSession, client,
 ) -> None:
     """Материал на секции лежит без габарита — отправка с габаритом

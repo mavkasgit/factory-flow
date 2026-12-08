@@ -902,13 +902,11 @@ async def complete_task(
     # годная часть порции (#133), а не запрошенная оператором.
     if auto_transfer_next and post_good > 0:
         stage = await db.get(RouteStage, task.route_stage_id)
-        if stage is not None and stage.is_final:
-            # ADR-0092: с финального производственного этапа материал уходит
-            # не передачей, а выпуском «Отправить» (final_release). Авто-передача
-            # увозила остаток на следующий склад раньше оператора, и финальная
-            # строка «Готово к передаче» показывала 0 к отправке.
-            pass
-        else:
+        # ADR-0092: с финального производственного этапа материал уходит не
+        # передачей, а выпуском «Отправить» (final_release). Авто-передача
+        # увозила остаток на следующий склад раньше оператора, и финальная
+        # строка «Готово к передаче» показывала 0 к отправке.
+        if stage is None or not stage.is_final:
             from app.transfers.services import auto_create_transfer_after_complete
             await auto_create_transfer_after_complete(
                 db,

@@ -498,15 +498,13 @@ export async function apiGetProductPairs(productId: number) {
   if (!res.ok) {
     throw new Error(`Get product pairs failed: ${res.statusText} (${res.status})`);
   }
-  return (await res.json()) as Promise<
-    Array<{
-      id: number;
-      product_a_id: number;
-      product_b_id: number;
-      lengths: number[];
-      quantity_per_hanger?: Record<string, { auto?: number | null; manual?: number | null }>;
-    }>
-  >;
+  return (await res.json()) as Array<{
+    id: number;
+    product_a_id: number;
+    product_b_id: number;
+    lengths: number[];
+    quantity_per_hanger?: Record<string, { auto?: number | null; manual?: number | null }>;
+  }>;
 }
 
 /**

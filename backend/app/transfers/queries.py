@@ -1030,15 +1030,14 @@ async def _fetch_stock_ready_items(
     # делал `db.get(PlanPosition)`, который попадал в identity-map и не стоил
     # ничего; отдельный bulk-запрос был бы лишним, поэтому берём готовые
     # объекты (#299).
+    plan_positions = {row[1] for row in line_rows if row[1] is not None}
     dimensions_by_position: dict[int, dict | None] = {
         plan_pos.id: position_dimensions_for_task(plan_pos)
-        for plan_pos in {row[1] for row in line_rows}
-        if plan_pos is not None
+        for plan_pos in plan_positions
     }
     output_dims_by_position: dict[int, list[tuple[dict, Decimal]]] = {
         plan_pos.id: _position_output_dimensions(plan_pos)
-        for plan_pos in {row[1] for row in line_rows}
-        if plan_pos is not None
+        for plan_pos in plan_positions
     }
     # До первого трансформирующего этапа материал лежит во входной длине,
     # после — в размерах выходов. Расширяем складские строки по выходам

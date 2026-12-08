@@ -3001,7 +3001,6 @@ async def _position_production_lines(
 async def _ensure_tasks_through(
     db: AsyncSession,
     *,
-    position: PlanPosition,
     lines: Sequence[tuple[SectionPlanLine, RouteStage, Section]],
 ) -> None:
     """Создать недостающие задания до целевой стадии демо-прогона (#555).
@@ -3190,9 +3189,7 @@ async def _run_route_progress(
         # #555: задания после трансформирующего этапа создаются по приходу.
         # Демо моделирует приход до целевой стадии, поэтому недостающие задания
         # заводятся здесь; за целью не создаём — это были бы сироты T-28.
-        await _ensure_tasks_through(
-            db, position=position, lines=lines[: stop_line_index + 1]
-        )
+        await _ensure_tasks_through(db, lines=lines[: stop_line_index + 1])
         rows = await _position_task_rows(db, position.id)
         stop_index = next((i for i, row in enumerate(rows) if row[3].id == target_section_id), None)
         mode = pair_modes[index] if pair_modes is not None else _progress_mode(index, total)
