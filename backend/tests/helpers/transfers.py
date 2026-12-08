@@ -53,6 +53,7 @@ from tests.test_integrity_invariants import (
 
 __all__ = [
     "_UNSET",
+    "_append_ship_stage",
     "_complete_saw",
     "_make_dim_route_fixture",
     "_make_tasks_transferable",
@@ -529,6 +530,63 @@ async def _complete_saw(session: AsyncSession, *, saw_task: WorkTask, user: User
     )
     await session.commit()
     await assert_no_invariants_violations(session, context="complete-saw")
+
+
+async def _append_ship_stage(
+    session: AsyncSession, *, fx: dict, pack_task: WorkTask,
+) -> Section:
+    """Добавить финальный этап SHIP после задачи — она перестаёт быть финальной.
+
+    Фикстура заканчивает маршрут на PACKING, а ручная передача живёт только
+    между этапами (#556). Секция, ГХП и строка маршрута создаются тем же
+    блоком, что в ``test_auto_transfer_next_plain_post_transform_...``.
+    """
+    pack_line = await session.get(SectionPlanLine, pack_task.section_plan_line_id)
+    assert pack_line is not None
+    ship = Section(
+        code=f"{fx['product'].sku}-SHIP",
+        name="SHIP",
+        type="production",
+        is_active=True,
+        sort_order=4,
+    )
+    session.add(ship)
+    await session.flush()
+    await register_section_operations(session, ship.id, ["SHIP_OP"])
+    spg_ship = StorageProductionGroup(
+        code=f"{fx['product'].sku}-GHP-SHIP",
+        name="GHP-SHIP",
+        is_active=True,
+        sort_order=2,
+    )
+    session.add(spg_ship)
+    await session.flush()
+    session.add(SpgSection(spg_id=spg_ship.id, section_id=ship.id, sort_order=0))
+    ship_stage = RouteStage(
+        route_id=pack_line.route_id,
+        sequence=pack_line.sequence + 1,
+        section_id=ship.id,
+        is_final=True,
+    )
+    session.add(ship_stage)
+    await session.flush()
+    session.add(
+        SectionPlanLine(
+            internal_plan_id=pack_line.internal_plan_id,
+            plan_position_id=pack_line.plan_position_id,
+            section_id=ship.id,
+            product_id=pack_line.product_id,
+            route_id=pack_line.route_id,
+            route_stage_id=ship_stage.id,
+            sequence=pack_line.sequence + 1,
+            planned_quantity=pack_line.planned_quantity,
+        )
+    )
+    pack_stage = await session.get(RouteStage, pack_task.route_stage_id)
+    assert pack_stage is not None
+    pack_stage.is_final = False
+    await session.commit()
+    return ship
 
 
 # ─── Из tests/test_transfer_budget_consistency.py ───────────────────────────

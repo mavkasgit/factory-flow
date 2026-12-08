@@ -499,11 +499,13 @@ async def test_transfer_send_over_dims_group_balance_rejected(
     session: AsyncSession, client,
 ) -> None:
     """Материал на секции лежит без габарита — отправка с габаритом
-    отклоняется проверкой остатка группы."""
+    отклоняется бюджетом (COMPLETE по этому размеру нет, #556)."""
     setup = await _make_two_ghp_setup(session, sku="DIMTX", qty=Decimal(10))
     ctx = await _make_tasks_transferable_with_dims(session, client, setup, dims=None)
 
-    with pytest.raises(StockValidationError, match="Недостаточный остаток"):
+    # Бюджет plain-ветки теперь по фактическим габаритам COMPLETE: у размера
+    # 3000 произведено 0, поэтому отказ доменный — до проверки остатка группы.
+    with pytest.raises(ValueError, match="передавать нельзя"):
         await transfer_send(
             session,
             from_task_id=ctx["from_task_id"],
