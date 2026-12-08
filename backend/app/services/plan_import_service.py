@@ -138,6 +138,11 @@ PLAN_IMPORT_ERROR_CODES: frozenset[str] = frozenset(
         "color_not_set",
         "unknown_color",
         "ambiguous_color",
+#: ── Баланс раскроя (#553, ADR-0091) ───────────────────────────────────────
+#: Излишек метров — материал из воздуха; выход другой длины без
+#: трансформирующего этапа в маршруте — резка, которой нет.
+        "plan_cut_balance_overflow",
+        "cut_without_transform_stage",
     }
 )
 #: Точные warning-коды без параметров.
@@ -177,10 +182,9 @@ PLAN_IMPORT_WARNING_PREFIXES: tuple[str, ...] = (
     #: #474: строка нашлась только без учёта дефиса между буквой и цифрой
     #: (``ALS-1103`` → ``ALS1103``). Параметр — канонический SKU справочника.
     "sku_dash_variant",
-#: Баланс группы вход×длина = Σ(выход×длина) (excel_import._check_group_balances):
-#: фактический row-warning вне списка спеки §3, зафиксирован здесь же,
-#: чтобы сторож ловил действительно новые коды, а не этот известный.
-    "plan_group_balance_mismatch",
+#: #553 (ADR-0091): вход не покрывает выходы — план теряет материал.
+#: Параметры — метры входа/выхода и недостача.
+    "plan_cut_balance_shortfall",
 )
 
 
@@ -347,6 +351,40 @@ def _apply_lamination_row_checks(
     )
     if output_kind_missing and "output_kind_not_set" not in warnings:
         warnings.append("output_kind_not_set")
+
+
+def _row_declares_length_change(row: ParsedPlanRow) -> bool:
+    """Выход объявлен другой длины, чем вход (ADR-0091).
+
+    Сравниваются только известные длины: без входного габарита судить нечем,
+    а неразобранный выход — отдельный ``invalid_output_length``.
+    """
+    input_length = (row.input_dimensions or {}).get(LENGTH_MM)
+    if not isinstance(input_length, (int, float)):
+        return False
+    for entry in row.outputs:
+        output_length = (entry.get("dimensions") or {}).get(LENGTH_MM)
+        if isinstance(output_length, (int, float)) and output_length != input_length:
+            return True
+    return False
+
+
+def _apply_cut_transform_check(
+    row: ParsedPlanRow,
+    *,
+    has_transform_stage: bool,
+    errors: list[str],
+) -> None:
+    """Резка без трансформирующего этапа — ошибка строки (#553, ADR-0091).
+
+    У полуфабриката резки нет: выход другой длины без этапа, объявленного
+    трансформирующим (``RouteStage.transforms_dimensions``), — это материал,
+    который «похудел» без операции. Ядро не сравнивает код участка со строкой.
+    """
+    if not _row_declares_length_change(row) or has_transform_stage:
+        return
+    if "cut_without_transform_stage" not in errors:
+        errors.append("cut_without_transform_stage")
 
 
 def _drop_resolved_route(after_data: dict) -> None:
@@ -1096,6 +1134,13 @@ async def _make_change_items(
                     if section is None or not section.is_active:
                         errors.append("route_contains_inactive_section")
                         break
+                _apply_cut_transform_check(
+                    row,
+                    has_transform_stage=any(
+                        stage.transforms_dimensions for stage in stages
+                    ),
+                    errors=errors,
+                )
 
         route_match_quality = None
         route_match_reason = None
@@ -1392,6 +1437,13 @@ async def _make_change_items(
                 )
 
                 if not built_route.error:
+                    _apply_cut_transform_check(
+                        row,
+                        has_transform_stage=any(
+                            step.transforms_dimensions for step in built_route.steps
+                        ),
+                        errors=errors,
+                    )
                     after_data["route_steps"] = [
                         {
                             "sequence": step.sequence,
@@ -1450,7 +1502,16 @@ async def _make_change_items(
                     logger.info(f"Built route: name={built_route.name}, error={built_route.error}, steps_count={len(built_route.steps)}")
                     if len(built_route.steps) == 0:
                         logger.warning(f"Built route has NO STEPS! route_sections={built_route.route_sections}, excluded={built_route.excluded_sections}")
-                    
+
+                    if not built_route.error:
+                        _apply_cut_transform_check(
+                            row,
+                            has_transform_stage=any(
+                                step.transforms_dimensions for step in built_route.steps
+                            ),
+                            errors=errors,
+                        )
+
                     if not built_route.error and built_route.name:
                         # Ключ кэша батча — код маршрута, то есть его
                         # тождество (#230, ADR-0051). Прежний ключ

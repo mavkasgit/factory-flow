@@ -64,6 +64,7 @@ from app.seeds.seeders.packing_plan_demo_seeder import (
     DEMO_ROUTE_PROFILE_CODE,
     DEMO_RUN_SECTION_CODES,
     DEMO_SECTION_CODES,
+    LAMINATION_PLAN_ROWS,
     LIFECYCLE_APPROVED,
     LIFECYCLE_DRAFT,
     LIFECYCLE_RELEASED,
@@ -930,6 +931,35 @@ def test_fixture_cutting_rows_match_whole_bar_yield() -> None:
             f"{pieces_per_bar} шт по {output_length} м — должно быть "
             f"{input_quantity * pieces_per_bar}, в фикстуре {output_quantity}"
         )
+
+
+def test_fixture_meters_balance_across_every_block() -> None:
+    """#553 (ADR-0091): вход и выходы каждой позиции сходятся по метрам.
+
+    Баланс проверяет импорт (``_check_cut_balances``); фикстура обязана его
+    проходить, иначе демо-сид даёт ошибку или предупреждение. Блоки — все:
+    упаковочный (PACKING, PREP, ANOD, PAIR, PENDING, UNPAIRED), подготовительный
+    и ламинации. Группа считается как одна позиция: вход у неё общий.
+    """
+    for block_name, rows in (
+        ("packing", DEMO_PLAN_ROWS),
+        ("lamination", LAMINATION_PLAN_ROWS),
+    ):
+        for group in _fold_row_groups(rows):
+            head = group[0]
+            input_length = head.get("input_length_m")
+            input_quantity = head.get("input_quantity")
+            if input_length is None or input_quantity is None:
+                continue
+            input_metres = float(input_length) * float(input_quantity)
+            output_metres = sum(
+                float(row["output_length_m"]) * float(row["output_quantity"])
+                for row in group
+            )
+            assert round(input_metres, 3) == round(output_metres, 3), (
+                f"{block_name}/{head['sku']}: вход {input_metres} м, "
+                f"выход {output_metres} м"
+            )
 
 
 # ─── 2. Сборка xlsx для импорта ─────────────────────────────────────────────
