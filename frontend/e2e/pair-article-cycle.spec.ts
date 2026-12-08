@@ -49,6 +49,12 @@ const RAW_LENGTH_MM = 2750;
 const PAIR_N = 8;
 /** Количество строки листа; округляется импортом до кратности N. */
 const ROW_QTY = 150;
+/**
+ * Количество позиции к отгрузке после округления на подвесы: импорт поднимает
+ * строку до целых подвесов пары (ceil(150 / 8) × 8 = 152). Ожидание — из
+ * плана спеки, а не из ответа API.
+ */
+const POSITION_QTY = Math.ceil(ROW_QTY / PAIR_N) * PAIR_N;
 
 test.describe("@ui Пара 2604/2616: сквозной маршрут раздельно, единый подвес на печати", () => {
   test.beforeEach(async ({ page, loginAsAdmin }) => {
@@ -269,8 +275,8 @@ test.describe("@ui Пара 2604/2616: сквозной маршрут разд�
           idleRounds = 0;
         }
       }
-      // ЭТАЛОН №2: материал этой позиции дошёл до «Отправлено».
-      await expectShippedViaUI(page, sku, [positionId]);
+      // ЭТАЛОН №2: материал этой позиции дошёл до «Отправлено» в полном объёме.
+      await expectShippedViaUI(page, sku, [{ positionId, quantity: POSITION_QTY }]);
       console.log(`[step8] ${sku} отгружен`);
     }
     expect(transferred, "маршрут не прошёл ни одной передачи").toBeGreaterThan(0);
