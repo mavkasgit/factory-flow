@@ -172,6 +172,12 @@ DEMO_PREP_STAGE_TEMPLATE_CODE = "plan_prep_stage"
 DEMO_LAMINATION_PROFILE_CODE = "lamination_plan"
 DEMO_LAMINATION_TEMPLATE_CODE = "plan_lamination"
 
+# Четвёртый, маленький план — выпуск на склад ГП (ADR-0092). Маршрут
+# кончается FINISHED_STOCK, поэтому на последней производственной стадии
+# (PACKING) видна кнопка «Отправить», а материал не уезжает на терминал.
+DEMO_FINISHED_STOCK_PROFILE_CODE = "finished_stock_release"
+DEMO_FINISHED_STOCK_TEMPLATE_CODE = "plan_finished_stock"
+
 # Склад сырья: сюда демо кладёт предварительный остаток, из которого маршрут
 # ламинации реально забирает материал. Это не декоративная витрина: выдача
 # первого этапа ищет баланс по этому же ключу (SKU + длина + пустые операции).
@@ -959,8 +965,8 @@ _PREP_DRILL_ROWS: tuple[dict[str, object], ...] = (
         "color": "серебро",
         "input_length_m": 1.8,
         "input_quantity": 220,
-        "output_length_m": 0.9,
-        "output_quantity": 440,
+        "output_length_m": 1.8,
+        "output_quantity": 220,
         "operation": "сверло",
         "packing": "смотка спанбондом поштучно в пачке 10 штук",
         "kind": "П/ф",
@@ -995,7 +1001,7 @@ _PREP_DRILL_ROWS: tuple[dict[str, object], ...] = (
         "color": "черный",
         "input_length_m": 1.8,
         "input_quantity": 260,
-        "output_length_m": 1.35,
+        "output_length_m": 1.8,
         "output_quantity": 260,
         "operation": "сверло",
         "packing": "смотка спанбондом поштучно в пачке 10 штук",
@@ -1031,7 +1037,7 @@ _PREP_DRILL_ROWS: tuple[dict[str, object], ...] = (
         "color": "золото",
         "input_length_m": 1.35,
         "input_quantity": 220,
-        "output_length_m": 0.9,
+        "output_length_m": 1.35,
         "output_quantity": 220,
         "operation": "сверло",
         "packing": "смотка спанбондом поштучно в пачке 10 штук",
@@ -1070,7 +1076,7 @@ _PREP_PRESS_ROWS: tuple[dict[str, object], ...] = (
         "color": "серебро",
         "input_length_m": 2.7,
         "input_quantity": 600,
-        "output_length_m": 1.8,
+        "output_length_m": 2.7,
         "output_quantity": 600,
         "operation": "окно",
         "packing": "поф, красная этикетка РП 23*150 на каждый профиль и белая этикетка 58*",
@@ -1082,8 +1088,8 @@ _PREP_PRESS_ROWS: tuple[dict[str, object], ...] = (
         "color": "серебро",
         "input_length_m": 2.7,
         "input_quantity": 350,
-        "output_length_m": 1.35,
-        "output_quantity": 700,
+        "output_length_m": 2.7,
+        "output_quantity": 350,
         "operation": "гребенка",
         "packing": "смотка спанбондом поштучно в пачке 10 штук",
         "kind": "П/ф",
@@ -1106,7 +1112,7 @@ _PREP_PRESS_ROWS: tuple[dict[str, object], ...] = (
         "color": "черный",
         "input_length_m": 3.0,
         "input_quantity": 900,
-        "output_length_m": 2.7,
+        "output_length_m": 3.0,
         "output_quantity": 900,
         "operation": "гребенка",
         "packing": "смотка спанбондом поштучно в пачке 10 штук",
@@ -1130,8 +1136,8 @@ _PREP_PRESS_ROWS: tuple[dict[str, object], ...] = (
         "color": "черный",
         "input_length_m": 3.0,
         "input_quantity": 160,
-        "output_length_m": 0.9,
-        "output_quantity": 480,
+        "output_length_m": 3.0,
+        "output_quantity": 160,
         "operation": "гребенка",
         "packing": "смотка спанбондом поштучно в пачке 10 штук",
         "kind": "П/ф",
@@ -1142,7 +1148,7 @@ _PREP_PRESS_ROWS: tuple[dict[str, object], ...] = (
         "color": "черный",
         "input_length_m": 3.0,
         "input_quantity": 300,
-        "output_length_m": 1.8,
+        "output_length_m": 3.0,
         "output_quantity": 300,
         "operation": "окно",
         "packing": "поф, красная этикетка РП 23*150 на каждый профиль и белая этикетка 58*",
@@ -1741,6 +1747,39 @@ UNPAIRED_PAIR_ROWS: tuple[dict[str, object], ...] = (
     },
 )
 
+# Четвёртый план — 2 позиции для показа «Отправки» на штатной форме маршрута,
+# кончающегося складом ГП (ADR-0092). Без раскроя: резка уже показана на
+# упаковочном плане и ламинации, а здесь важна финальная производственная
+# стадия PACKING и адресат FINISHED_STOCK.
+FINISHED_STOCK_PLAN_ROWS: tuple[dict[str, object], ...] = (
+    {
+        "sku": "ДЕМО-ФС-1",
+        "name": "Профиль финального выпуска 1",
+        "color": "серебро",
+        "input_length_m": 2.7,
+        "input_quantity": 120,
+        "output_length_m": 2.7,
+        "output_quantity": 120,
+        "operation": "сверло",
+        "packing": "поф, красная этикетка РП 23*150 на каждый профиль и белая этикетка 58*",
+        "kind": "ГП",
+        "lifecycle": LIFECYCLE_RELEASED,
+    },
+    {
+        "sku": "ДЕМО-ФС-2",
+        "name": "Профиль финального выпуска 2",
+        "color": "черный",
+        "input_length_m": 2.7,
+        "input_quantity": 80,
+        "output_length_m": 2.7,
+        "output_quantity": 80,
+        "operation": "сверло",
+        "packing": "смотка спанбондом поштучно в пачке 10 штук",
+        "kind": "ГП",
+        "lifecycle": LIFECYCLE_RELEASED,
+    },
+)
+
 # Полный вход демо-импорта первого плана: базовый «Упаковочный план» + строки
 # подготовки + пары анодирования + парные артикулы + незакрытые строки +
 # непарный вариант пары.
@@ -2114,6 +2153,7 @@ _ROW_GROUPS: tuple[tuple[str, tuple[dict[str, object], ...]], ...] = (
     ("pending", PENDING_PLAN_ROWS),
     ("run", PACKING_PLAN_ROWS),
     ("lamination", LAMINATION_PLAN_ROWS),
+    ("finished_stock", FINISHED_STOCK_PLAN_ROWS),
 )
 
 #: Круг участков каждой группы прогона. Обе стороны каждой пары парных
@@ -2131,6 +2171,7 @@ _GROUP_TARGET_SECTIONS: dict[str, tuple[str, ...]] = {
     "pending": DEMO_RUN_SECTION_CODES,
     "prep_stage": DEMO_PREP_SECTION_CODES,
     "lamination": ("LAMINATION", "DRILLING", "SAWING", "PACKING"),
+    "finished_stock": ("PACKING",),
 }
 
 def _row_group(row: Mapping[str, object]) -> str:
@@ -2932,6 +2973,91 @@ async def _position_task_rows(
     return [tuple(row) for row in rows]
 
 
+async def _position_production_lines(
+    db: AsyncSession, position_id: int
+) -> list[tuple[SectionPlanLine, RouteStage, Section]]:
+    """Строки плана позиции по производственным стадиям, в порядке маршрута.
+
+    #555: строки плана есть на все этапы, а задания после трансформирующего
+    этапа создаются по первому приходу материала. Демо-прогон идёт по строкам,
+    а не по уже существующим заданиям, иначе глубокая цель (упаковка) выглядит
+    отсутствующей в маршруте.
+    """
+    rows = (
+        await db.execute(
+            select(SectionPlanLine, RouteStage, Section)
+            .join(RouteStage, RouteStage.id == SectionPlanLine.route_stage_id)
+            .join(Section, Section.id == SectionPlanLine.section_id)
+            .where(
+                SectionPlanLine.plan_position_id == position_id,
+                Section.type == SECTION_TYPE_PRODUCTION,
+            )
+            .order_by(SectionPlanLine.sequence)
+        )
+    ).all()
+    return [tuple(row) for row in rows]
+
+
+async def _ensure_tasks_through(
+    db: AsyncSession,
+    *,
+    lines: Sequence[tuple[SectionPlanLine, RouteStage, Section]],
+) -> None:
+    """Создать недостающие задания до целевой стадии демо-прогона (#555).
+
+    Задание после трансформирующего этапа не предсоздаётся релизом. Демо
+    моделирует приход материала: для каждой строки до целевой стадии задание
+    создаётся здесь, с габаритом выхода предыдущей стадии. Дальше обычный
+    ``_run_route_progress`` завершает порции и передаёт материал как оператор.
+    Задания ЗА целевой стадией не создаются — иначе они остались бы
+    ``waiting_previous`` без прихода (сироты T-28).
+    """
+    from app.services.route_transform import transform_fields_for_task
+
+    tasks_by_line = {
+        task.section_plan_line_id: task
+        for task in (
+            await db.scalars(
+                select(WorkTask).where(
+                    WorkTask.section_plan_line_id.in_([line.id for line, _stage, _section in lines])
+                )
+            )
+        ).all()
+    }
+    previous: WorkTask | None = None
+    for line, stage, _section in lines:
+        task = tasks_by_line.get(line.id)
+        if task is None:
+            dimensions = None
+            if previous is not None:
+                outgoing = (previous.outputs or [None])[0]
+                dimensions = (
+                    (outgoing or {}).get("dimensions") if outgoing is not None else None
+                ) or previous.dimensions
+            transform_fields = {}
+            if stage.transforms_dimensions:
+                transform_fields = await transform_fields_for_task(
+                    db,
+                    route_stage_id=line.route_stage_id,
+                    plan_position_id=line.plan_position_id,
+                    task_quantity=line.planned_quantity,
+                )
+            task = WorkTask(
+                section_plan_line_id=line.id,
+                section_id=line.section_id,
+                product_id=line.product_id,
+                route_stage_id=line.route_stage_id,
+                planned_quantity=line.planned_quantity,
+                status=WorkTaskStatus.waiting_previous,
+                due_date=line.due_date,
+                dimensions=dimensions,
+                **transform_fields,
+            )
+            db.add(task)
+            await db.flush()
+        previous = task
+
+
 
 async def _ensure_source_stock(
     db: AsyncSession, line: SectionPlanLine, task: WorkTask, actor_id: int, action_id: int
@@ -3046,11 +3172,25 @@ async def _run_route_progress(
         )
     pair_modes = _pair_progress_modes(pair_keys) if pair_keys is not None else None
     for index, position in enumerate(positions):
-        rows = await _position_task_rows(db, position.id)
-        target_section_id = _target_section_for(index, target_order, {row[3].id for row in rows})
+        lines = await _position_production_lines(db, position.id)
+        target_section_id = _target_section_for(
+            index, target_order, {section.id for _line, _stage, section in lines}
+        )
         if target_section_id is None:
             stats["skipped"].append(f"{position.source_sku}#pos{position.id}: нет демо-участка в маршруте")
             continue
+        stop_line_index = next(
+            (i for i, (_line, _stage, section) in enumerate(lines) if section.id == target_section_id),
+            None,
+        )
+        if stop_line_index is None:
+            stats["skipped"].append(f"{position.source_sku}#pos{position.id}: цель вне маршрута")
+            continue
+        # #555: задания после трансформирующего этапа создаются по приходу.
+        # Демо моделирует приход до целевой стадии, поэтому недостающие задания
+        # заводятся здесь; за целью не создаём — это были бы сироты T-28.
+        await _ensure_tasks_through(db, lines=lines[: stop_line_index + 1])
+        rows = await _position_task_rows(db, position.id)
         stop_index = next((i for i, row in enumerate(rows) if row[3].id == target_section_id), None)
         mode = pair_modes[index] if pair_modes is not None else _progress_mode(index, total)
         try:
@@ -3494,6 +3634,7 @@ async def seed_packing_plan_demo(
     rows: Iterable[Mapping[str, object]] | None = None,
     prep_stage_rows: Iterable[Mapping[str, object]] | None = None,
     lamination_rows: Iterable[Mapping[str, object]] | None = None,
+    finished_stock_rows: Iterable[Mapping[str, object]] | None = None,
 ) -> dict:
     """Наполнить «Участки» тремя планами: упаковочным, подготовительным и ламинации.
 
@@ -3547,7 +3688,13 @@ async def seed_packing_plan_demo(
     lam_rows: tuple[Mapping[str, object], ...] = (
         LAMINATION_PLAN_ROWS if lamination_rows is None else tuple(lamination_rows)
     )
-    if not plan_rows and not stage_rows and not lam_rows:
+    # #554: четвёртый план — часть полного демо. Срез фикстуры его не получает,
+    # если строки не переданы явно: тесты среза держат ровно два плана.
+    if finished_stock_rows is not None:
+        fs_rows: tuple[Mapping[str, object], ...] = tuple(finished_stock_rows)
+    else:
+        fs_rows = FINISHED_STOCK_PLAN_ROWS if rows is None else ()
+    if not plan_rows and not stage_rows and not lam_rows and not fs_rows:
         raise RuntimeError("Список строк демо-плана пуст")
     if not reset and await _existing_demo_seed_marker(db):
         raise RuntimeError(
@@ -3596,6 +3743,10 @@ async def seed_packing_plan_demo(
         stats["products"] += lam_stats["products"]
         stats["lengths"] += lam_stats["lengths"]
         stats["processed_flags"] += lam_stats["flags"]
+    if fs_rows:
+        fs_stats = await _ensure_products(db, fs_rows)
+        stats["products"] += fs_stats["products"]
+        stats["lengths"] += fs_stats["lengths"]
 
     # Профили правил обязательны: без них импорт раскладывает все позиции на
     # шаблонный маршрут, где операции — заглушки без кодов, и доска участка
@@ -3606,6 +3757,7 @@ async def seed_packing_plan_demo(
             DEMO_ROUTE_PROFILE_CODE,
             DEMO_PREP_STAGE_PROFILE_CODE,
             DEMO_LAMINATION_PROFILE_CODE,
+            DEMO_FINISHED_STOCK_PROFILE_CODE,
         )
     }
     missing_profiles = [code for code, profile in profiles.items() if profile is None]
@@ -3646,6 +3798,33 @@ async def seed_packing_plan_demo(
                 content=_plan_workbook(plan_rows),
                 column_mapping=None,
                 profile_id=profiles[DEMO_ROUTE_PROFILE_CODE].id,
+                actor=actor,
+                sections=sections,
+                run_route=run_route,
+                start=progress_start,
+                scrap_policy=scrap_policy,
+            )
+        )
+    if fs_rows:
+        fs_template = await db.scalar(
+            select(ImportTemplate).where(
+                ImportTemplate.code == DEMO_FINISHED_STOCK_TEMPLATE_CODE
+            )
+        )
+        if fs_template is None or not fs_template.column_mapping:
+            raise RuntimeError(
+                f"Шаблон импорта «{DEMO_FINISHED_STOCK_TEMPLATE_CODE}» не засеян или пуст — "
+                "выполните `npm run db:seed`"
+            )
+        plans.append(
+            await _build_plan_demo(
+                db,
+                plan_rows=fs_rows,
+                group_of_row=lambda _row: "finished_stock",
+                filename=_demo_filename("finished-stock-plan", day),
+                content=_plan_workbook(fs_rows),
+                column_mapping=fs_template.column_mapping,
+                profile_id=profiles[DEMO_FINISHED_STOCK_PROFILE_CODE].id,
                 actor=actor,
                 sections=sections,
                 run_route=run_route,

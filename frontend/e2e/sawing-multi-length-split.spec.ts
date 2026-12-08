@@ -38,6 +38,19 @@ import {
 
 const SAW_SKU = "АТ-7121";
 
+/**
+ * Константы сценария — ожидание задаёт спека, а не ответ системы (W3).
+ * Вход 150 × 2,7 м раскраивается на 350 × 0,9 м + 50 × 1,8 м.
+ */
+const INPUT_QTY = 150;
+const INPUT_LENGTH_MM = 2700;
+const OUTPUTS = [
+  { mm: 900, total: 350 },
+  { mm: 1800, total: 50 },
+] as const;
+/** Первая порция — ровно половина входа. */
+const PORTION1 = Math.floor(INPUT_QTY / 2);
+
 /** Синхронизировать линейный продукт с нормальной длиной 2700 мм (idempotent). */
 async function apiEnsureSawProduct(sku: string): Promise<{ id: number; sku: string }> {
   return apiEnsureCatalogProduct({ sku, name: "Стык с дюбелем 30 мм 2,7 анод. серебро матовы", lengthsMm: [2700] });
@@ -88,6 +101,11 @@ function lengthLabel(mm: number): string {
   return `${String(mm / 1000).replace(".", ",")} м`;
 }
 
+/** Компактная подпись выхода на доске пилы: «0,9×350». */
+function cutOutputLabel(mm: number, total: number): string {
+  return `${String(mm / 1000).replace(".", ",")}×${total}`;
+}
+
 test.describe("@ui @ui-narrow Пила: распил одной задачи на несколько разных длин", () => {
   // Сид/импорт на медленном бэкенде превышают дефолтные 30с хуков.
   test.setTimeout(240_000);
@@ -124,21 +142,21 @@ test.describe("@ui @ui-narrow Пила: распил одной задачи н�
           name: "Стык с дюбелем 30 мм 2,7 анод. серебро матовы",
           raw_stock: 3250,
           color: "серебро",
-          qty_per_27: 150,
-          length_m: 2.7,
+          qty_per_27: INPUT_QTY,
+          length_m: INPUT_LENGTH_MM / 1000,
           packaging: "поф, красная этикетка РП 23*150",
-          output_length_m: 0.9,
-          output_qty: 350,
-          west: 350,
+          output_length_m: OUTPUTS[0].mm / 1000,
+          output_qty: OUTPUTS[0].total,
+          west: OUTPUTS[0].total,
           east: 0,
           kind: "ГП",
         },
         {
           sku: SAW_SKU,
           color: "серебро",
-          output_length_m: 1.8,
-          output_qty: 50,
-          west: 50,
+          output_length_m: OUTPUTS[1].mm / 1000,
+          output_qty: OUTPUTS[1].total,
+          west: OUTPUTS[1].total,
           east: 0,
           kind: "ГП",
         },
@@ -149,17 +167,23 @@ test.describe("@ui @ui-narrow Пила: распил одной задачи н�
 
     const positions = (await apiGetPlanPositions(importRes.production_plan_id)) as PlanPositionDto[];
     const pos = positions.find(
-      (p) =>
-        p.source_sku === SAW_SKU &&
-        p.validation_status === "valid" &&
-        (p.outputs?.length ?? 0) >= 2 &&
-        new Set((p.outputs ?? []).map((o) => o.dimensions?.length_mm)).size >= 2,
+      (p) => p.source_sku === SAW_SKU && p.validation_status === "valid",
     );
     expect(pos).toBeDefined();
-    const inputQty = qty(pos!.input_quantity);
-    const inputLength = pos!.input_dimensions?.length_mm;
-    expect(inputQty).toBeGreaterThan(0);
-    expect(inputLength).toBeTruthy();
+    // Ожидание — из констант спеки. Ответ плана только СВЕРЯЕМ с ними:
+    // если импорт разложил другой раскрой, красный ход должен быть здесь,
+    // а не в мягком «outputs.length >= 2».
+    expect(qty(pos!.input_quantity)).toBe(INPUT_QTY);
+    expect(pos!.input_dimensions?.length_mm).toBe(INPUT_LENGTH_MM);
+    const planOutputs = new Map(
+      (pos!.outputs ?? []).map((output) => [output.dimensions?.length_mm, qty(output.quantity)]),
+    );
+    expect(planOutputs.size).toBe(OUTPUTS.length);
+    for (const out of OUTPUTS) {
+      expect(planOutputs.get(out.mm), `в плане нет выхода ${lengthLabel(out.mm)}`).toBe(out.total);
+    }
+    const inputQty = INPUT_QTY;
+    const inputLength = INPUT_LENGTH_MM;
 
     // Короткий маршрут RAW_STOCK (транзит) → SAWING (production): шаг пилы без
     // operation_code наследует маркер трансформации от справочника участка.
@@ -188,7 +212,7 @@ test.describe("@ui @ui-narrow Пила: распил одной задачи н�
       raw.id,
       inputQty,
       "E2E saw-split UI: остаток заготовок под раскрой",
-      { length_mm: inputLength! },
+      { length_mm: inputLength },
     );
 
 
@@ -257,18 +281,22 @@ test.describe("@ui @ui-narrow Пила: распил одной задачи н�
       .first();
     await expect(taskRow, "на доске пилы нет строки задачи-раскроя").toBeVisible({ timeout: 15_000 });
     // Доска показывает вход отдельной колонкой («Размер»), а раскрой — сводкой.
-    await expect(taskRow.getByText(lengthLabel(inputLength!))).toBeVisible({ timeout: 15_000 });
-    for (const output of pos!.outputs ?? []) {
-      const mm = output.dimensions?.length_mm;
-      if (!mm) continue;
-      const label = `${String(mm / 1000).replace(".", ",")}×${qty(output.quantity)}`;
-      await expect(taskRow).toContainText(label);
+    await expect(taskRow.getByText(lengthLabel(INPUT_LENGTH_MM))).toBeVisible({
+      timeout: 15_000,
+    });
+    for (const out of OUTPUTS) {
+      await expect(taskRow).toContainText(cutOutputLabel(out.mm, out.total));
     }
 
     let task = (await boardTasks(sawing.id)).find((t) => t.product_sku === SAW_SKU);
     expect(task!.transforms_dimensions).toBe(true);
-    expect(qty(task!.input_quantity)).toBe(inputQty);
-    expect(task!.outputs?.length).toBeGreaterThanOrEqual(2);
+    expect(qty(task!.input_quantity)).toBe(INPUT_QTY);
+    expect(task!.outputs?.length).toBe(OUTPUTS.length);
+    for (const out of OUTPUTS) {
+      const serverOutput = task!.outputs?.find((o) => o.dimensions?.length_mm === out.mm);
+      expect(serverOutput, `в задаче нет выхода ${lengthLabel(out.mm)}`).toBeTruthy();
+      expect(qty(serverOutput!.quantity)).toBe(out.total);
+    }
     expect(["in_progress", "ready"]).toContain(task!.status);
 
     // ─── 3. «Внести факт»: первая порция ────────────────────────────────────
@@ -281,9 +309,9 @@ test.describe("@ui @ui-narrow Пила: распил одной задачи н�
     // Трансформационная шапка drawer'а: вход в заготовках, метка длины входа.
     await expect(drawer.getByText(/Вход:/)).toBeVisible();
     await expect(drawer.getByText(/Раскроено:/)).toBeVisible();
-    await expect(drawer.getByText(lengthLabel(inputLength!))).toBeVisible();
+    await expect(drawer.getByText(lengthLabel(inputLength))).toBeVisible();
 
-    const portion1 = Math.floor(inputQty / 2);
+    const portion1 = PORTION1;
     // Поле факта в drawer'е — `type="text" inputMode="numeric"` (#192); полей два
     // («Факт (раскроено заготовок)» и «Брак»), берём первое.
     await drawer.locator('input[inputmode="numeric"]').first().fill(String(portion1));
@@ -300,12 +328,19 @@ test.describe("@ui @ui-narrow Пила: распил одной задачи н�
 
     // Ledger: вход списан на порцию, оба выхода оприходованы пропорционально.
     task = (await boardTasks(sawing.id)).find((t) => t.product_sku === SAW_SKU);
-    expect(Number(task!.input_consumed_quantity)).toBe(portion1);
-    expect(task!.outputs_progress?.length).toBeGreaterThanOrEqual(2);
-    for (const row of task!.outputs_progress ?? []) {
-      const produced = Number(row.produced_quantity);
-      expect(produced).toBeGreaterThan(0);
-      expect(produced).toBeLessThanOrEqual(Number(row.quantity));
+    expect(Number(task!.input_consumed_quantity)).toBe(PORTION1);
+    expect(task!.outputs_progress?.length).toBe(OUTPUTS.length);
+    for (const out of OUTPUTS) {
+      // Промежуточная порция — не «0 < produced <= quantity», а точная
+      // кумулятивная пропорция: total × раскроено / вход (75/150 → 175 и 25).
+      const expected = Math.round((out.total * PORTION1) / INPUT_QTY);
+      const row = task!.outputs_progress?.find((r) => r.dimensions?.length_mm === out.mm);
+      expect(row, `в прогрессе нет выхода ${lengthLabel(out.mm)}`).toBeTruthy();
+      expect(Number(row!.quantity)).toBe(out.total);
+      expect(
+        Number(row!.produced_quantity),
+        `после ${PORTION1} заготовок выход ${lengthLabel(out.mm)}`,
+      ).toBe(expected);
     }
 
     // ─── 4. Вторая порция: полный раскрой ───────────────────────────────────
@@ -333,10 +368,12 @@ test.describe("@ui @ui-narrow Пила: распил одной задачи н�
     // входа (isTaskExecutionComplete) — но контракт распила проверяем по
     // ledger: вход списан целиком и все выходы оприходованы.
     expect(["completed", "partially_completed"]).toContain(task!.status);
-    expect(Number(task!.input_consumed_quantity)).toBe(inputQty);
-    expect(task!.outputs_progress?.length).toBeGreaterThanOrEqual(2);
-    for (const row of task!.outputs_progress ?? []) {
-      expect(Number(row.produced_quantity)).toBe(Number(row.quantity));
+    expect(Number(task!.input_consumed_quantity)).toBe(INPUT_QTY);
+    expect(task!.outputs_progress?.length).toBe(OUTPUTS.length);
+    for (const out of OUTPUTS) {
+      const row = task!.outputs_progress?.find((r) => r.dimensions?.length_mm === out.mm);
+      expect(row, `в прогрессе нет выхода ${lengthLabel(out.mm)}`).toBeTruthy();
+      expect(Number(row!.produced_quantity)).toBe(out.total);
     }
 
     // Остатки склада: размерные группы всех выходов оприходованы на пилу.
@@ -350,13 +387,14 @@ test.describe("@ui @ui-narrow Пила: распил одной задачи н�
       balance_qty: string;
       dimensions: { length_mm?: number } | null;
     }>;
-    for (const out of task!.outputs ?? []) {
-      const mm = out.dimensions?.length_mm;
-      if (!mm) continue;
-      const total = balances
-        .filter((b) => b.dimensions?.length_mm === mm)
+    // Остаток проверяем именно на пиле: маршрут спеки заканчивается на SAWING,
+    // поэтому выходы лежат там, а не «где-то по всем складам».
+    const sawingBalances = balances.filter((b) => b.location_id === sawing.id);
+    for (const out of OUTPUTS) {
+      const total = sawingBalances
+        .filter((b) => b.dimensions?.length_mm === out.mm)
         .reduce((sum, b) => sum + Number(b.balance_qty), 0);
-      expect(total).toBeCloseTo(qty(out.quantity), 6);
+      expect(total, `остаток на пиле ${lengthLabel(out.mm)}`).toBeCloseTo(out.total, 6);
     }
   });
 });

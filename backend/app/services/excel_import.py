@@ -373,7 +373,7 @@ def _parse_rows(
         open_group = candidate
         open_group_raws = [_jsonable(enriched)]
 
-    _check_group_balances(parsed)
+    _check_cut_balances(parsed)
     return parsed
 
 
@@ -562,15 +562,16 @@ def _append_group_output(
     )
 
 
-def _check_group_balances(parsed: list[ParsedPlanRow]) -> None:
-    """Баланс группы: вход × длина = Σ(выход × длина) — всегда сходится точно
-    (ADR-0003). Расхождение — warning, не ошибка: импорт терпим к аномалиям
-    данных завода, решение остаётся за оператором на предпросмотре.
-    Проверяем только группы (2+ выхода): у одиночных строк входное количество
-    может быть унаследовано из контекста и не обязано биться с выходом."""
+def _check_cut_balances(parsed: list[ParsedPlanRow]) -> None:
+    """Баланс раскроя по метрам: Σ(вход × длина) = Σ(выход × длина) (ADR-0091).
+
+    Проверяются и одиночные строки, и группы. Излишек метров — ошибка строки:
+    материал не может появиться из воздуха. Недостаток — предупреждение с
+    точной разницей: план теряет материал, но блокировать импорт существующих
+    планов сразу нельзя. Строки без входа или размеров пропускаются — баланс
+    проверить нечем.
+    """
     for row in parsed:
-        if len(row.outputs) < 2:
-            continue
         if row.input_quantity is None or not row.input_dimensions:
             continue
         input_length = row.input_dimensions.get(LENGTH_MM)
@@ -589,15 +590,26 @@ def _check_group_balances(parsed: list[ParsedPlanRow]) -> None:
         if not complete:
             continue
         total_in = row.input_quantity * Decimal(str(input_length))
-        if total_in != total_out:
-            marker = (
-                "plan_group_balance_mismatch:"
+        if total_in == total_out:
+            continue
+        if total_out > total_in:
+            overflow_marker = (
+                "plan_cut_balance_overflow:"
                 f"вход {format_mm_as_meters(total_in)} м, "
                 f"выход {format_mm_as_meters(total_out)} м "
-                f"(разница {format_mm_as_meters(total_out - total_in)} м)"
+                f"(излишек {format_mm_as_meters(total_out - total_in)} м)"
             )
-            if marker not in row.warnings:
-                row.warnings.append(marker)
+            if overflow_marker not in row.errors:
+                row.errors.append(overflow_marker)
+        else:
+            shortfall_marker = (
+                "plan_cut_balance_shortfall:"
+                f"вход {format_mm_as_meters(total_in)} м, "
+                f"выход {format_mm_as_meters(total_out)} м "
+                f"(недостаёт {format_mm_as_meters(total_in - total_out)} м)"
+            )
+            if shortfall_marker not in row.warnings:
+                row.warnings.append(shortfall_marker)
 
 
 def _inherit_same_sku_context(raw: dict[str, Any], previous: dict[str, Any] | None) -> tuple[dict[str, Any], bool]:

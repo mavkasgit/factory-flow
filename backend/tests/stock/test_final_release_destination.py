@@ -157,6 +157,32 @@ async def test_destination_is_route_transit_hop(session: AsyncSession) -> None:
 
 
 @pytest.mark.asyncio
+async def test_terminal_hop_is_not_release_destination(session: AsyncSession) -> None:
+    """ADR-0092: терминал «Отправлено» выпуск не принимает — адресат = склад ГП.
+
+    Маршрут production → SHIPPED без промежуточного склада: материал доедет до
+    терминала обычной передачей, а final_release идёт на склад выпуска.
+    """
+    fx = await _setup_minimal_route(session)
+    terminal = Section(
+        code=f"{fx['product'].sku}-SHIPPED",
+        name="Отправлено",
+        type="terminal",
+        is_active=True,
+        sort_order=70,
+    )
+    session.add(terminal)
+    await session.commit()
+    await _add_hop_stage(session, fx, storage_section_id=terminal.id)
+
+    await _run_to_final_release(session, fx)
+
+    tx = await _last_release_tx(session, fx)
+    assert tx.to_location_id == fx["fg"].id
+    assert tx.to_location_id != terminal.id
+
+
+@pytest.mark.asyncio
 async def test_next_stage_production_falls_back_to_default(session: AsyncSession) -> None:
     """Следующий этап — production (хоп не задан) → фолбэк на дефолт каталога."""
     fx = await _setup_minimal_route(session)

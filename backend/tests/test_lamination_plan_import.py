@@ -40,7 +40,7 @@ from app.models.section import Section
 from app.seeds.canon.models import SelectionRuleDef
 from app.seeds.import_templates import IMPORT_TEMPLATES
 from app.seeds.route_rule_profiles import ROUTE_RULE_PROFILES
-from app.seeds.sections import SECTION_OPS, SECTIONS_DATA
+from app.seeds.sections import SECTION_OPS, SECTIONS_DATA, TRANSFORMING_SECTION_OPS
 from app.seeds.seeders.selection_rules_seeder import seed_selection_rules
 from app.seeds.selection_rules import SELECTION_RULES
 from app.services.excel_import import parse_factory_plan_workbook
@@ -186,6 +186,10 @@ async def _seed_sections(session) -> None:
                     group_name=group_name,
                     sort_order=sort_order,
                     is_significant=is_sig,
+                    # #553: маркер резки — из канона, иначе маршрут ламинации
+                    # (2,7 → 0,9) выглядит резкой без трансформирующего этапа.
+                    transforms_dimensions=(section.code, op_code)
+                    in TRANSFORMING_SECTION_OPS,
                 )
             )
     await session.flush()

@@ -153,6 +153,13 @@ async def _prepare_long_chain(session, *, sku: str) -> dict:
     route, product, plan = fx["route"], fx["product"], fx["plan"]
     internal_plan_id = fx["plan_lines"][0].internal_plan_id
     p1_task = fx["tasks"][1]
+    # build_operation_route сделал P1 последним этапом и потому финальным.
+    # В длинной цепочке после него есть P2, поэтому финальность снимается
+    # (ADR-0092): иначе авто-передача с P1 законно не запускается.
+    p1_stage = await session.get(RouteStage, p1_task.route_stage_id)
+    assert p1_stage is not None
+    p1_stage.is_final = False
+    await session.flush()
 
     w1 = Section(
         code=f"{sku}-W1", name=f"{sku}-W1", type=SECTION_TYPE_WIP_STOCK,

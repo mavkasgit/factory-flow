@@ -89,6 +89,33 @@ IMPORT_TEMPLATES = [
         },
     },
     {
+        # Демо-план выпуска на склад ГП (ADR-0092): маленький лист той же
+        # структуры, что «Упаковочная карта РП», но маршрут кончается
+        # FINISHED_STOCK — на нём кнопка «Отправить» видна на штатной форме.
+        "code": "plan_finished_stock",
+        "name": "Демо: выпуск на склад ГП",
+        "is_active": True,
+        "sort_order": 30,
+        "column_mapping": {
+            "sku": {"column": "A", "header": "Артикул"},
+            "product_name": {"column": "C", "header": "Наименование"},
+            "color": {"column": "E", "header": "Цвет"},
+            "input_quantity": {"column": "F", "header": "кол-во шт. в 2,7"},
+            "input_length": {"column": "G", "header": "Длина, м"},
+            "operation": {"column": "H", "header": "Пробивка/сверловка"},
+            "packaging": {"column": "I", "header": "Упаковка"},
+            "note": {"column": "J", "header": "Примечание"},
+            "output_length": {"column": "K", "header": "Длина после упак, м"},
+            "output_quantity": {"column": "L", "header": "кол-во штук готовой продукции"},
+            "output_kind": {"column": "O", "header": "Вид конечного продукта"},
+            "comments": {
+                "column": "P",
+                "header": "Примечание",
+                "aliases": ["Комментарии"],
+            },
+        },
+    },
+    {
         # План подготовительного участка (#313): та же структура, что у
         # «Упаковочной карты РП», но состав колонок — только участки
         # подготовки. Лишние колонки (остатки, Запад/Восток, вид конечного

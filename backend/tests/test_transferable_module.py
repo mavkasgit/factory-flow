@@ -106,6 +106,9 @@ async def test_plain_line_and_write_guard_share_sources(client, session) -> None
             task_id=from_task.id,
             source_ref="test_seed",
             created_by=user.id,
+            # Габарит задания (ADR-0001): явный размер вместо NULL-группы
+            # (фолбэк NULL остаётся только для исторических записей, #556).
+            dimensions=from_task.dimensions,
         ),
     )
     await session.commit()

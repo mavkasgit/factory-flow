@@ -57,6 +57,7 @@ from app.seeds.run_seed import run_full_seed
 from app.seeds.seeders.packing_plan_demo_seeder import (
     ANOD_PAIR_ROWS,
     DEMO_ANOD_SECTION_CODES,
+    DEMO_FINISHED_STOCK_PROFILE_CODE,
     DEMO_PLAN_ROWS,
     DEMO_PREP_SECTION_CODES,
     DEMO_PREP_STAGE_PROFILE_CODE,
@@ -64,6 +65,8 @@ from app.seeds.seeders.packing_plan_demo_seeder import (
     DEMO_ROUTE_PROFILE_CODE,
     DEMO_RUN_SECTION_CODES,
     DEMO_SECTION_CODES,
+    FINISHED_STOCK_PLAN_ROWS,
+    LAMINATION_PLAN_ROWS,
     LIFECYCLE_APPROVED,
     LIFECYCLE_DRAFT,
     LIFECYCLE_RELEASED,
@@ -93,9 +96,10 @@ from app.services.plan_position_hanger import (
     resolve_positions_hanger,
 )
 from app.services.route_builder import _resolve_operations
+from app.services.shopfloor.operations_tasks import resolve_final_release_destination
 from app.services.shopfloor.queries_sections import get_section_board
-from app.stock import QualityState
-from app.stock.models import StockBalance
+from app.stock import QualityState, Reason
+from app.stock.models import StockBalance, StockTransaction
 from app.stock.services import StockProjectionManager
 from openpyxl import load_workbook
 from sqlalchemy import func, select
@@ -932,6 +936,36 @@ def test_fixture_cutting_rows_match_whole_bar_yield() -> None:
         )
 
 
+def test_fixture_meters_balance_across_every_block() -> None:
+    """#553 (ADR-0091): вход и выходы каждой позиции сходятся по метрам.
+
+    Баланс проверяет импорт (``_check_cut_balances``); фикстура обязана его
+    проходить, иначе демо-сид даёт ошибку или предупреждение. Блоки — все:
+    упаковочный (PACKING, PREP, ANOD, PAIR, PENDING, UNPAIRED), подготовительный
+    и ламинации. Группа считается как одна позиция: вход у неё общий.
+    """
+    for block_name, rows in (
+        ("packing", DEMO_PLAN_ROWS),
+        ("lamination", LAMINATION_PLAN_ROWS),
+        ("finished_stock", FINISHED_STOCK_PLAN_ROWS),
+    ):
+        for group in _fold_row_groups(rows):
+            head = group[0]
+            input_length = head.get("input_length_m")
+            input_quantity = head.get("input_quantity")
+            if input_length is None or input_quantity is None:
+                continue
+            input_metres = float(input_length) * float(input_quantity)
+            output_metres = sum(
+                float(row["output_length_m"]) * float(row["output_quantity"])
+                for row in group
+            )
+            assert round(input_metres, 3) == round(output_metres, 3), (
+                f"{block_name}/{head['sku']}: вход {input_metres} м, "
+                f"выход {output_metres} м"
+            )
+
+
 # ─── 2. Сборка xlsx для импорта ─────────────────────────────────────────────
 
 
@@ -1338,6 +1372,19 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
     for code, counts in _expected_stage_tasks_by_section(DEMO_STAGE_SLICE_ROWS).items():
         expected_by_section[code] += counts
     for code, section in sections.items():
+        if code == "PACKING":
+            # #555: задача после пилы создаётся по первому приходу, а не
+            # релизом. Срез останавливает позиции раньше упаковки, поэтому
+            # здесь заданий не больше, чем ГП-строк через участок; наличие
+            # упаковки на доске демо проверяет ламинационный набор.
+            assert stats["tasks_by_section"][code]["total"] <= expected_by_section[code], (
+                f"PACKING: заданий {stats['tasks_by_section'][code]['total']} "
+                f"больше, чем ГП-строк {expected_by_section[code]}"
+            )
+            assert await _count(
+                demo_db, WorkTask, WorkTask.section_id == section.id
+            ) <= expected_by_section[code]
+            continue
         assert stats["tasks_by_section"][code]["total"] == expected_by_section[code], (
             f"участок {code}: заданий {stats['tasks_by_section'][code]['total']}, "
             f"а через срезы проходит {expected_by_section[code]}"
@@ -1345,6 +1392,50 @@ async def test_slice_seed_walks_the_domain_path(demo_seed: dict, demo_db: AsyncS
         assert await _count(
             demo_db, WorkTask, WorkTask.section_id == section.id
         ) == expected_by_section[code]
+
+    # #555: после демо-прогона нет сирот ПОСЛЕ трансформирующего этапа —
+    # заданий ``waiting_previous`` с планом, на которые не пришло ни одной
+    # передачи. Задания ДО пилы ждут своей очереди законно: релиз создаёт всю
+    # цепочку до трансформа, а прогон останавливает позицию на своём участке.
+    received_task_ids = set(
+        (
+            await demo_db.scalars(
+                select(StockTransaction.task_id).where(
+                    StockTransaction.reason == Reason.TRANSFER_RECEIVE,
+                    StockTransaction.task_id.is_not(None),
+                )
+            )
+        ).all()
+    )
+    transform_sequence = dict(
+        (
+            await demo_db.execute(
+                select(RouteStage.route_id, func.min(RouteStage.sequence))
+                .where(RouteStage.transforms_dimensions.is_(True))
+                .group_by(RouteStage.route_id)
+            )
+        ).all()
+    )
+    waiting = (
+        await demo_db.scalars(
+            select(WorkTask).where(
+                WorkTask.status == WorkTaskStatus.waiting_previous,
+                WorkTask.planned_quantity > 0,
+            )
+        )
+    ).all()
+    orphans: list[str] = []
+    for task in waiting:
+        if task.id in received_task_ids:
+            continue
+        line = await demo_db.get(SectionPlanLine, task.section_plan_line_id)
+        stage = await demo_db.get(RouteStage, task.route_stage_id)
+        if line is None or stage is None:
+            continue
+        transform_seq = transform_sequence.get(line.route_id)
+        if transform_seq is not None and stage.sequence > transform_seq:
+            orphans.append(f"task#{task.id} section={task.section_id} seq={stage.sequence}")
+    assert orphans == [], f"сироты после трансформа без прихода: {orphans}"
 
     # Нормативная длина — вход последней строки артикула (у ALS1288 их две,
     # и у пары ЮП-2256 тоже).
@@ -2038,9 +2129,13 @@ async def test_second_plan_builds_prep_stage_routes_up_to_prep_stock(
             f"{position.source_sku}: маршрут {codes}"
         )
         route_codes = expected_routes[str(row["operation"]).strip().lower()]
-        assert stages[-1].is_final and section_by_id.get(
+        # ADR-0092: финален последний производственный этап, а PREP_STOCK
+        # после него — транзитный склад (задач на нём нет).
+        assert section_by_id.get(
             stages[-1].storage_section_id or stages[-1].section_id
         ) == "PREP_STOCK", f"{position.source_sku}: маршрут не заканчивается складом подготовки"
+        assert stages[-1].is_final is False
+        assert stages[-2].is_final, f"{position.source_sku}: финален не производственный этап"
         if _lifecycle_of(row) != LIFECYCLE_RELEASED:
             assert not await _position_section_ids(demo_db, position.id), (
                 f"{position.source_sku}: не выпущена, а строка внутреннего плана уже есть"
@@ -2075,4 +2170,73 @@ async def test_second_plan_builds_prep_stage_routes_up_to_prep_stock(
         assert task_codes - {"RAW_STOCK"} == set(DEMO_PREP_SECTION_CODES) & set(route_codes), (
             f"{position.source_sku}: задания {task_codes} не совпали с маршрутом {route_codes}"
         )
+
+
+@pytest.mark.slow
+@pytest.mark.asyncio
+async def test_finished_stock_demo_plan_exposes_send_at_packing(cleaner: dbcleaner.Cleaner) -> None:
+    """#554 (ADR-0092): четвёртый план кончается складом ГП.
+
+    Финальная производственная стадия — PACKING: на ней есть задание с
+    ``is_final``, а адресат выпуска — FINISHED_STOCK (не терминал). Именно этот
+    план показывает кнопку «Отправить» на штатной форме маршрута.
+    """
+    async with cleaner.session() as db:
+        await run_full_seed(db, force=True)
+        stats = await seed_packing_plan_demo(
+            db,
+            reset=True,
+            run_route=True,
+            rows=(),
+            prep_stage_rows=(),
+            lamination_rows=(),
+            finished_stock_rows=FINISHED_STOCK_PLAN_ROWS,
+        )
+        assert len(stats["production_plan_ids"]) == 1
+        plan_id = stats["production_plan_id"]
+        positions = (
+            await db.scalars(
+                select(PlanPosition).where(PlanPosition.production_plan_id == plan_id)
+            )
+        ).all()
+        assert len(positions) == len(FINISHED_STOCK_PLAN_ROWS)
+        profile_id = await db.scalar(
+            select(RouteRuleProfile.id).where(
+                RouteRuleProfile.code == DEMO_FINISHED_STOCK_PROFILE_CODE
+            )
+        )
+        assert profile_id is not None, "профиль выпуска на склад ГП не засеян"
+        sections = {
+            section.id: section for section in (await db.scalars(select(Section))).all()
+        }
+        finished_stock = next(s for s in sections.values() if s.code == "FINISHED_STOCK")
+
+        for position in positions:
+            assert position.route_profile_id == profile_id
+            stages = (
+                await db.scalars(
+                    select(RouteStage)
+                    .where(RouteStage.route_id == position.route_id)
+                    .order_by(RouteStage.sequence)
+                )
+            ).all()
+            codes = [
+                sections[stage.storage_section_id or stage.section_id].code
+                for stage in stages
+            ]
+            assert codes[-1] == "FINISHED_STOCK", codes
+            assert "SHIPPED" not in codes and "SHIPMENT" not in codes
+            production = [stage for stage in stages if stage.stage_kind == "production"]
+            assert production and production[-1].is_final
+            destination = await resolve_final_release_destination(db, production[-1])
+            assert destination.id == finished_stock.id
+            tasks = (
+                await db.scalars(
+                    select(WorkTask).where(
+                        WorkTask.section_id == production[-1].section_id,
+                        WorkTask.status != WorkTaskStatus.cancelled,
+                    )
+                )
+            ).all()
+            assert tasks, "на финальном PACKING нет задания — кнопка «Отправить» мертва"
 

@@ -45,6 +45,10 @@ Errors (блокируют, `invalid`): `product_not_found`, `product_inactive`,
 «Пробивка/сверловка» не узнало ни одного правила профиля; раньше строка
 молча получала первую операцию группы. Пустое значение ошибки не даёт —
 его легитимно обрабатывает правило `empty_primary`).
+`plan_cut_balance_overflow` (#553, ADR-0091: сумма метров выходов больше
+входа — материал из воздуха) и `cut_without_transform_stage` (#553,
+ADR-0091: выход другой длины, а в маршруте нет трансформирующего этапа —
+резки, которой нет).
 
 `normal_length_not_found` несёт параметры длины в метрах:
 `:raw:<сырьевая>:<нормальная>` — в «Длина, м» записана сырьевая длина артикула
@@ -57,7 +61,10 @@ Errors (блокируют, `invalid`): `product_not_found`, `product_inactive`,
 
 Warnings (не блокируют): `paired_hanger_adjusted`,
 `hanger_quantity_not_set`, `input_dimensions_unresolved`, `product_name_missing`,
-`invalid_input_length` / `invalid_output_length`, `paired_row_auto_included:*`,
+`invalid_input_length` / `invalid_output_length`,
+`plan_cut_balance_shortfall` (#553, ADR-0091: вход больше выходов — план теряет
+материал; параметры — метры входа/выхода и недостача),
+`paired_row_auto_included:*`,
 `row_selection_applied:*` / `row_selection_auto_included:*`,
 `sku_matched_by_part:*` (#347, ADR-0068: целая ячейка не найдена, позиция
 привязана к артикулу по части составного «ЮП-3658/1875»; параметр — сама часть).

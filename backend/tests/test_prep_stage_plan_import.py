@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from io import BytesIO
 
 import pytest
@@ -29,8 +30,11 @@ from app.seeds.seeders.route_rule_profile_seeder import (
 )
 from app.seeds.seeders.selection_rules_seeder import seed_selection_rules
 from app.seeds.selection_rules import SELECTION_RULES
-from app.services.excel_import import parse_factory_plan_workbook
-from app.services.plan_import_service import create_excel_import_change_set
+from app.services.excel_import import ParsedPlanRow, parse_factory_plan_workbook
+from app.services.plan_import_service import (
+    _apply_cut_transform_check,
+    create_excel_import_change_set,
+)
 from app.services.route_builder import build_route_from_profile
 from openpyxl import Workbook
 from sqlalchemy import select
@@ -241,7 +245,10 @@ async def test_each_file_variant_builds_its_own_route(session, operation: str, e
     assert not built.error, f"маршрут не собрался: {built.error}"
     assert [s.section_code for s in built.steps] == expected_sections
     assert built.route_sections[-1] == "PREP_STOCK", "финиш подготовительного маршрута — PREP_STOCK"
-    assert built.steps[-1].is_final, "финальным объявлен последний этап"
+    # ADR-0092: финальный этап — последняя ПРОИЗВОДСТВЕННАЯ секция; PREP_STOCK
+    # после неё — транзитный склад и финальным не бывает.
+    assert built.steps[-2].is_final
+    assert not built.steps[-1].is_final
 
 
 @pytest.mark.asyncio
@@ -468,4 +475,61 @@ async def test_prep_import_via_template_resolves_profile_and_builds_prep_route(s
         actual = [section_by_id.get(s.storage_section_id or s.section_id) for s in stages]
         assert actual == codes, f"{sku}: {actual} != {codes}"
         assert forbidden.isdisjoint(actual), f"{sku}: в prep-маршруте чужой участок: {actual}"
-        assert stages[-1].is_final, f"{sku}: финален не PREP_STOCK-этап: {actual}"
+        # ADR-0092: финален последний производственный этап, склад подготовки
+        # после него — транзит.
+        assert stages[-2].is_final, f"{sku}: финален не производственный этап: {actual}"
+        assert not stages[-1].is_final, f"{sku}: PREP_STOCK не должен быть финальным: {actual}"
+
+
+# ─── 5. Резка без трансформирующего этапа (#553, ADR-0091) ──────────────────
+
+
+def _cut_row(input_length_mm: int, output_length_mm: int) -> ParsedPlanRow:
+    return ParsedPlanRow(
+        source_row_numbers=[2],
+        source_sku="ЮП-950",
+        source_name="Кант 47",
+        quantity=Decimal(100),
+        source_ref="rows:2",
+        source_fingerprint="fp",
+        source_row_hash="hash",
+        payload={},
+        warnings=[],
+        errors=[],
+        input_quantity=Decimal(100),
+        input_dimensions={"length_mm": input_length_mm},
+        outputs=[
+            {
+                "row_number": 2,
+                "quantity": "100",
+                "dimensions": {"length_mm": output_length_mm},
+            }
+        ],
+    )
+
+
+def test_cut_without_transform_stage_is_an_error() -> None:
+    """Выход другой длины, а в маршруте нет трансформирующего этапа — ошибка."""
+    errors: list[str] = []
+    _apply_cut_transform_check(
+        _cut_row(2700, 1800), has_transform_stage=False, errors=errors
+    )
+    assert errors == ["cut_without_transform_stage"]
+
+
+def test_cut_with_transform_stage_is_allowed() -> None:
+    """Пила объявлена трансформирующей — выход другой длины законен."""
+    errors: list[str] = []
+    _apply_cut_transform_check(
+        _cut_row(2700, 1800), has_transform_stage=True, errors=errors
+    )
+    assert errors == []
+
+
+def test_same_length_without_transform_stage_is_allowed() -> None:
+    """П/ф без резки: длина не меняется — трансформирующий этап не нужен."""
+    errors: list[str] = []
+    _apply_cut_transform_check(
+        _cut_row(2700, 2700), has_transform_stage=False, errors=errors
+    )
+    assert errors == []
