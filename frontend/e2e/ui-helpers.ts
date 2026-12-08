@@ -573,7 +573,7 @@ async function clickFirstRowAndWaitGone(
 export async function sendReadyTransfersViaUI(
   page: Page,
   sku: string,
-  opts: { skipFinalRelease?: boolean; positionId?: number } = {},
+  opts: { positionId?: number } = {},
 ): Promise<number> {
   await arriveAtRoute(page, "/transfers");
 
@@ -646,16 +646,9 @@ export async function sendReadyTransfersViaUI(
   // Финальный выпуск (#96): финальная стадия отдаёт готовое в «Отправлено»
   // кнопкой «Отправить» (а не «Передать»). Без него материал застревает на
   // последней стадии. Возможно несколько финальных строк одного SKU.
-  // `skipFinalRelease` (#560): завершение задания на доске само переносит
-  // материал на следующий этап (`auto_transfer_next`), поэтому финальная
-  // строка может оставаться в ready-списке уже без остатка на участке;
-  // клик по ней падает «доступно 0». Сценарий, который ведёт материал
-  // передачами, отключает выпуск явно.
-  if (!opts.skipFinalRelease) {
-    while (await clickFirstRowAndWaitGone(releaseRows, "Отправить")) {
-      sent++;
-      await expandBoardGroupsViaUI(page);
-    }
+  while (await clickFirstRowAndWaitGone(releaseRows, "Отправить")) {
+    sent++;
+    await expandBoardGroupsViaUI(page);
   }
 
   console.log(`[sendReadyTransfers] SKU=${sku} sent=${sent}`);
@@ -1014,6 +1007,9 @@ export async function completeAllSectionTasksViaUI(
   return completed;
 }
 
+/** Ожидаемое количество к отгрузке по одной позиции плана. */
+export type ShippedPositionExpectation = { positionId: number; quantity: number };
+
 /** Тикеты #88/#176: финальный контроль — материал доехал до «Отправлено» (SHIPPED).
  *
  * Терминальная секция (#136) вне оперативных остатков: ledger хранит полный
@@ -1021,10 +1017,17 @@ export async function completeAllSectionTasksViaUI(
  * проверить нечем. Доезд подтверждаем журналом передач: строкой, где
  * получатель — «Отправлено» (обычная передача «К отгрузке» → «Отправлено»).
  *
- * Строку привязываем к позициям **этого** прогона (`positionIds`), иначе шаг
- * зеленел бы на данных прошлых прогонов в общей БД стенда.
+ * Строку привязываем к позициям **этого** прогона (`expected`), иначе шаг
+ * зеленел бы на данных прошлых прогонов в общей БД стенда. Количество
+ * проверяем по каждой позиции отдельно: сумма «хоть что-то уехало» (#557)
+ * пропускала маршрут, где доехала одна позиция из нескольких. Ожидание
+ * задаёт спека из своего плана, а не ответ API.
  */
-export async function expectShippedViaUI(page: Page, sku: string, positionIds: number[]) {
+export async function expectShippedViaUI(
+  page: Page,
+  sku: string,
+  expected: ShippedPositionExpectation[],
+) {
   await arriveAtRoute(page, "/transfers");
 
   // «Журнал передач» — боковая панель: открываем её, иначе таблицы в DOM нет.
@@ -1053,22 +1056,34 @@ export async function expectShippedViaUI(page: Page, sku: string, positionIds: n
 
   // Журнал отсортирован по времени создания (свежие сверху), поэтому строки
   // текущего прогона попадают в отрисованное окно виртуализированной таблицы.
-  const ownPositionIds = positionIds.map(String);
+  const expectedById = new Map(expected.map((item) => [item.positionId, item.quantity]));
+  const shippedById = new Map<number, number>();
   const rows = await shippedRows.count();
-  let shipped = 0;
   for (let i = 0; i < rows; i++) {
     const cells = shippedRows.nth(i).locator("td");
-    const posId = ((await cells.first().textContent()) ?? "").trim().replace(/^#/, "");
-    if (!ownPositionIds.includes(posId)) continue;
+    const posId = Number.parseInt(
+      ((await cells.first().textContent()) ?? "").trim().replace(/^#/, ""),
+      10,
+    );
+    if (!expectedById.has(posId)) continue;
     // Кол-во — колонка «Кол-во» (6-я ячейка: ID, Откуда, Куда, Артикул, Размер, Кол-во).
     const qty = Number.parseFloat(((await cells.nth(5).textContent()) ?? "").replace(/\s/g, ""));
     expect(Number.isFinite(qty), `позиция #${posId}: кол-во в журнале не читается`).toBe(true);
-    expect(qty, `позиция #${posId}: передано на «Отправлено» ${qty} шт`).toBeGreaterThan(0);
-    shipped += qty;
+    // Одна позиция может уехать несколькими строками (выходы раскроя) —
+    // складываем, а не сравниваем каждую строку с ожиданием.
+    shippedById.set(posId, (shippedById.get(posId) ?? 0) + qty);
   }
-  expect(
-    shipped,
-    `ни одна позиция этого прогона (${positionIds.join(", ")}) не доехала до «Отправлено»`,
-  ).toBeGreaterThan(0);
-  console.log(`[expectShipped] SKU=${sku} на «Отправлено»: ${shipped} шт`);
+
+  for (const { positionId, quantity } of expected) {
+    const shipped = shippedById.get(positionId) ?? 0;
+    expect(
+      shipped,
+      `позиция #${positionId}: на «Отправлено» ${shipped} шт, ожидалось ${quantity}`,
+    ).toBe(quantity);
+  }
+  const total = [...shippedById.values()].reduce((sum, qty) => sum + qty, 0);
+  console.log(
+    `[expectShipped] SKU=${sku} на «Отправлено»: ${total} шт ` +
+      `(${expected.map((item) => `#${item.positionId}=${shippedById.get(item.positionId) ?? 0}`).join(", ")})`,
+  );
 }

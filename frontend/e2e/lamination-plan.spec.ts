@@ -17,7 +17,6 @@ import {
 import {
   approvePositionViaUI,
   completeAllSectionTasksViaUI,
-  expectShippedViaUI,
   seedReferenceDataViaUI,
   sendReadyTransfersViaUI,
   takeToWorkViaUI,
@@ -355,11 +354,11 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
 
   // ── #560: исполнение плана ламинации ──────────────────────────────────────
   // Импорт проверен выше; здесь тот же файл проходит производство через UI:
-  // утверждение → запуск → ламинация → сверловка → пила → упаковка → отгрузка.
+  // утверждение → запуск → ламинация → сверловка → пила → упаковка → выпуск.
   // Пила — единственный этап, меняющий длину: вход 2,7 м списывается, выход
   // 0,9 м приходуется. П/ф после ламинации уходит на склад готовой продукции,
   // не получая задач сверловки, пилы и упаковки.
-  test("исполнение: ГП до SHIPPED, П/ф останавливается после ламинации, ledger по длинам", async ({
+  test("исполнение: ГП выпущена на склад, П/ф останавливается после ламинации, ledger по длинам", async ({
     page,
   }) => {
     // Полный маршрут двух позиций не укладывается в дефолтный таймаут.
@@ -449,12 +448,13 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
     const drilling = await apiGetSectionByCode("DRILLING");
     const sawing = await apiGetSectionByCode("SAWING");
     const packing = await apiGetSectionByCode("PACKING");
+    const finishedStock = await apiGetSectionByCode("FINISHED_STOCK");
 
-    // Завершение задания на доске само передаёт материал дальше
-    // (`auto_transfer_next`): ГП уходит на сверловку/пилу, П/ф — на склад
-    // готовой продукции. Поэтому между участками отдельная «Передача» не
-    // нужна — иначе готовые строки остаются в ready-списке без остатка.
+    // Нетрансформирующий этап завершение переносит дальше само
+    // (`auto_transfer_next`), финальный — нет (ADR-0092): П/ф ждёт
+    // «Отправить» и уходит на склад готовой продукции выпуском.
     await completeAllSectionTasksViaUI(page, LAMINATION_SKU, [lamination.name]);
+    await sendReadyTransfersViaUI(page, LAMINATION_SKU, { positionId: pf!.id });
     await completeAllSectionTasksViaUI(page, LAMINATION_SKU, [drilling.name]);
     await completeAllSectionTasksViaUI(page, LAMINATION_SKU, [sawing.name]);
 
@@ -492,26 +492,30 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
     expect(consumedInput, "ledger пилы не списал вход 2,7 м").toBe(ROW_QTY);
     expect(producedOutput, "ledger пилы не приходовал выход 0,9 м").toBe(ROW_QTY);
 
-    // Раскрой меняет длину — выход передаётся на упаковку передачей, а не
-    // автопередачей завершения (та работает для нетрансформирующих этапов).
-    await sendReadyTransfersViaUI(page, LAMINATION_SKU, {
-      skipFinalRelease: true,
-      positionId: gp!.id,
-    });
+    // Выход раскроя уходит на упаковку; если автопередача уже сделала это,
+    // строка не готова и вызов ничего не меняет.
+    await sendReadyTransfersViaUI(page, LAMINATION_SKU, { positionId: gp!.id });
 
-    // ── Упаковка и отгрузка ГП ───────────────────────────────────────────
-    // Упаковка завершается на доске (автопередача на склад ГП), дальше идут
-    // только складские передачи. Ведём их по позиции ГП: П/ф остаётся на
-    // складе готовой продукции и дальше ламинации не едет.
+    // ── Упаковка и выпуск ГП ─────────────────────────────────────────────
+    // Упаковка — финальный производственный этап (ADR-0092): завершение не
+    // увозит материал автопередачей, оператор нажимает «Отправить» —
+    // final_release на склад готовой продукции.
     await completeAllSectionTasksViaUI(page, LAMINATION_SKU, [packing.name]);
-    for (let round = 0; round < 10; round++) {
-      const sent = await sendReadyTransfersViaUI(page, LAMINATION_SKU, {
-        skipFinalRelease: true,
-        positionId: gp!.id,
-      });
-      if (sent === 0) break;
-    }
-    await expectShippedViaUI(page, LAMINATION_SKU, [gp!.id]);
+    await sendReadyTransfersViaUI(page, LAMINATION_SKU, { positionId: gp!.id });
+
+    const finalTransactions = await apiGetStockTransactions(product.id);
+    const gpReleased = finalTransactions
+      .filter(
+        (tx) =>
+          tx.reason === "final_release" &&
+          tx.from_location_id === packing.id &&
+          tx.to_location_id === finishedStock.id &&
+          lengthOf(tx) === GP_OUTPUT_LENGTH_MM,
+      )
+      .reduce((sum, tx) => sum + Number(tx.quantity), 0);
+    expect(gpReleased, "ГП не выпущена с упаковки на склад готовой продукции").toBe(
+      ROW_QTY,
+    );
 
     // ── П/ф: после ламинации — только склад, без производственных этапов ──
     // Позиции одного артикула различаются `plan_position_id` журнала передач:
@@ -526,19 +530,23 @@ test.describe("@ui План ламинации: цвет → LAMINATION → св
     expect(pfDestinations, "П/ф уехал дальше склада готовой продукции").not.toContain(
       "SHIPPED",
     );
-    const pfAfterLamination = pfHistory.filter(
-      (row) => row.from_section_code === lamination.code,
+    // П/ф — финальная производственная строка, поэтому её уход с ламинации
+    // виден в ledger как выпуск (final_release), а не как передача.
+    const pfReleased = (await apiGetStockTransactions(product.id))
+      .filter(
+        (tx) =>
+          tx.reason === "final_release" &&
+          tx.from_location_id === lamination.id &&
+          tx.to_location_id === finishedStock.id &&
+          lengthOf(tx) === PF_LENGTH_MM,
+      )
+      .reduce((sum, tx) => sum + Number(tx.quantity), 0);
+    expect(pfReleased, "П/ф после ламинации не выпущен на склад готовой продукции").toBe(
+      ROW_QTY,
     );
-    expect(pfAfterLamination.length, "П/ф не передавался с ламинации").toBeGreaterThan(0);
-    for (const row of pfAfterLamination) {
-      expect(
-        row.to_section_code,
-        "П/ф после ламинации ушёл не на склад готовой продукции",
-      ).toBe("FINISHED_STOCK");
-    }
     console.log(
-      `[execution] ГП #${gp!.id} до SHIPPED; П/ф #${pf!.id} после ламинации → ` +
-        `${pfAfterLamination.map((row) => row.to_section_code).join(", ")}`,
+      `[execution] ГП #${gp!.id} → ${finishedStock.code} (${gpReleased} шт); ` +
+        `П/ф #${pf!.id} после ламинации → ${finishedStock.code} (${pfReleased} шт)`,
     );
   });
 });

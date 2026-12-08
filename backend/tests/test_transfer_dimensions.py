@@ -1559,3 +1559,61 @@ async def test_ready_final_transform_rows_are_final_with_releasable_per_size(cli
     assert by_len[1800]["transferable_quantity"] == "100"
     await assert_no_invariants_violations(session, context="final-transform-ready")
     await assert_no_invariants_violations(session, context="history-dimensions")
+
+
+async def test_complete_final_stage_does_not_auto_transfer_stock_away(client, session) -> None:
+    """ADR-0092: с финального этапа материал остаётся под «Отправить».
+
+    Авто-передача после завершения увозила остаток на следующий склад раньше
+    оператора: финальная строка «Готово к передаче» показывала 0 к отправке,
+    а `final_release` падал на недостатке. Финальный выпуск — отдельное действие.
+    """
+    from app.models.transfer import Transfer
+    from app.services.shopfloor.operations_tasks import complete_task, final_release
+
+    user = await _make_user(session, "final-auto@test.local")
+    fx = await _make_transform_route_fixture(
+        session,
+        sku="FINALAUTO",
+        qty=Decimal(100),
+        input_quantity=Decimal(100),
+        input_dimensions={"length_mm": 2700},
+        outputs=[
+            {"row_number": 1, "quantity": "100", "dimensions": {"length_mm": 900}},
+        ],
+        final_transform=True,
+    )
+    await _release_via_take_to_work(client, fx["position"].id)
+    saw_task = (await _tasks_for_position(session, fx["position"].id))[0]
+    await _seed_transform_input(
+        session, task=saw_task, quantity=Decimal(100), length_mm=2700, user=user
+    )
+
+    await complete_task(
+        session,
+        task_id=saw_task.id,
+        good_quantity=Decimal(100),
+        defect_quantity=Decimal(0),
+        actor_id=user.id,
+        auto_transfer_next=True,
+        idempotency_key="final-stage-no-autotransfer",
+    )
+    await session.commit()
+
+    transfers = (
+        await session.scalars(
+            select(Transfer).where(Transfer.from_task_id == saw_task.id)
+        )
+    ).all()
+    assert transfers == [], "финальный этап не должен уезжать авто-передачей"
+
+    result = await final_release(
+        session,
+        task_id=saw_task.id,
+        quantity=Decimal(100),
+        actor_id=user.id,
+        dimensions={"length_mm": 900},
+    )
+    await session.commit()
+    assert result["task_id"] == saw_task.id
+    await assert_no_invariants_violations(session, context="final-no-autotransfer")

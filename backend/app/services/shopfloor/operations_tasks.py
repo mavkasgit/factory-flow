@@ -901,16 +901,24 @@ async def complete_task(
     # Авто-передача следует за фактом: передаётся только реально проведённая
     # годная часть порции (#133), а не запрошенная оператором.
     if auto_transfer_next and post_good > 0:
-        from app.transfers.services import auto_create_transfer_after_complete
-        await auto_create_transfer_after_complete(
-            db,
-            from_task=task,
-            good_quantity=post_good,
-            allocations=good_allocations,
-            actor_id=actor_id,
-            idempotency_key=idempotency_key,
-            comment=comment or "Авто-перемещение после завершения",
-        )
+        stage = await db.get(RouteStage, task.route_stage_id)
+        if stage is not None and stage.is_final:
+            # ADR-0092: с финального производственного этапа материал уходит
+            # не передачей, а выпуском «Отправить» (final_release). Авто-передача
+            # увозила остаток на следующий склад раньше оператора, и финальная
+            # строка «Готово к передаче» показывала 0 к отправке.
+            pass
+        else:
+            from app.transfers.services import auto_create_transfer_after_complete
+            await auto_create_transfer_after_complete(
+                db,
+                from_task=task,
+                good_quantity=post_good,
+                allocations=good_allocations,
+                actor_id=actor_id,
+                idempotency_key=idempotency_key,
+                comment=comment or "Авто-перемещение после завершения",
+            )
 
     return {
         "task_id": task.id,

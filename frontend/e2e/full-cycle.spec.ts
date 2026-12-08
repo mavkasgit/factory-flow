@@ -29,6 +29,13 @@ import {
  * Живой импорт главного xlsx-плана через визард проверяет
  * `route-workflow.spec.ts` (фикстура `testdata/Упаковочный план.xlsx`).
  */
+
+/**
+ * Штук к отгрузке по строкам плана (ШАГ 3), в порядке импорта: 2 м × 300 и
+ * 3 м × 200. У каталога ЮП-009 нормы подвеса нет, импорт количество не
+ * округляет — ожидание берётся из плана спеки, а не из ответа API.
+ */
+const PLAN_QUANTITIES = [300, 200] as const;
 test.describe("@ui Полный цикл производства (ЮП-009)", () => {
   test.beforeEach(async ({ page, loginAsAdmin }) => {
     await loginAsAdmin();
@@ -142,7 +149,14 @@ test.describe("@ui Полный цикл производства (ЮП-009)", (
     // ── ШАГ 8. Финальный контроль: материал доехал до «Отправлено» ─────────
     // Проверка привязана к позициям этого прогона — в общей БД стенда
     // строки прошлых прогонов иначе давали бы ложный зелёный.
-    await expectShippedViaUI(page, E2E_SKU, positions.map((position) => position.id));
+    await expectShippedViaUI(
+      page,
+      E2E_SKU,
+      positions.map((position, index) => ({
+        positionId: position.id,
+        quantity: PLAN_QUANTITIES[index]!,
+      })),
+    );
     console.log("[step8] отгрузка подтверждена");
   });
 });

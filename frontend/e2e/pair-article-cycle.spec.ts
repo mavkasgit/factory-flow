@@ -175,6 +175,13 @@ async function openPlanSheet(page: Page): Promise<Locator> {
   return planSheet;
 }
 
+/**
+ * Количество позиции к отгрузке после округления на подвесы: импорт поднимает
+ * строку до целых подвесов пары (ceil(150 / 8) × 8 = 152). Ожидание — из
+ * плана спеки, а не из ответа API.
+ */
+const POSITION_QTY = Math.ceil(ROW_QTY / PAIR_N) * PAIR_N;
+
 test.describe("@ui Пара 2604/2616: сквозной маршрут раздельно, единый подвес на печати", () => {
   test.beforeEach(async ({ page, loginAsAdmin }) => {
     await loginAsAdmin();
@@ -376,11 +383,7 @@ test.describe("@ui Пара 2604/2616: сквозной маршрут разд�
     for (const sku of [SKU_A, SKU_B]) {
       const positionId = positions.find((p) => p.sku.includes(sku))!.id;
       for (let round = 0; round < 40; round++) {
-        // Завершение задания на доске уже переносит материал на следующий
-        // этап (`auto_transfer_next`), поэтому финальная строка в ready-списке
-        // может остаться без остатка на участке. Идём передачами: маршрут
-        // по-прежнему проверяется до «Отправлено» (`expectShippedViaUI`).
-        const sent = await sendReadyTransfersViaUI(page, sku, { skipFinalRelease: true });
+        const sent = await sendReadyTransfersViaUI(page, sku);
         transferred += sent;
 
         routeChain = await transferRouteChainViaUI(page, sku, positionId);
@@ -398,8 +401,8 @@ test.describe("@ui Пара 2604/2616: сквозной маршрут разд�
           idleRounds = 0;
         }
       }
-      // ЭТАЛОН №2: материал этой позиции дошёл до «Отправлено».
-      await expectShippedViaUI(page, sku, [positionId]);
+      // ЭТАЛОН №2: материал этой позиции дошёл до «Отправлено» в полном объёме.
+      await expectShippedViaUI(page, sku, [{ positionId, quantity: POSITION_QTY }]);
       console.log(`[step8] ${sku} отгружен`);
     }
     expect(transferred, "маршрут не прошёл ни одной передачи").toBeGreaterThan(0);
