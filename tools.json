@@ -168,14 +168,14 @@
       "name": "ESLint",
       "repo": "eslint/eslint",
       "category": "linter",
-      "version": "^9.39.5",
+      "version": "^10.14.0",
       "pinned_in": "frontend/package.json",
       "runs_at": [
         "gate",
         "ci"
       ],
       "blocking": true,
-      "last_reviewed": "2026-11-03",
+      "last_reviewed": "2026-12-09",
       "rationale": "Вместе с eslint-plugin-boundaries держит правила FSD; без него границы feature режутся молча.",
       "npm_package": "eslint"
     },
