@@ -96,17 +96,15 @@ export function translateError(message: string | null | undefined): string {
   const templated = toTemplate(trimmed);
   const tplMatch = errorPhraseTranslations[templated];
   if (tplMatch !== undefined) {
-    // Подставим обратно динамические значения
+    // Подставим обратно динамические значения в том же порядке, в каком
+    // `toTemplate` нумерует плейсхолдеры: сначала числа, затем кавычки.
     const values: string[] = [];
-    let m = trimmed;
-    m = m.replace(/-?\d+(?:[.,]\d+)?/g, (v) => {
-      values.push(v);
-      return `\u0000${values.length - 1}\u0000`;
-    });
-    m = m.replace(/'([^']*)'/g, (_full, v: string) => {
-      values.push(v);
-      return `'\u0000${values.length - 1}\u0000'`;
-    });
+    for (const match of trimmed.matchAll(/-?\d+(?:[.,]\d+)?/g)) {
+      values.push(match[0]);
+    }
+    for (const match of trimmed.matchAll(/'([^']*)'/g)) {
+      values.push(match[1] ?? "");
+    }
     return tplMatch.replace(/\{(\d+)\}/g, (_full, idx: string) => {
       const i = Number(idx);
       return values[i] ?? "";

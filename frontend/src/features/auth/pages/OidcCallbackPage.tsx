@@ -44,7 +44,7 @@ function restartLogin(once: boolean): boolean {
     try {
       already = sessionStorage.getItem(PKCE_RESTART_ONCE_KEY) === "1"
     } catch {
-      already = false
+      /* ignore: нет sessionStorage — считаем, что попытки ещё не было */
     }
     if (already) return false
     try {
