@@ -1,8 +1,9 @@
 import type { ComponentType, CSSProperties } from "react";
-import * as L from "lucide-react";
+import { CheckSquare, Layers, Square } from "lucide-react";
 
 import type { SpgOut } from "@/shared/api/spg";
 import { cn } from "@/shared/lib/cn";
+import { LUCIDE_ICONS } from "@/shared/ui/lucide-icons";
 
 interface SpgSelectorProps {
   spgs: SpgOut[];
@@ -14,7 +15,7 @@ interface SpgSelectorProps {
 
 type IconProps = { className?: string; style?: CSSProperties; title?: string };
 
-const LUCIDE = L as unknown as Record<string, ComponentType<IconProps>>;
+const LUCIDE = LUCIDE_ICONS;
 
 function pickIcon(name: string | null): ComponentType<IconProps> | null {
   if (!name) return null;
@@ -37,7 +38,7 @@ export function SpgSelector({ spgs, selectedIds, onToggle, onSelect, onClear }: 
             : "border-border bg-card hover:bg-accent hover:text-accent-foreground",
         )}
       >
-        <L.Layers className="h-4 w-4" />
+        <Layers className="h-4 w-4" />
         Все группы
         <span className="text-xs opacity-60">
           ({spgs.reduce((acc, s) => acc + (s.sections?.length || 0), 0)})
@@ -123,9 +124,9 @@ export function SpgSelector({ spgs, selectedIds, onToggle, onSelect, onClear }: 
               )}
             >
               {active ? (
-                <L.CheckSquare className="h-4 w-4" />
+                <CheckSquare className="h-4 w-4" />
               ) : (
-                <L.Square className="h-4 w-4" />
+                <Square className="h-4 w-4" />
               )}
             </button>
           </div>
