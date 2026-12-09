@@ -168,14 +168,14 @@
       "name": "ESLint",
       "repo": "eslint/eslint",
       "category": "linter",
-      "version": "^9.39.5",
+      "version": "^10.16.0",
       "pinned_in": "frontend/package.json",
       "runs_at": [
         "gate",
         "ci"
       ],
       "blocking": true,
-      "last_reviewed": "2026-11-03",
+      "last_reviewed": "2026-12-09",
       "rationale": "Вместе с eslint-plugin-boundaries держит правила FSD; без него границы feature режутся молча.",
       "npm_package": "eslint"
     },
@@ -200,13 +200,13 @@
       "name": "@vitest/coverage-v8",
       "repo": "vitest-dev/vitest",
       "category": "coverage",
-      "version": "^5.1.0",
+      "version": "^5.1.2",
       "pinned_in": "frontend/package.json",
       "runs_at": [
         "ci"
       ],
       "blocking": false,
-      "last_reviewed": "2026-11-09",
+      "last_reviewed": "2026-12-09",
       "rationale": "report-only: порога coverage у frontend пока нет — блокировать нечего.",
       "npm_package": "@vitest/coverage-v8"
     },
@@ -215,14 +215,14 @@
       "name": "Playwright",
       "repo": "microsoft/playwright",
       "category": "e2e",
-      "version": "^1.65.0",
+      "version": "^1.65.2",
       "pinned_in": "frontend/package.json",
       "runs_at": [
         "gate",
         "ci"
       ],
       "blocking": true,
-      "last_reviewed": "2026-11-09",
+      "last_reviewed": "2026-12-09",
       "rationale": "E2E-канон; отдельный ярус gate:e2e, потому что прогон берёт слот семафора и свой клон БД.",
       "npm_package": "@playwright/test"
     },
