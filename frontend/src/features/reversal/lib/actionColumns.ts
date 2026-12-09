@@ -3,24 +3,45 @@
  * объявляется, что это за колонка, как она фильтруется и каким параметром
  * уезжает в запрос (#309, ADR-0030, ADR-0037/0038).
  *
- * Сервер `GET /api/actions` понимает ровно два фильтра — `action_type` и
- * `status` (`backend/app/reversal/api.py`), и жёстко сортирует
- * `order_by(Action.id.desc())`: параметра сортировки у него нет. Поэтому
- * `filterField` объявлен у двух колонок, `sortField` — ни у одной, а колонки
- * без фильтра объявлены просто подписью, без флага «ничего не отправляет».
+ * Сервер `GET /api/actions` понимает фильтры `action_type` и `status`
+ * (`backend/app/reversal/api.py`) и общий `?sort=` (ADR-0034, #541). Поэтому
+ * `filterField` объявлен у двух колонок, а `sortField` — у всех данных:
+ * у служебной «Операции» серверной колонки нет, и стрелка там соврала бы.
  */
+import type { ActionColumnValueField } from "@/shared/api/actions";
 import type { ColumnSpec } from "@/shared/lib/columnSpecs";
 import type { RowTone } from "@/shared/lib/rowTones";
 import { actionJournalLabels } from "@/shared/lib/generated-labels";
 
-/** Фильтруемые колонки журнала: ровно те, что понимает сервер. */
-export type ActionFilterField = "actionType" | "status";
+/**
+ * Поля колонок журнала: фильтр объявлен только у двух, сортировка — у всех
+ * данных. Таблица «поле → выражение SQL» на сервере держит ровно этот набор
+ * (`_ACTIONS_SORT_COLUMNS`); поле вне её — 400, а не тихий фолбэк (ADR-0034).
+ */
+export type ActionField =
+  | "id"
+  | "actionType"
+  | "object"
+  | "actor"
+  | "status"
+  | "createdAt";
 
-export type ActionColumn = ColumnSpec<ActionFilterField> & {
+export type ActionColumn = ColumnSpec<ActionField, ActionField> & {
   id: string;
   label: string;
   /** Класс `<th>` сверх общего: ширина и выравнивание. */
   headerClassName?: string;
+};
+
+/**
+ * Поле колонки → колонка справочника значений (#541). Справочник есть только
+ * у колонок с попапером; остальные значения в список не отдают.
+ */
+export const ACTION_COLUMN_VALUE_FIELD: Partial<
+  Record<ActionField, ActionColumnValueField>
+> = {
+  actionType: "action_type",
+  status: "status",
 };
 
 /**
@@ -108,26 +129,36 @@ export const actionColumns: ActionColumn[] = [
     id: "id",
     label: "ID",
     headerClassName: "w-[6%]",
-    // Номера не фильтруются: `action_id` в контракте `GET /api/actions` нет,
-    // и попапер молчал бы, никуда не уехав.
+    // Номер сортируется, но не фильтруется: `action_id` в контракте
+    // `GET /api/actions` нет, и попапер молчал бы, никуда не уехав.
+    sortField: "id",
   },
   {
     id: "actionType",
     label: "Действие",
     headerClassName: `${filterable} w-[20%]`,
     filterField: "actionType",
+    sortField: "actionType",
     apiParam: "action_type",
     // Оператор выбирает вид действия из списка, а не ищет подстроку в подписи.
     exactMatch: true,
     valueLabel: actionTypeLabel,
   },
-  { id: "object", label: "Объект", headerClassName: "w-[10%]" },
-  { id: "actor", label: "Инициатор", headerClassName: "w-[16%]" },
+  {
+    id: "object",
+    label: "Объект",
+    headerClassName: "w-[10%]",
+    // Сортируется по `ref_id`; у действий без объекта (import_remainders)
+    // значение пустое и уезжает в конец при любом направлении.
+    sortField: "object",
+  },
+  { id: "actor", label: "Инициатор", headerClassName: "w-[16%]", sortField: "actor" },
   {
     id: "status",
     label: "Статус",
     headerClassName: `${filterable} w-[12%]`,
     filterField: "status",
+    sortField: "status",
     apiParam: "status",
     exactMatch: true,
     valueLabel: statusLabel,
@@ -136,8 +167,9 @@ export const actionColumns: ActionColumn[] = [
     id: "createdAt",
     label: "Создано",
     headerClassName: "w-[16%]",
-    // Фильтра и сортировки нет и не будет: сервер отдаёт порядок `id desc` и
-    // не принимает диапазон дат.
+    // Фильтра нет: сервер не принимает диапазон дат для журнала действий,
+    // а попапер одного момента времени не фильтровал бы ничего.
+    sortField: "createdAt",
   },
   { id: "operations", label: "Операции", headerClassName: "w-[10%] text-right" },
 ];

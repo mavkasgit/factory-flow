@@ -455,11 +455,27 @@ async def cleanup_orphan_routes(
     if not execute:
         return report
 
+    # Маршрут-сирота мог быть материализованным резолвом позиции (#548):
+    # удаление сбросит `route_resolved_id` (FK SET NULL), но имя останется
+    # до пересчёта. Собираем позиции до удаления — после спрашивать не у чего.
+    from app.services.position_route_snapshot import (
+        collect_route_scope_position_ids,
+        refresh_positions_route_snapshots,
+    )
+
+    affected_position_ids: set[int] = set()
+    for orphan in orphans:
+        affected_position_ids.update(
+            await collect_route_scope_position_ids(db, orphan.id)
+        )
+
     for orphan in orphans:
         route = await db.get(ProductionRoute, orphan.id)
         if route is None:
             continue
         await delete_route_with_relations(db, route)
         report.deleted_ids.append(orphan.id)
+    await db.flush()
+    await refresh_positions_route_snapshots(db, affected_position_ids)
     await db.commit()
     return report

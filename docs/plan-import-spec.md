@@ -45,14 +45,43 @@ Errors (блокируют, `invalid`): `product_not_found`, `product_inactive`,
 «Пробивка/сверловка» не узнало ни одного правила профиля; раньше строка
 молча получала первую операцию группы. Пустое значение ошибки не даёт —
 его легитимно обрабатывает правило `empty_primary`).
+`plan_cut_balance_overflow` (#553, ADR-0091: сумма метров выходов больше
+входа — материал из воздуха) и `cut_without_transform_stage` (#553,
+ADR-0091: выход другой длины, а в маршруте нет трансформирующего этапа —
+резки, которой нет).
+
+`normal_length_not_found` несёт параметры длины в метрах:
+`:raw:<сырьевая>:<нормальная>` — в «Длина, м» записана сырьевая длина артикула
+(2,75 для нормы 2,7): лечить нужно файл, а не справочник — добавлять сырьевую
+длину как нормальную нельзя (ADR-0028); `:missing:<raw|product>:<длина>` —
+длины нет в реестре, подсказка адресуется в справочник сырья
+(`component`/`material`) или продуктов (`finished_good`/`semi_finished`).
+Операторский текст — в `plant_policies.py`, оттуда генерируется
+`generated-labels.ts`; база кода без параметров остаётся ошибкой строки.
 
 Warnings (не блокируют): `paired_hanger_adjusted`,
 `hanger_quantity_not_set`, `input_dimensions_unresolved`, `product_name_missing`,
-`invalid_input_length` / `invalid_output_length`, `paired_row_auto_included:*`,
+`invalid_input_length` / `invalid_output_length`,
+`plan_cut_balance_shortfall` (#553, ADR-0091: вход больше выходов — план теряет
+материал; параметры — метры входа/выхода и недостача),
+`paired_row_auto_included:*`,
 `row_selection_applied:*` / `row_selection_auto_included:*`,
-`paired_profile_product_unmapped`,
 `sku_matched_by_part:*` (#347, ADR-0068: целая ячейка не найдена, позиция
 привязана к артикулу по части составного «ЮП-3658/1875»; параметр — сама часть).
+`sku_ambiguous_numeric:*` (#444: чисто числовой артикул сравнивается без
+ведущих нулей, но только когда такой код в справочнике один; если есть и `33`,
+и `033`, привязки нет и строка остаётся `product_not_found`, параметр — SKU
+кандидатов). Точное совпадение SKU всегда побеждает числовое.
+`sku_dash_variant:*` (#474, ADR-0079: позиция найдена только без учёта дефиса
+между буквой и цифрой — `ALS-1103` при каноне `ALS1103`. Привязка верна,
+параметр — канонический SKU справочника; две карточки, отличающиеся только
+дефисом, не угадываются — `product_not_found`).
+
+`product_name_missing` — «Наименование» пустое и наследовать неоткуда.
+Пустая ячейка внутри merged-диапазона читается из его якоря: в файле заказчика
+имя пары объединено на две строки (ЮП-2616 подписана, ЮП-2604 — вторая), и обе
+позиции получают общее имя. Warning остаётся, когда ячейка пустая вне
+объединения или пуст сам merged-диапазон.
 
 `raw_length_not_found`, `raw_length_substituted` и правило «ближайшая сверху»
 не входят в runtime-контракт плана: длина из Excel — нормальная длина каталога,
@@ -61,6 +90,7 @@ Warnings (не блокируют): `paired_hanger_adjusted`,
 ## 4. Изменения pipeline
 
 ### 4.1. Подбор маршрута — межстрочный кэш (ядро, ~1200–2000 SQL → единицы)
+
 - `select_route_for_payload` (`route_selection.py:226`): вынести из построчного цикла
   загрузку правил профиля, таблицы активных маршрутов, join этапов, `_section_id_by_code`,
   `_sections_by_id` — кэш по `profile_id` на время батча. `select_route_cache` оставить как есть.
@@ -70,6 +100,7 @@ Warnings (не блокируют): `paired_hanger_adjusted`,
 - Семантика подбора не меняется; только чтение, один коммит в конце как раньше.
 
 ### 4.2. Apply — bulk (ядро, ~289 flush → 1)
+
 - `apply_change_set` (`production_plan_service.py:95-219`): один flush в конце вместо
   `flush()` на позицию (`:168`, `:215`); закэшировать `db.get(Product)`
   (`plan_validation.py:63`) и `db.get(ProductionRoute)` (`route_matcher.py:213`) по id.
@@ -80,6 +111,7 @@ Warnings (не блокируют): `paired_hanger_adjusted`,
   Дефолтов не менять: UI всегда шлёт явный `skipInvalid` (две кнопки диалога).
 
 ### 4.3. Ответ create — лёгкие строки (вместо пагинации; пагинация отклонена)
+
 - `POST /imports/excel` → 201:
   `summary { total, valid, warning, invalid, duplicates, errors: {код: n} }` (считает сервер),
   `items[]` — лёгкие строки `{ item_id, source_row_numbers, source_sku, source_name, quantity, status, change_action, codes[] }`,
@@ -98,6 +130,7 @@ Warnings (не блокируют): `paired_hanger_adjusted`,
 - Объём цели: ≤ 300 КБ на эталоне.
 
 ### 4.4. Удаление батча — 409 + выбор (§5 контракта #159 Q3)
+
 - `DELETE /production-plans/{p}/batches/{b}`: при живых downstream-данных —
   `409 { code: batch_has_released_positions | downstream_transfers_exist,
   blockers: [{position_id, reason: released | transfer №…}], safe_action: delete_drafts_only, drafts: n }`.
@@ -109,6 +142,7 @@ Warnings (не блокируют): `paired_hanger_adjusted`,
 - Прототип экрана: вариант B.
 
 ### 4.4.1. Принудительное удаление батча — force (#231)
+
 - Задача: оператор видит блокеры §4.4 и хочет убрать импорт из актуальных
   данных, зная о последствиях. Откат не помогает — `DELETE /{p}` (архивирование
   плана) даёт 409 `kind="coverage"`, потому что откату надо вернуть материал на
@@ -139,6 +173,7 @@ Warnings (не блокируют): `paired_hanger_adjusted`,
   отдельной странице истории импортов, [ADR-0054](adr/0054-istoriya-importov-plana-otdelnaya-stranitsa.md).
 
 ### 4.4.2. «Убрать из списка» — скрытие батча (#233, ADR-0056)
+
 - `POST /production-plans/{p}/batches/{b}/hide` — отдельное действие, не режим
   `DELETE`. Пишет `import_batches.deleted_at/deleted_by/delete_reason`;
   позиции, задачи, ledger, `action_journal` и `AuditLog` не трогаются, статус не
@@ -155,6 +190,7 @@ Warnings (не блокируют): `paired_hanger_adjusted`,
   ADR-0057).
 
 ### 4.5. Применение и откат батча из списка файлов (#172)
+
 - Список файлов живёт на отдельной странице «История импортов плана»
   (`/planning/import-history`), а не на странице плана: список кросс-плановый,
   вход — кнопка «История импортов» в шапке плана

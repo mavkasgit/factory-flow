@@ -70,7 +70,7 @@ export function SectionSwitcherTiles({
       <button
         key={section.id}
         type="button"
-        className={`rounded-lg border text-left transition hover:bg-accent/30 focus:outline-none focus:ring-2 focus:ring-ring ${
+        className={`rounded-lg border text-left transition hover:bg-accent/30 focus:outline-hidden focus:ring-2 focus:ring-ring ${
           isActive ? "border-primary bg-primary/5" : "border-border bg-card"
         } ${variant === "popover" ? "p-2" : "min-h-[96px] p-3"}`}
         onClick={() => onSelectCb ? onSelectCb(section.id) : onSelect(section.id)}
@@ -109,8 +109,10 @@ export function SectionSwitcherTiles({
     );
   };
 
+  // Семь производственных участков (с «Ламинацией», #491) на широком
+  // экране должны стоять одной строкой; уже — 4 и 2 колонки, на телефоне 1.
   const sectionGrid = (
-    <div className={`gap-2 ${variant === "popover" ? "grid grid-cols-3" : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6"}`}>
+    <div className={`gap-2 ${variant === "popover" ? "grid grid-cols-3" : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7"}`}>
       {gridSections.map((section) => sectionCard(section))}
       {gridSections.length === 0 && (
         <div className={`rounded-lg border p-3 text-center text-sm text-muted-foreground ${variant === "popover" ? "col-span-3" : "col-span-full"}`}>

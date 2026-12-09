@@ -25,6 +25,8 @@ function mountFilterPopover(props: Partial<SortableFilterHeaderProps<Field>> = {
   const emittedSelections: Set<string>[] = [];
   /** Текст на момент «применить» — «Готово» и Enter не могут применить пустое. */
   const appliedQueries: string[] = [];
+  /** Открытие и закрытие поповера: по этому сигналу экран грузит справочник. */
+  const openEvents: Array<[Field, boolean]> = [];
 
   function Harness() {
     const [selected, setSelected] = useState<Set<string>>(new Set<string>());
@@ -44,6 +46,7 @@ function mountFilterPopover(props: Partial<SortableFilterHeaderProps<Field>> = {
           setSelected(next);
         }}
         onApplySearch={() => appliedQueries.push(query)}
+        onOpenChange={(field, next) => openEvents.push([field, next])}
         {...props}
       />
     );
@@ -52,7 +55,7 @@ function mountFilterPopover(props: Partial<SortableFilterHeaderProps<Field>> = {
   render(<Harness />);
   fireEvent.click(screen.getByText("Артикул"));
 
-  return { emittedSelections, appliedQueries };
+  return { emittedSelections, appliedQueries, openEvents };
 }
 
 /** Попапер открыт: ищем поле ввода тем же способом, что и элементы рядом. */
@@ -182,6 +185,63 @@ describe("SortableFilterHeader", () => {
 
     expect(html).toContain("Маршрут");
     expect(html).not.toContain("data-sort-order");
+  });
+});
+
+describe("справочник значений с сервера", () => {
+  it("рисует серверный список, а не значения загруженной страницы", () => {
+    // Список приходит с сервера целиком: при 50 строках на странице в нём
+    // есть артикулы с соседних страниц, и они неотличимы от выдуманных.
+    mountFilterPopover({ values: ["CV-0001", "CV-0002"] });
+
+    expect(screen.getByText("CV-0001")).toBeTruthy();
+    expect(screen.getByText("CV-0002")).toBeTruthy();
+  });
+
+  it("при обрезке говорит, сколько значений показано из скольких", () => {
+    mountFilterPopover({ values: ["CV-0001", "CV-0002"], valuesTotal: 78 });
+
+    expect(screen.getByText(/показаны первые 2 из 78/)).toBeTruthy();
+  });
+
+  it("без обрезки подсказки нет", () => {
+    mountFilterPopover({ values: ["CV-0001"], valuesTotal: 1 });
+
+    expect(screen.queryByText(/показаны первые/)).toBeNull();
+  });
+
+  it("открытие поповера сообщает наружу: экран по этому сигналу грузит справочник", () => {
+    const { openEvents } = mountFilterPopover();
+
+    expect(openEvents).toEqual([["sku", true]]);
+  });
+
+  it("пока справочник грузится, попавер не пишет «Нет значений»", () => {
+    // Пустой список на 300 мс читается как «такого значения нет»: оператор
+    // успевает поверить, что фильтр ничего не нашёл.
+    mountFilterPopover({ values: [], valuesLoading: true });
+
+    expect(screen.getByText("загружаем значения…")).toBeTruthy();
+    expect(screen.queryByText("Нет значений")).toBeNull();
+  });
+
+  it("пустой загруженный справочник — это «Нет значений»", () => {
+    mountFilterPopover({ values: [], valuesLoading: false });
+
+    expect(screen.getByText("Нет значений")).toBeTruthy();
+    expect(screen.queryByText("загружаем значения…")).toBeNull();
+  });
+
+  it("загрузка не прячет уже показанный список", () => {
+    // Обновление справочника (смена соседнего фильтра) не должно мигать
+    // «загружаем значения…» поверх строк, которые уже есть.
+    mountFilterPopover({
+      values: ["CV-0001"],
+      valuesLoading: true,
+    });
+
+    expect(screen.getByText("CV-0001")).toBeTruthy();
+    expect(screen.queryByText("загружаем значения…")).toBeNull();
   });
 });
 

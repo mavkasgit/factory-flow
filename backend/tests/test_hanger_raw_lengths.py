@@ -96,6 +96,7 @@ def test_single_auto_formula_uses_explicit_raw_length() -> None:
         product,
         length_mm=2700.0,
         payload_quantity_per_hanger=None,
+        has_anodizing=True,
     )
 
     # 13 / (50 * 2750 / 1_000_000) = 94.54 → 94; ограничение по размеру 138.
@@ -115,6 +116,7 @@ def test_single_auto_with_null_raw_falls_back_to_normal_length() -> None:
         product,
         length_mm=2700.0,
         payload_quantity_per_hanger=None,
+        has_anodizing=True,
     )
 
     # 13 / (50 * 2700 / 1_000_000) = 96.29 → 96.
@@ -212,11 +214,13 @@ def test_single_raw_length_keeps_existing_by_size_limit() -> None:
         explicit_raw,
         length_mm=2700.0,
         payload_quantity_per_hanger=None,
+        has_anodizing=True,
     )
     null_result = resolve_position_hanger(
         null_raw,
         length_mm=2700.0,
         payload_quantity_per_hanger=None,
+        has_anodizing=True,
     )
 
     # floor(1450 / (100 + 20)) * 2 = 24 остаётся ограничением при обоих raw.
@@ -239,6 +243,7 @@ def test_single_manual_n_is_keyed_by_normal_length_and_survives_raw_change() -> 
         product,
         length_mm=2700.0,
         payload_quantity_per_hanger=None,
+        has_anodizing=True,
     )
 
     product.lengths[0].raw_length_mm = 2800.0
@@ -246,6 +251,7 @@ def test_single_manual_n_is_keyed_by_normal_length_and_survives_raw_change() -> 
         product,
         length_mm=2700.0,
         payload_quantity_per_hanger=None,
+        has_anodizing=True,
     )
 
     assert resolved.quantity_per_hanger == 17

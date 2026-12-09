@@ -86,6 +86,7 @@ __all__ = [
     "execute_issue",
     "issue_no_now",
     "preview_issue_cancellation",
+    "resolve_issue_required",
 ]
 
 ZERO = Decimal(0)
@@ -100,6 +101,51 @@ def issue_no_now() -> str:
     конфликтует с номерами передач.
     """
     return "ISS-" + datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
+
+
+async def resolve_issue_required(
+    db: AsyncSession,
+    *,
+    position: PlanPosition,
+    release_quantity: Decimal | None,
+) -> Decimal:
+    """Сколько материала нужно взять со складов, чтобы запустить позицию (#536).
+
+    Потребность выдачи — **вход** этапа-адресата, а не ``position.quantity``:
+    у позиции с распилом ``quantity`` — сумма выходов (5010 заготовок
+    2700 мм → 10044 штуки 900 + 1800). Выдача по выходу тащит на первый
+    производственный этап вдвое-втрое больше сырья, а
+    ``_record_issue_transfer`` затем расширяет план задания приёмника до
+    принятого — план задания расходится с планом строки.
+
+    Сырьё до трансформирующего этапа планируется штуками входа
+    (``plan_generation``: ``basis_qty = raw_quantity``), поэтому здесь та же
+    шкала: ``raw_input_quantity_for``. Маршрут без трансформа (вход и выход
+    совпадают) остаётся на запрошенном объёме — прежнее поведение.
+    """
+    from app.services.route_transform import raw_input_quantity_for
+
+    requested = (
+        Decimal(str(release_quantity))
+        if release_quantity is not None
+        else Decimal(str(position.quantity or 0))
+    )
+    if position.route_id is None:
+        return requested
+
+    transforms = await db.scalar(
+        select(RouteStage.id)
+        .where(
+            RouteStage.route_id == position.route_id,
+            RouteStage.transforms_dimensions.is_(True),
+        )
+        .limit(1)
+    )
+    if transforms is None:
+        return requested
+
+    raw = raw_input_quantity_for(position, requested)
+    return raw if raw is not None else requested
 
 
 # ─── Предпросмотр для окна «Взять в работу» ─────────────────────────────────

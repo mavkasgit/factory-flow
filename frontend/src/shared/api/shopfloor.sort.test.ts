@@ -44,4 +44,31 @@ describe("getSectionBoard: сортировка в URL", () => {
     expect(url).not.toContain("sort_by");
     expect(url).not.toContain("sort_order");
   });
+
+  it("фильтры количеств уезжают числами под серверными именами (#547)", async () => {
+    // Значение из попавера — строка «57», контракт запроса — число: приведение
+    // делает сборщик параметров, URL получает уже число.
+    await getSectionBoard(7, {
+      planned_qty: 10,
+      issued_qty: 57,
+      completed_qty: 0,
+      rejected_qty: 2,
+      transferred_qty: 55,
+      remaining: 4,
+    });
+    const url = requestedUrl();
+    expect(url).toContain("planned_qty=10");
+    expect(url).toContain("issued_qty=57");
+    expect(url).toContain("completed_qty=0");
+    expect(url).toContain("rejected_qty=2");
+    expect(url).toContain("transferred_qty=55");
+    expect(url).toContain("remaining=4");
+  });
+
+  it("без фильтров количеств эти параметры не отправляются", async () => {
+    await getSectionBoard(7, { limit: 50 });
+    const url = requestedUrl();
+    expect(url).not.toContain("planned_qty");
+    expect(url).not.toContain("remaining");
+  });
 });

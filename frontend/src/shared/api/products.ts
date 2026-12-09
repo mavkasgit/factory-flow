@@ -25,6 +25,12 @@ export type QuantityPerHangerDict = Record<string, HangerQuantityValue>;
 /** Режим подвеса (#126): 'auto' — считается сервером, 'manual' — ручное значение. */
 export type HangerMode = "auto" | "manual";
 
+/** Комплект стороннего заказа: сколько комплектов на подвес и предметов в комплекте. */
+export type ThirdPartyPack = {
+  sets_per_hanger: number;
+  pieces_per_set: number;
+};
+
 export type ProductLength = {
   length_mm: number;
   raw_length_mm: number | null;
@@ -52,12 +58,25 @@ export type Product = {
   cross_section: string | null;
   photo_thumb: string | null;
   photo_full: string | null;
+  /**
+   * Чертёж — отдельный слот полного просмотра (#463, ADR-0078).
+   * Необязателен: пока миграция 087 не применена на стенде, ответ старой
+   * схемы не должен ломать карточку (#465).
+   */
+  drawing_full?: string | null;
+  /** `own` — чертёж снят для артикула, `alias` — взят у эквивалента. */
+  visual_origin?: "own" | "alias" | null;
   /** Версии файлов для `?v=` (#404): меняются только у изменённого фото. */
   photo_thumb_version: string | null;
   photo_full_version: string | null;
+  drawing_full_version?: string | null;
   source: string | null;
   is_catalog_item: boolean;
   is_paired_profile: boolean;
+  /** Сторонний заказ: материал заказчика, завод только обрабатывает. */
+  third_party?: boolean;
+  customer?: string | null;
+  pack?: ThirdPartyPack | null;
   dimension_state: DimensionState;
   skip_shot_blast: boolean;
   aliases: string[];
@@ -66,6 +85,18 @@ export type Product = {
   is_laminated: boolean;
   dimensions?: Record<string, number> | null;
   composition?: CompositionItem[] | null;
+};
+
+/**
+ * Внешнее наименование 1С, зарегистрированное за артикулом (#528, ADR-0089).
+ * `name_norm` — ключ сопоставления (считает сервер); `source` — аудит, не ключ.
+ */
+export type SourceName = {
+  id: number;
+  name_raw: string;
+  name_norm: string;
+  source: string;
+  created_at: string;
 };
 
 /** Компонент состава ГП (#152): нормативная связь «сырьё × количество». */
@@ -102,8 +133,13 @@ export type CreateProductInput = {
   quantity_per_hanger?: QuantityPerHangerDict | null;
   hanger_mode?: HangerMode;
   cross_section?: string | null;
+  drawing_full?: string | null;
+  visual_origin?: "own" | "alias" | null;
   source?: string | null;
   is_catalog_item?: boolean;
+  third_party?: boolean;
+  customer?: string | null;
+  pack?: ThirdPartyPack | null;
   skip_shot_blast?: boolean;
   dimension_state?: DimensionState;
   aliases?: string[];
@@ -225,6 +261,50 @@ export async function deleteProduct(productId: number) {
   await apiClient.delete(`/products/${productId}`);
 }
 
+/**
+ * Внешние наименования карточки (#528, ADR-0089): список, регистрация,
+ * удаление. Ошибку `409` (наименование уже за другим артикулом) сервер
+ * объясняет в `detail` — её показывает форма, а не глотает клиент.
+ */
+export async function listSourceNames(productId: number) {
+  const { data } = await apiClient.get<SourceName[]>(`/products/${productId}/source-names`);
+  return data;
+}
+
+export async function addSourceName(productId: number, name: string) {
+  const { data } = await apiClient.post<SourceName>(`/products/${productId}/source-names`, {
+    name,
+  });
+  return data;
+}
+
+export async function deleteSourceName(productId: number, sourceNameId: number) {
+  await apiClient.delete(`/products/${productId}/source-names/${sourceNameId}`);
+}
+
+/**
+ * Кандидат для сопоставления внешнего наименования (#527, спека §6).
+ * Совпадает по форме с `AliasSuggestion` без признака пары: окну нужны id, sku,
+ * name, и ничего больше.
+ */
+export type SourceNameSuggestion = {
+  id: number;
+  sku: string;
+  name: string;
+};
+
+/**
+ * Подсказки по тексту строки источника: до 10 артикулов, чьё имя входит в
+ * текст. Ничего не привязывает — решение принимает оператор (ADR-0089 п.3).
+ */
+export async function suggestSourceNames(text: string) {
+  const { data } = await apiClient.get<SourceNameSuggestion[]>(
+    "/products/source-name-suggestions",
+    { params: { text } },
+  );
+  return data;
+}
+
 /** Состав ГП (#152): чтение — роли раздела «Справочники», замена — editReferences. */
 export async function getProductComposition(productId: number) {
   const { data } = await apiClient.get<{ items: CompositionItem[] }>(`/products/${productId}/composition`);
@@ -312,11 +392,29 @@ export async function deleteProductPair(productId: number, pairId: number) {
   await apiClient.delete(`/products/${productId}/pairs/${pairId}`);
 }
 
-export async function uploadProductPhoto(productId: number, file: File, kind: "full" | "thumb" = "full") {
+export async function uploadProductPhoto(
+  productId: number,
+  file: File,
+  kind: "full" | "thumb" | "drawing" = "full",
+) {
   const formData = new FormData();
   formData.append("file", file);
   const { data } = await apiClient.post<Product>(`/products/${productId}/photo?kind=${kind}`, formData, {
     headers: { "Content-Type": "multipart/form-data" },
+  });
+  return data;
+}
+
+/**
+ * Очистить один слот изображения (#465): файл удаляется из storage, поле в
+ * карточке обнуляется. Соседние слоты не меняются.
+ */
+export async function deleteProductPhoto(
+  productId: number,
+  kind: "full" | "thumb" | "drawing",
+) {
+  const { data } = await apiClient.delete<Product>(`/products/${productId}/photo`, {
+    params: { kind },
   });
   return data;
 }

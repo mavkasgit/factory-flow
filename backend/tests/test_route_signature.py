@@ -131,8 +131,8 @@ async def test_built_route_carries_signature_of_its_steps(session) -> None:
     assert built.signature == (
         "transit:RAW_STOCK::0:0:0"
         ">production:SAWING:SAW:1:1:0"
-        ">production:PACKING:PACK_STRETCH:0:0:0"
-        ">transit:FINISHED_STOCK::0:0:1"
+        ">production:PACKING:PACK_STRETCH:0:0:1"
+        ">transit:FINISHED_STOCK::0:0:0"
     )
 
 
@@ -201,8 +201,8 @@ async def test_import_writes_stage_significance_by_any_step_of_group(session) ->
     from_build_input = (
         "transit:RAW_STOCK::0:0:0"
         ">production:SAWING:SAW_PREP,SAW:1:1:0"
-        ">production:PACKING:PACK_STRETCH:0:0:0"
-        ">transit:FINISHED_STOCK::0:0:1"
+        ">production:PACKING:PACK_STRETCH:0:0:1"
+        ">transit:FINISHED_STOCK::0:0:0"
     )
     assert route.route_signature == from_build_input
 
@@ -347,7 +347,8 @@ async def _make_route_with_signature(session, name: str, signature: str) -> Prod
             storage_section_id=section.id if transit else None,
             is_significant=is_significant,
             transforms_dimensions=transforms,
-            is_final=sequence == 4,
+            # ADR-0092: финальный этап — последняя производственная секция.
+            is_final=sequence == 3,
         )
         session.add(stage)
         await session.flush()
@@ -365,8 +366,8 @@ async def _make_route_with_signature(session, name: str, signature: str) -> Prod
 MATCHED_SIGNATURE = (
     "transit:RAW_STOCK::0:0:0"
     ">production:SAWING:SAW:1:1:0"
-    ">production:PACKING:PACK_STRETCH:0:0:0"
-    ">transit:FINISHED_STOCK::0:0:1"
+    ">production:PACKING:PACK_STRETCH:0:0:1"
+    ">transit:FINISHED_STOCK::0:0:0"
 )
 
 FOREIGN_SIGNATURE = (

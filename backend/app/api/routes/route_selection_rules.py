@@ -18,6 +18,9 @@ from app.seeds.canon.models import (
     RuleActionKind,
     RulePhase,
 )
+from app.services.position_route_snapshot import (
+    refresh_selection_rule_route_snapshots,
+)
 
 router = APIRouter(prefix="/route-selection-rules", tags=["route-selection-rules"])
 
@@ -141,6 +144,9 @@ async def create_route_selection_rule(payload: RouteSelectionRuleIn, db: AsyncSe
     db.add(rule)
     await db.flush()
     await db.refresh(rule)
+    # Новое правило меняет подбор: материализованный «Маршрут» пересчитываем
+    # для позиций, доходящих до правил профиля (глобальные влияют на всех) (#548).
+    await refresh_selection_rule_route_snapshots(db, rule.profile_id)
     return await _rule_out(db, rule)
 
 
@@ -157,6 +163,7 @@ async def update_route_selection_rule(
     rule = await db.get(RouteSelectionRule, rule_id)
     if rule is None:
         raise HTTPException(status_code=404, detail="Правило не найдено")
+    old_profile_id = rule.profile_id
     await _validate_payload(db, payload)
     clean_code = _clean_code(payload.code)
     if clean_code:
@@ -179,6 +186,11 @@ async def update_route_selection_rule(
     rule.actions = [action.model_dump() for action in payload.actions]
     await db.flush()
     await db.refresh(rule)
+    # Правило могло переехать в другой профиль: пересчитываем и старый, и
+    # новый срез — пропущенный оставил бы устаревший маршрут в ячейке (#548).
+    await refresh_selection_rule_route_snapshots(db, old_profile_id)
+    if rule.profile_id != old_profile_id:
+        await refresh_selection_rule_route_snapshots(db, rule.profile_id)
     return await _rule_out(db, rule)
 
 
@@ -193,8 +205,11 @@ async def delete_route_selection_rule(rule_id: int, db: AsyncSession = Depends(g
     rule = await db.get(RouteSelectionRule, rule_id)
     if rule is None:
         raise HTTPException(status_code=404, detail="Правило не найдено")
+    profile_id = rule.profile_id
     await db.delete(rule)
     await db.flush()
+    # Удалённое правило меняет подбор — обновляем материализованный маршрут.
+    await refresh_selection_rule_route_snapshots(db, profile_id)
 
 
 async def _validate_payload(db: AsyncSession, payload: RouteSelectionRuleIn) -> None:

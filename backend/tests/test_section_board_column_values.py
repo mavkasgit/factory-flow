@@ -87,7 +87,7 @@ async def _seed_paired_position(
 
 @pytest.mark.asyncio
 async def test_column_values_not_capped_by_board_page(auth_client, session: AsyncSession) -> None:
-    """Значения не зависят от страницы: доска отдаёт 50, справочник — все 60."""
+    """Значения не зависят от страницы: доска отдаёт 200, справочник — все 260."""
     _, target_section, route, raw_stage, target_stage = await _setup_two_stage_route(session)
     await _seed_board_tasks(
         session,
@@ -95,7 +95,7 @@ async def test_column_values_not_capped_by_board_page(auth_client, session: Asyn
         route=route,
         raw_stage=raw_stage,
         target_stage=target_stage,
-        count=60,
+        count=260,
         sku_prefix="CV-PAGE",
     )
 
@@ -107,15 +107,16 @@ async def test_column_values_not_capped_by_board_page(auth_client, session: Asyn
     body = response.json()
     assert body["column"] == "product_sku"
     assert body["truncated"] is False
-    assert len(body["values"]) == 60
+    assert body["total"] == 260
+    assert len(body["values"]) == 260
     assert body["values"] == sorted(body["values"])
 
-    # Та же доска с дефолтным лимитом: на странице 50 значений из 60 — поповер
-    # по строкам страницы потерял бы десять.
+    # Та же доска с дефолтным лимитом: на странице 200 значений из 260 — поповер
+    # по строкам страницы потерял бы шестьдесят.
     board = (await auth_client.get(f"/api/shopfloor/sections/{target_section.id}/board")).json()
-    assert board["total"] == 60
+    assert board["total"] == 260
     page_skus = {task["product_sku"] for task in board["tasks"]}
-    assert len(page_skus) == 50
+    assert len(page_skus) == 200
     assert set(body["values"]) - page_skus, "справочник не добавил значений вне страницы"
 
 
@@ -181,6 +182,7 @@ async def test_column_values_limit_cuts_from_top(auth_client, session: AsyncSess
     ).json()
     assert body["values"] == ["CV-CAP-0000", "CV-CAP-0001"]
     assert body["limit"] == 2
+    assert body["total"] == 5
     assert body["truncated"] is True
 
 
@@ -214,6 +216,16 @@ async def test_column_values_reject_unknown_column(auth_client) -> None:
     )
     assert response.status_code == 400
     assert "справочник" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_column_values_limit_contract(auth_client) -> None:
+    """Лимит — 1..1000, как у остальных справочников: 1001 — 422, не нарезка."""
+    response = await auth_client.get(
+        "/api/shopfloor/sections/1/board/column-values",
+        params={"column": "product_sku", "limit": 1001},
+    )
+    assert response.status_code == 422, response.text
 
 
 @pytest.mark.asyncio

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import json
+from collections.abc import Mapping
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import Date, String, case, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,10 +23,27 @@ from app.models.work_task import (
     WorkTask,
     WorkTaskStatus,
 )
+from app.services import column_values
 from app.stock.models import QualityState, Reason, StockBalance, StockTransaction
 
 from .board_row import BoardRowContext, build_board_task_row
 from .common import _to_decimal
+from .plan_progress import get_plan_progress_by_section
+
+# Передача «в пути» — отправлена, но ещё не принята получателем. В текущей
+# модели таких строк не остаётся (``transfer_send`` авто-принимает), поэтому
+# «Обзор» считает готовые к отправке строки из ``/transfers/ready``, а этот
+# набор остаётся только для ``get_sections_summary``.
+IN_FLIGHT_TRANSFER_STATUSES = frozenset(
+    {
+        TransferStatus.sent,
+        TransferStatus.partially_accepted,
+    }
+)
+
+# Задание удалённой позиции плана не является загрузкой участка: строка
+# остаётся в базе для истории, но в счётчики доски и обзора не входит.
+POSITION_NOT_DELETED = (PlanPosition.deleted_at.is_(None)) | (PlanPosition.id.is_(None))
 
 # Прямое членство задания в дневном плане — единственный источник признака
 # «занято» для режима создания плана (#301). Объявлено одним выражением, а не
@@ -49,6 +67,11 @@ _BOARD_SORT_COLUMNS: dict[str, object] = {
     "sequence": SectionPlanLine.sequence,
     "task_id": WorkTask.id,
     "remaining": SectionPlanLine.cached_remaining_quantity,
+    "planned_qty": WorkTask.planned_quantity,
+    "issued_qty": SectionPlanLine.cached_issued_quantity,
+    "completed_qty": SectionPlanLine.cached_completed_quantity,
+    "rejected_qty": SectionPlanLine.cached_rejected_quantity,
+    "transferred_qty": SectionPlanLine.cached_transferred_quantity,
     "product_sku": Product.sku,
     "status": WorkTask.status,
     "due_date": WorkTask.due_date,
@@ -69,7 +92,31 @@ _BOARD_SORT_NULLS_LAST_FIELDS = ("due_date", "dimensions")
 # не бывает NULL (server_default 0), поэтому NULLS LAST для него не нужен.
 _BOARD_SORT_DEFAULT = SortClause("remaining", "desc")
 
-DEFAULT_BOARD_LIMIT = 50
+#: Числовые колонки доски: серверное имя параметра фильтра → выражение SQL.
+#: Выражения берутся из `_BOARD_SORT_COLUMNS`, а не переписываются: фильтр и
+#: ORDER BY одной колонки обязаны читать одно и то же поле, иначе выбранное в
+#: поповере значение сузит не те строки, которые колонка сортирует. «Остаток»
+#: называется `remaining` — так же, как в сортировке: у одной величины одно
+#: серверное имя, а второе (`remaining_qty`) читалось бы как другая колонка.
+_BOARD_QTY_FILTER_COLUMNS: dict[str, object] = {
+    name: _BOARD_SORT_COLUMNS[name]
+    for name in (
+        "planned_qty",
+        "issued_qty",
+        "completed_qty",
+        "rejected_qty",
+        "transferred_qty",
+        "remaining",
+    )
+}
+
+#: Контракт фильтра по количествам для фронта. Выводится из таблицы выше:
+#: объявить параметр и не резолвить его нельзя.
+BOARD_QTY_FILTER_FIELDS = frozenset(_BOARD_QTY_FILTER_COLUMNS)
+
+# Минимальный размер страницы — 200 (#552): доска — пагинированный экран,
+# и 50 строк на ней означали «вижу только первые 50».
+DEFAULT_BOARD_LIMIT = 200
 MAX_BOARD_LIMIT = 500
 
 
@@ -82,6 +129,7 @@ def _build_section_board_query(
     search: str | None = None,
     product_sku: str | None = None,
     dimensions: str | None = None,
+    qty_filters: Mapping[str, Decimal | None] | None = None,
 ):
     """Base board query with SQL-first filters (no pagination/sort)."""
     query = select(
@@ -132,6 +180,22 @@ def _build_section_board_query(
         dims_active, dims = parse_dimensions_filter(dimensions)
         if dims_active:
             query = query.where(dimensions_match_clause(WorkTask.dimensions, dims))
+    if qty_filters:
+        # Значение параметра — то же целое, что печатает ячейка (`fmtQty`), а не
+        # сырое количество строки: дробный кэш 12.4 в колонке показывает «12»,
+        # и фильтр «12» обязан найти эту строку (ADR-0044 — список и фильтр
+        # читают один домен).
+        for column, value in qty_filters.items():
+            if value is None:
+                continue
+            expression = _BOARD_QTY_FILTER_COLUMNS.get(column)
+            if expression is None:
+                raise ValueError(
+                    f"колонка {column!r} не фильтруется по количеству"
+                )
+            query = query.where(
+                func.round(expression) == column_values.quantity_number(value)
+            )
     if search:
         search_like = f"%{search}%"
         route_op_search = exists(
@@ -189,13 +253,28 @@ async def get_section_board(
     search: str | None = None,
     product_sku: str | None = None,
     dimensions: str | None = None,
+    qty_filters: Mapping[str, Decimal] | None = None,
     sort: str | None = None,
     limit: int = DEFAULT_BOARD_LIMIT,
     offset: int = 0,
+    with_plan_progress: bool = False,
 ) -> dict:
-    """Return the section board: tasks + previous stage progress."""
+    """Return the section board: tasks + previous stage progress.
+
+    ``with_plan_progress`` добавляет ``plan_progress`` — те же две доли по
+    открытым дневным планам участка, что и на карточке «Обзора». Ручка доски
+    просит их всегда: это один компактный агрегат в том же опросе, без второго
+    тяжёлого запроса с фронта. Внутренние вызывающие (состав плана) флаг не
+    передают и лишних запросов не делают.
+    """
     limit = min(max(limit, 1), MAX_BOARD_LIMIT)
     offset = max(offset, 0)
+
+    plan_progress = None
+    if with_plan_progress:
+        plan_progress = (
+            await get_plan_progress_by_section(db, section_ids=[section_id])
+        ).get(section_id)
 
     query = _build_section_board_query(
         section_id=section_id,
@@ -205,6 +284,7 @@ async def get_section_board(
         search=search,
         product_sku=product_sku,
         dimensions=dimensions,
+        qty_filters=qty_filters,
     )
 
     count_stmt = select(func.count()).select_from(
@@ -217,49 +297,42 @@ async def get_section_board(
     rows = (await db.execute(query)).all()
 
     if not rows:
-        return {
-            "section_id": section_id,
-            "tasks": [],
-            "total": total,
-            "limit": limit,
-            "offset": offset,
-        }
+        tasks_data: list[dict] = []
+        available_operations: list[dict] = []
+    else:
+        # Справочники страницы собираются батчево одним контекстом (#293, fix
+        # N+1). Контекст строит тот же код, которым пользуется ручка задания,
+        # поэтому форму строки обе ручки берут из одной функции (ADR-0031, #319).
+        ctx = await BoardRowContext.load(
+            db,
+            tasks=[row[0] for row in rows],
+            lines=[row[1] for row in rows],
+            section_id=section_id,
+        )
 
-    # Справочники страницы собираются батчево одним контекстом (#293, fix
-    # N+1). Контекст строит тот же код, которым пользуется ручка задания,
-    # поэтому форму строки обе ручки берут из одной функции (ADR-0031, #319).
-    ctx = await BoardRowContext.load(
-        db,
-        tasks=[row[0] for row in rows],
-        lines=[row[1] for row in rows],
-        section_id=section_id,
-    )
+        # Справочник операций текущего участка для дропдауна доски.
+        available_operations = [
+            {
+                "id": op.id,
+                "operation_code": op.operation_code,
+                "operation_name": op.operation_name,
+                "is_significant": op.is_significant,
+                "icon": op.icon,
+                "icon_color": op.icon_color,
+                "group_code": op.group_code,
+            }
+            for op in ctx.section_ops
+            if op.section_id == section_id
+        ]
 
-    # Справочник операций текущего участка для дропдауна доски.
-    available_operations = [
-        {
-            "id": op.id,
-            "operation_code": op.operation_code,
-            "operation_name": op.operation_name,
-            "is_significant": op.is_significant,
-            "icon": op.icon,
-            "icon_color": op.icon_color,
-            "group_code": op.group_code,
-        }
-        for op in ctx.section_ops
-        if op.section_id == section_id
-    ]
+        # Статусы здесь НЕ синхронизируются: доска — чистое чтение. Свежесть
+        # статуса (ADR-0041, «без F5 после чужой передачи») принадлежит
+        # write-path: ``StockCommandService.record`` доводит статус до проекции
+        # в той же транзакции, что и проводка. Раньше опрос доски сам писал
+        # статусы (UPDATE + commit каждые 12 с с каждого терминала) — это и был
+        # write-on-read, который сняла эта правка.
 
-    # Статусы здесь НЕ синхронизируются: доска — чистое чтение. Свежесть
-    # статуса (ADR-0041, «без F5 после чужой передачи») принадлежит
-    # write-path: ``StockCommandService.record`` доводит статус до проекции
-    # в той же транзакции, что и проводка. Раньше опрос доски сам писал
-    # статусы (UPDATE + commit каждые 12 с с каждого терминала) — это и был
-    # write-on-read, который сняла эта правка.
-
-    tasks_data = []
-    for row in rows:
-        tasks_data.append(
+        tasks_data = [
             build_board_task_row(
                 row[0],
                 row[1],
@@ -272,9 +345,10 @@ async def get_section_board(
                 in_daily_plan=row[9],
                 ctx=ctx,
             )
-        )
+            for row in rows
+        ]
 
-    return {
+    response = {
         "section_id": section_id,
         "tasks": tasks_data,
         "available_operations": available_operations,
@@ -282,6 +356,10 @@ async def get_section_board(
         "limit": limit,
         "offset": offset,
     }
+    # Ручка доски просит агрегат всегда; остальные вызывающие его не платят.
+    if plan_progress is not None:
+        response["plan_progress"] = plan_progress.as_api()
+    return response
 
 
 #: Колонки доски, для которых сервер отдаёт справочник значений (#211).
@@ -293,7 +371,12 @@ async def get_section_board(
 #: сравнивает фильтр доски и по которому идёт её сортировка (#286). Вход
 #: трансформирующего этапа (`input_dimensions`) в колонку не протекает: его
 #: раскрой «вход → выходы» несёт колонка «Операция» (ADR-0058, ADR-0063).
-BOARD_COLUMN_VALUE_FIELDS: frozenset[str] = frozenset({"product_sku", "dimensions"})
+#:
+#: Количества (#547) объявлены таблицей фильтров: справочник отдаёт их целыми,
+#: как печатает `fmtQty`, и тем же выражением, по которому фильтрует доска.
+BOARD_COLUMN_VALUE_FIELDS: frozenset[str] = frozenset(
+    {"product_sku", "dimensions", *BOARD_QTY_FILTER_FIELDS}
+)
 
 
 def _board_value_expression(column: str):
@@ -308,6 +391,11 @@ def _board_value_expression(column: str):
         )
     if column == "dimensions":
         return WorkTask.dimensions
+    qty_expression = _BOARD_QTY_FILTER_COLUMNS.get(column)
+    if qty_expression is not None:
+        # Округление здесь, а не только в рендере: `DISTINCT` по сырым 12.0 и
+        # 12.4 дал бы два значения, которые ячейка печатает одинаково.
+        return func.round(qty_expression)
     return None
 
 
@@ -322,18 +410,19 @@ async def get_section_board_column_values(
     search: str | None = None,
     product_sku: str | None = None,
     dimensions: str | None = None,
+    qty_filters: Mapping[str, Decimal | None] | None = None,
     limit: int = DEFAULT_BOARD_LIMIT,
 ) -> dict:
     """Различные значения серверной колонки доски под текущими фильтрами.
 
     Фильтр САМОЙ колонки не применяется: список не должен схлопываться к уже
     выбранному значению. Прочие фильтры (окно дат, статус, поиск, соседняя
-    колонка) сохраняются — справочник живёт в тех же границах, что и доска.
+    колонка, другое количество) сохраняются — справочник живёт в тех же
+    границах, что и доска.
     """
     value_expr = _board_value_expression(column)
     if value_expr is None:
         raise ValueError(f"колонка {column!r} не отдаёт справочник значений")
-    limit = min(max(limit, 1), MAX_BOARD_LIMIT)
     query = _build_section_board_query(
         section_id=section_id,
         date_from=date_from,
@@ -342,39 +431,38 @@ async def get_section_board_column_values(
         search=search,
         product_sku=None if column == "product_sku" else product_sku,
         dimensions=None if column == "dimensions" else dimensions,
+        qty_filters={
+            name: value
+            for name, value in (qty_filters or {}).items()
+            if name != column
+        },
     )
-    stmt = (
-        query.with_only_columns(value_expr, maintain_column_froms=True)
-        .order_by(None)
-        .distinct()
-        # «—» (безразмерные) — всегда первой строкой списка: безразмерное
-        # значение хранится и как SQL `NULL`, и как JSON `null`, а их
-        # натуральный порядок в Postgres разный (SQL NULL — в конец при ASC).
-        .order_by(value_expr.nulls_first())
-        .limit(limit + 1)
+    # Общий справочник (#538): ``values`` — срез, ``total`` — сколько значений
+    # до нарезки, поэтому поповер печатает «показаны первые N из M», а не
+    # молчит об обрезке.
+    effective_limit = min(
+        max(limit, 1), column_values.MAX_COLUMN_VALUES_LIMIT
     )
-    rows = (await db.execute(stmt)).scalars().all()
-    if column == "dimensions":
+    values = await column_values.get_column_values(
+        db,
+        stmt=query,
+        value_expr=value_expr,
+        limit=effective_limit,
         # Габарит уезжает в параметр фильтра JSON-строкой — в том же виде, что
         # собирает страничный список поповера: `{"length_mm":2700}`, у
         # безразмерных — `null` (отдельное выбираемое значение, «—»).
-        # Безразмерные хранятся и как SQL `NULL`, и как JSON `null`: для
-        # `DISTINCT` это разные значения, для оператора — одно «—», поэтому
-        # сличаем уже сериализованные строки.
-        values = list(
-            dict.fromkeys(
-                json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-                for value in rows
+        # Количества печатаются целыми, как `fmtQty` в ячейке.
+        render=(
+            column_values.json_value
+            if column == "dimensions"
+            else (
+                column_values.quantity_value
+                if column in BOARD_QTY_FILTER_FIELDS
+                else column_values.text_value
             )
-        )[:limit]
-    else:
-        values = [value for value in rows[:limit] if value is not None]
-    return {
-        "column": column,
-        "values": values,
-        "limit": limit,
-        "truncated": len(rows) > limit,
-    }
+        ),
+    )
+    return {"column": column, "limit": effective_limit, **values}
 
 
 async def get_sections_summary(db: AsyncSession) -> dict:
@@ -403,7 +491,7 @@ async def get_sections_summary(db: AsyncSession) -> dict:
             .outerjoin(PlanPosition, SectionPlanLine.plan_position_id == PlanPosition.id)
             .where(
                 WorkTask.status.notin_(CLOSED_WORK_TASK_STATUSES),
-                (PlanPosition.deleted_at.is_(None)) | (PlanPosition.id.is_(None)),
+                POSITION_NOT_DELETED,
             )
             .group_by(WorkTask.section_id)
         )
@@ -419,7 +507,7 @@ async def get_sections_summary(db: AsyncSession) -> dict:
             .outerjoin(PlanPosition, SectionPlanLine.plan_position_id == PlanPosition.id)
             .where(
                 WorkTask.status.in_(RESOLVED_WORK_TASK_STATUSES),
-                (PlanPosition.deleted_at.is_(None)) | (PlanPosition.id.is_(None)),
+                POSITION_NOT_DELETED,
             )
             .group_by(WorkTask.section_id)
         )
@@ -434,7 +522,7 @@ async def get_sections_summary(db: AsyncSession) -> dict:
                 Transfer.to_section_id.label("section_id"),
                 func.count(Transfer.id).label("incoming_transfers_count"),
             )
-            .where(Transfer.status.in_([TransferStatus.sent, TransferStatus.partially_accepted]))
+            .where(Transfer.status.in_(IN_FLIGHT_TRANSFER_STATUSES))
             .group_by(Transfer.to_section_id)
         )
     ).all()

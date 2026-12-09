@@ -190,6 +190,21 @@ class PlanPosition(Base):
     )
     route_assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     route_manual_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Материализованный итог резолва «Маршрута» (#548): ячейка, справочник
+    # значений, фильтр `route_name` и сортировка `route` читают ровно это.
+    # `route_id` остаётся входом резолва (явное назначение / назначение
+    # импорта) и не перетирается подобранным маршрутом.
+    #
+    # `route_resolved_at IS NULL` — строка ещё не материализована (бэкфилл
+    # 092, прямой INSERT в тестах, демо-сид): читатели падают обратно на
+    # сохранённое `route_id`, как до #548. «Маршрут не подобран» — это
+    # заполненный `route_resolved_at` при пустых id и имени, иначе NULL нельзя
+    # отличить от «ещё не считали» и старый route_id переживёт смену правил.
+    route_resolved_id: Mapped[int | None] = mapped_column(
+        ForeignKey("production_routes.id", ondelete="SET NULL"), nullable=True
+    )
+    route_resolved_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    route_resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[PlanPositionStatus] = mapped_column(Enum(PlanPositionStatus, name="plan_position_status"), nullable=False)
     validation_status: Mapped[PlanPositionValidationStatus] = mapped_column(
         Enum(PlanPositionValidationStatus, name="plan_position_validation_status"),
@@ -222,6 +237,9 @@ class PlanPosition(Base):
         # list_plans / section_totals: агрегаты по плану шли seq scan'ом на
         # каждый план (2 скана × N планов, #291).
         Index("ix_plan_positions_production_plan_id", "production_plan_id"),
+        # Удаление маршрута обнуляет материализованный резолв (FK SET NULL);
+        # без индекса это seq scan по позициям.
+        Index("ix_plan_positions_route_resolved_id", "route_resolved_id"),
     )
 
 

@@ -21,6 +21,7 @@ from .queries import (
     list_entity_attachments,
     list_entity_comments,
 )
+from .queries_overview import get_plant_overview
 
 __all__ = [
     "BOARD_COLUMN_VALUE_FIELDS",
@@ -33,6 +34,7 @@ __all__ = [
     "defect_decide",
     "final_release",
     "get_defect_details",
+    "get_plant_overview",
     "get_rework_details",
     "get_route_stage_aggregates_for_plan_position",
     "get_section_board",

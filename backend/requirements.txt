@@ -3,21 +3,21 @@ uvicorn[standard]>=0.54.0
 sqlalchemy[asyncio]>=2.0.23
 asyncpg>=0.29.0
 alembic>=1.13.0
-pydantic>=2.5.0
+pydantic>=2.14.3
 pydantic-settings>=2.16.2
-structlog>=26.0.0
+structlog>=26.1.0
 python-jose[cryptography]>=3.5.0
-python-multipart>=0.0.6
+python-multipart>=0.0.34
 httpx>=0.28.1
 # Прямой импорт в app/api/backups.py (anyio.open_file) — объявляем явно:
 # транзитивно приходит из FastAPI/Starlette, но прямой импорт не должен на это опираться.
-anyio>=4.0
+anyio>=4.16.0
 python-dateutil>=4.0.0
 openpyxl>=3.1.0
 python-calamine>=0.1.0
 pytest>=9.2.0
 pytest-asyncio>=1.4.0
 bcrypt<5
-email-validator>=2.0.0
+email-validator>=2.4.0
 pytest-xdist>=3.8.0
 pytest-testmon>=2.3.0

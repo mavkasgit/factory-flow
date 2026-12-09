@@ -180,3 +180,41 @@ describe("gotoRoute", () => {
     expect(waitForRoute).toHaveBeenCalledWith(ARRIVAL_BUDGET_MS);
   });
 });
+
+/**
+ * Новые маршруты `arriveAtRoute` (`ui-helpers.ts`): `/planning` и `/execution`.
+ *
+ * Сама карта заголовков живёт в `ui-helpers.ts` и полнота её — `Record<RouteUrl,
+ * string>` (проверяет `typecheck:e2e`), а фактические тексты заголовков («План»,
+ * «Контроль выполнения» — `<h1 className="page-title">` страниц) доказывает
+ * живой прогон спеки-потребителя. Здесь же — механика перехода на эти URL:
+ * `gotoRoute` маршрутонезависим, но кейс ровно на них не даёт снова увести
+ * какой-то URL в обходной `page.goto`.
+ */
+describe("gotoRoute: маршруты /planning и /execution", () => {
+  it.each(["/planning", "/execution"])("%s: документ сменился — один переход", async (url) => {
+    const { page, gotoUrls } = fakePage({ origins: [1, 2] });
+    const waitForRoute = vi.fn(async () => true);
+
+    await gotoRoute(page, url, { waitForRoute });
+
+    expect(gotoUrls).toEqual([url]);
+    expect(waitForRoute).toHaveBeenCalledTimes(1);
+    expect(waitForRoute).toHaveBeenCalledWith(ARRIVAL_BUDGET_MS);
+  });
+
+  it.each(["/planning", "/execution"])(
+    "%s: документ не сменился — переход повторяется, маршрут ждём во втором заходе",
+    async (url) => {
+      // попытка 1: before=1, after=1 (тот же документ); попытка 2: before=1, after=2
+      const { page, gotoUrls } = fakePage({ origins: [1, 1, 1, 2] });
+      const waitForRoute = vi.fn(async () => true);
+
+      await gotoRoute(page, url, { waitForRoute });
+
+      expect(gotoUrls).toEqual([url, url]);
+      expect(waitForRoute).toHaveBeenCalledTimes(1);
+      expect(waitForRoute).toHaveBeenCalledWith(RENAVIGATE_BUDGET_MS);
+    },
+  );
+});

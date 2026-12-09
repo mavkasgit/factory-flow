@@ -44,7 +44,7 @@ def build_plant_config() -> PlantConfig:
         COLOR_TOKENS,
         HANGER_ROUNDING_RULE,
         PAIRED_PROCESSING_VALUE,
-        STANDART_PROCESSING_VALUE,
+        STANDARD_PROCESSING_VALUE,
         VALIDATION_ERROR_MESSAGES,
     )
     from app.seeds.route_rule_profiles import ROUTE_RULE_PROFILES
@@ -61,7 +61,7 @@ def build_plant_config() -> PlantConfig:
     hanger_rounding = HangerRoundingRule.model_validate(HANGER_ROUNDING_RULE)
     processing_flags = ProcessingFlags(
         paired=PAIRED_PROCESSING_VALUE,
-        standart=STANDART_PROCESSING_VALUE,
+        standard=STANDARD_PROCESSING_VALUE,
     )
     sections = [SectionDef.model_validate(d) for d in SECTIONS_DATA]
     ops = _convert_section_ops(SECTION_OPS)

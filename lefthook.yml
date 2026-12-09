@@ -33,6 +33,27 @@ pre-commit:
     docs-links:
       glob: "*.md"
       run: npm run check:docs
+    typos:
+      # Весь корпус, а не staged-файлы: прогон 0,3 с (2026-12-01), а гейт и
+      # pre-push всё равно проверяют дерево целиком — расхождения «в хуке
+      # чисто, в гейте красно» не возникает. Только латиница; allowlist с
+      # причиной на запись — `_typos.toml`. Сети не требует: бинарь из mise.
+      run: typos
+
+commit-msg:
+  commands:
+    conventional:
+      # Conventional Commits проверяются до появления коммита: формат — правило
+      # AGENTS.md («Конвенции»), здесь ускоритель обратной связи, а не источник
+      # правды. Правила — commitlint.config.mjs, инструмент — пин в mise.toml.
+      #
+      # Merge-коммиты пропускаются: локальный `git merge` пишет «Merge branch …»,
+      # а авто-мерж GitHub не должен упираться в формат сообщения. `skip` смотрит
+      # на MERGE_HEAD, ручной `--no-verify` остаётся аварийным выходом человека.
+      skip:
+        - merge
+        - rebase
+      run: mise exec -- commitlint --edit {1}
 
 pre-push:
   commands:
@@ -43,8 +64,13 @@ pre-push:
       # а не флаг. `--optional`: в клоне без соседнего `../hrms` проверка
       # пропускается с сообщением, иначе хук блокировал бы любой push.
       run: node scripts/verify-sync.mjs --other ../hrms --baseline scripts/sync-baseline.json --optional
-    gate-fast:
-      # Слот машинного семафора: на занятой машине push подождёт, но хук не
-      # валит — `--on-timeout run` запускает проверку без слота. Хук остаётся
-      # удобством, поэтому отказ ждать (код 75) здесь был бы неправдой.
-      run: node scripts/heavy.mjs --timeout 300 --on-timeout run -- npm run gate:fast
+    local-gate:
+      # Основной гейт KTM. Смотрит `git diff origin/main...HEAD` и запускает
+      # только шаги затронутой зоны: docs -> документация, backend -> pytest,
+      # frontend -> vitest/build, конфиги/обе зоны -> полный `npm run gate`.
+      # Слоты `heavy` берёт сам gate на тяжёлых шагах.
+      #
+      # stdin нужен, чтобы отличить push ветки от push тега/удаления.
+      # Обход (`--no-verify`, `LEFTHOOK=0`) агенту запрещён — AGENTS.md.
+      run: node scripts/ci/pre-push-gate.mjs
+      use_stdin: true

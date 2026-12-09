@@ -14,8 +14,9 @@ npm run dev                    # Postgres + migrate + backend :8012 + frontend :
 npm run db:makemigrate -- "…"  # Новая миграция Alembic
 npm run db:migrate             # Применить миграции
 npm run db:seed                # Справочники (участки, маршруты, шаблоны импорта)
-npm run db:seed:packing-demo   # Демо-доска «Участков»: два набора планов (упаковочный + «План подготовительного участка») на шести участках, парные артикулы, их непарный вариант и незакрытые позиции + дневные планы
+npm run db:seed:packing-demo   # Демо-доска «Участков»: три плана (упаковочный, подготовительный, ламинации) на семи участках, пред-сид сырья и готовой продукции, парные артикулы, их непарный вариант и незакрытые позиции + дневные планы
 npm run db:snapshot -- dump <label> / restore <name>   # Слепок dev-БД в data/backups/snapshots
+npm run db:sql -- "select …"       # SQL к dev-БД (DSN из .env.dev), одна команда за вызов
 npm run imports:sweep        # Ручная уборка сирот в imports/ (файлы без строки import_files старше порога 24ч; фоновый планировщик выключен на e2e — .env.e2e)
 npm run test:pytest            # Тесты backend (параллельно, дефолт; slow пропускаются)
 npm run test:pytest:full       # Полный прогон в один поток
@@ -27,8 +28,13 @@ npm run doctor                 # Предпроверка дерева: GO/NO-GO
 npm run gate:fast              # Быстрые шаги гейта (в CI зовут `npm run gate -- --strict`)
 npm run gate                   # gate:fast + тесты backend и frontend
 npm run bundle:update          # Осознанно поднять порог начального пакета (шаг frontend-build)
-npm run prove-checks           # Показать, что каждый шаг гейта умеет падать (красный ход, #357)
+npm run prove-checks           # Показать, что каждый шаг гейта умеет падать (красный ход, #357); read-only
+npm run prove-checks -- --record  # То же + обновить даты в журнале доказательств (осознанно)
 npm run verify:sync            # Сверка shared-файлов из scripts/sync-manifest.json с ../hrms (baseline + known)
+npm run docs:reviews           # HTML-обзоры каталога в data/reviews: изображения, спорные алиасы и чертежи, реестр исключений ОСВ, нерешённые вопросы
+npm run docs:reviews:check     # Проверки обзоров: разметка ↔ карточка ↔ storage, граф алиасов, реестр ↔ каталог (exit 1)
+npm run docs:reviews:aliases   # Только страница спорных алиасов и чертежей (alias-review.html)
+npm run docs:reviews:lengths   # Только страница нерешённых вопросов: чертёж, длины и спорное место по артикулу
 ```
 
 Порты dev: Postgres `5440`, backend `8012`, frontend `5172`.
@@ -42,6 +48,27 @@ frontend стенд **не имеет** — [`frontend/scripts/run-e2e.mjs`](fro
 прошлого прогона не может сорвать следующий. Прогон против уже поднятого
 стека — `PW_REUSE_STACK=1` вместе с `E2E_API_URL`/`PLAYWRIGHT_TEST_BASE_URL`
 (тогда обёртка их не трогает).
+
+### Свои node_modules и codegraph-индекс в worktree
+
+`node_modules` в worktree — свой, не junction на основное дерево: общий каталог
+переписывается установкой из соседнего worktree, а гейт на время установки теряет
+`.bin/tsc` и краснеет на зелёном коде (#530). `node scripts/worktree-setup.mjs` —
+он же `npm run setup` и setup-хук Orca из [`orca.yaml`](orca.yaml) — снимает
+связь, ставит зависимости внутри worktree и строит локальный `.codegraph`.
+Индекс в git не идёт, поэтому в новом worktree его нет и `--strict` краснеет по
+делу (#359). До первого гейта — `npm run doctor`: он называет и общие
+зависимости, и отсутствующий индекс.
+
+В linked worktree перед коммитом/пушем задай `KTM_WORKTREE`, иначе `guard-tree`
+даёт NO-GO (в основном дереве это явный no-op):
+`$env:KTM_WORKTREE = (git rev-parse --show-toplevel).Trim()`.
+
+Worktree с `node_modules`-junction (и pnpm) Vitest резолвит по реальному пути
+вне корня работы. `realpathSync` для этого уже включён в
+[`frontend/vitest.config.ts`](frontend/vitest.config.ts) — локальные шимы в PR
+не добавлять: если frontend-тесты не стартуют, проверь конфиг, а не копируй
+патч из другого worktree.
 
 ### Стенды: e2e агент запускает сам, devstack — в открытом терминале через Orca
 
@@ -64,13 +91,26 @@ frontend стенд **не имеет** — [`frontend/scripts/run-e2e.mjs`](fro
 2. Проверить оба чека: backend `http://127.0.0.1:8012/api/health` и frontend
    через прокси `http://127.0.0.1:5172/api/health`.
 3. Если в ответе менялись файлы backend/frontend или чек не зелёный —
-   отправить в тот же терминал `npm run devrestart`
-   (`orca terminal send --terminal <handle> --text "npm run devrestart" --enter`)
-   и дождаться обоих health-чеков.
+   сначала прочитать экран терминала (`orca terminal read … --screen`).
+   Терминал держит `npm run dev` на переднем плане: отправленный в него текст
+   уходит в npm/Vite, а не в приглашение оболочки (Vite читает клавиши
+   `r`/`q`). Дальше по состоянию:
+   - в логе `WatchFiles detected changes … Reloading` и HMR, оба чека зелёные —
+     стек уже подхватил правку, перезапуск не нужен;
+   - dev не запущен, на экране приглашение (`PS>`/`$`) — отправить
+     `npm run devrestart` и дождаться обоих health-чеков;
+   - иначе — в живой процесс не печатать: попросить пользователя перезапустить
+     стенд в его терминале.
 4. Если открытого терминала нет — не поднимать стек самому: попросить
    пользователя открыть терминал в Orca одной строкой.
 5. Отвечать только после зелёных чеков. Если код не менялся и стенд жив — не
    трогать.
+
+Раздел не открылся или увёл на `/login` — dev использует **аварийный вход**
+(Break Glass), а не OIDC: логин и пароль лежат в `.env.dev` (`BREAK_GLASS_USER` /
+`BREAK_GLASS_PASSWORD`, шаблон — `.env.example`). Пароль в документацию не
+переносится: `.env.dev` — источник правды, а значение в доке читалось бы как
+дефолт.
 
 e2e и backend-тесты агент запускает сам: `npm --prefix frontend run test:e2e:ui`
 (клон своей БД, слот семафора) и изолированный pytest — чужих портов они не
@@ -128,9 +168,42 @@ backend-профиль и скрипты профилей. Сверка — `npm
 
 - Каждый прогон идёт через launcher `scripts/test-run.ps1`: он создаёт свою БД `ktm2000_test_<runid>` и в `finally` дропает только её. Параллельные прогоны не видят и не удаляют чужие БД.
 - При нескольких параллельных агентах задавайте `PYTEST_NUM_WORKERS` (например `4`): иначе каждый `-n auto` захватит все ядра и машина перестанет отвечать. Слот heavy сериализует целые прогоны, но не воркеры внутри прогона.
+- Тестовый Postgres поднят с `max_locks_per_transaction=256` (`infra/compose/docker-compose.test.yml`). Если прогон всё равно падает с `out of shared memory` — это соседние агенты: повторите с `PYTEST_NUM_WORKERS=2`, не отключая тесты.
 - Отдельный тест — через launcher (изолированная БД): `npm run test:pytest -- -k shopflow`.
 - Отладка без изоляции (serial, общая статичная БД, только отладка): `cd backend && python -m pytest tests/test_shopfloor_api.py::test_name -v`.
 - `test:db:down` из тестовых launcher'ов не использовать.
+
+## Локальный гейт — источник правды
+
+GitHub Actions — фоновый второй взгляд. Готовность изменения определяет локальный
+гейт: `pre-commit` по staged-файлам и умный `pre-push`
+([`scripts/ci/pre-push-gate.mjs`](scripts/ci/pre-push-gate.mjs)). Branch protection
+`main` больше не требует PR и required checks — только запрет force-push и удаления.
+
+- `pre-commit`: ruff, eslint, typos, docs-links, guard-tree по staged-файлам.
+- `commit-msg`: `commitlint` — Conventional Commits до появления коммита;
+  merge-коммиты пропускаются.
+- `pre-push`: `git diff origin/main...HEAD` → скоуп `docs` / `backend` / `frontend` /
+  `full`; запускаются только шаги этого скоупа через
+  `npm run gate -- --only=… --strict`. Неизвестный путь, конфиги, обе зоны и
+  отсутствие базы — полный `npm run gate`.
+- **Мелкий фикс:** коммит в `main`, `git push` — pre-push прогоняет затронутый
+  скоуп. Ветка и PR не нужны.
+- **Глубокая работа:** локальная ветка или отдельный worktree; перед merge в
+  `main` — полный `npm run gate -- --strict`, затем merge и push.
+- **Агенту запрещены** `git commit --no-verify`, `git push --no-verify`,
+  `LEFTHOOK=0` и любой обход хуков. Задача не готова, пока exit code гейта не `0`.
+  Красный хук — задача, а не помеха; отключать правило или ослаблять порог нельзя.
+- `e2e` в pre-push не входит: отдельный стенд и слот, запускается
+  `npm run gate:e2e` перед релизом.
+- Уборка веток: `git branch --merged main` не ловит патч-эквиваленты, перенесённые
+  под другими SHA. Перед удалением «неслитой» ветки сверь
+  `git cherry -v main <ветка>`: строки `-` означают, что патч уже в `main`.
+  Проверь также, не висит ли за веткой открытый тикет, — и только потом удаляй.
+
+Детали, замеры времени и таблица скоупов →
+[`docs/quality/gates.md`](docs/quality/gates.md); хуки и политика пропуска →
+[`docs/quality/hooks.md`](docs/quality/hooks.md).
 
 ## Тяжёлые команды — через семафор `heavy`
 
@@ -138,15 +211,32 @@ backend-профиль и скрипты профилей. Сверка — `npm
 
 - Тесты, типы, линтеры и сборки запускать **только через задачи**: `npm run gate`, `npm run test:pytest`, `npm run test:scripts`, `npm run --prefix frontend run typecheck|lint|test|build`. Они уже обёрнуты (включая шаг `ruff` гейта), отдельно `heavy` звать не нужно.
 - Голая тяжёлая команда без задачи — только `node scripts/heavy.mjs -- <команда>` (так же в скриптах и хуках).
-- Хук `pre-push` берёт слот с `--timeout 300 --on-timeout run`: занятая машина замедляет хук, но не валит его. `pre-commit` слот не берёт — там быстрые проверки по staged-файлам.
+- Хук `pre-push` зовёт `scripts/ci/pre-push-gate.mjs`; тяжёлые шаги берут слот `heavy` по отдельности, поэтому на занятой машине push ждёт слот. `pre-commit` слот не берёт — там быстрые проверки по staged-файлам.
 - Кто держит слоты: `node scripts/heavy.mjs --status`. Пул `default` — тесты, типы, линтеры, сборки; стенды Playwright считаются тем же ядром отдельно (`frontend/e2e/run-slots.mjs`, каталог `E2E_SEMAPHORE_DIR`, лимит `E2E_MAX_PARALLEL_RUNS`).
 - Настройки: `HEAVY_SLOTS` (по умолчанию четверть ядер), `HEAVY_DIR`, `HEAVY_POOL` (по умолчанию `default`), `HEAVY_TIMEOUT` (секунды), `HEAVY_ON_TIMEOUT` (`fail`/`run`), `HEAVY_LOG` (JSON-строка на ожидание). Вложенный вызов того же пула видит `HEAVY_HELD` и очередь не берёт; занятый слот называет `HEAVY_SLOT`.
 - В CI (`CI` задан и не равен `0`/`false`; пустая строка — тоже «локальная машина») очередь пропускается.
 
 ## Разведка
 
-- Поиск кода и символов — **CodeGraph**, когда в сессии есть `codegraph_explore` (MCP подключён, строка 97). Инструмента нет — работайте обычным поиском по файлам, это полноценная замена для точечных вопросов; CodeGraph выигрывает на кросс-файловых разведках («кто вызывает», «что тянет»), а не на поиске строки.
+- Кросс-файловый вопрос («кто читает поле», «что тянет модуль») — один вызов
+  CodeGraph `tools["codegraph"].codegraph_codegraph_explore` с именами 1–3
+  символов или файлов: он возвращает исходник и путь вызовов. Широкий
+  свободный вопрос отдаёт десятки символов обрезками и всё равно тянет Read.
+  Grep/read — для точечной строки или когда инструмента нет в сессии.
 - Внешние best practices — **Exa MCP** (`web_search_exa` / `web_search`).
+- Файлы с кириллицей читать `read`/`grep`, а не через shell: `Select-String` и
+  `Get-Content` печатают cp866-кракозябры. Без shell не обойтись —
+  `mise run sh -- "<команда>"` (или `… | Out-File -Encoding utf8 tmp; Get-Content
+  -Encoding utf8 tmp`). Остальное машинное окружение — toolchain и версии CLI,
+  профиль PowerShell, обновление инструментов — `../harness/docs/INDEX.md`
+  §«Операционные ветки» (mise → `stack/toolchain.md` §7; профиль и глобальный
+  mise-конфиг генерируются harness).
+- Сложная команда в shell (`python -c`, вложенные кавычки, `rg` с флагами, `$_`,
+  here-string) — не изобретать на ходу: `../harness/docs/stack/shell-grammar.md`.
+  Длинный вызов кладётся в `.ps1`/`.mjs` и запускается файлом.
+- Ретро и разбор сессий: логи — `~/.local/share/opencode/opencode.db`, готовый
+  дамп — `../harness/scripts/agents/session-dump.mjs`. Ответы на `question` лежат
+  в `session_part.state.content`, финальные тексты — в `session_part` `type='text'`.
 - Полная матрица MCP → [`docs/agent-registry.md`](docs/agent-registry.md).
 - После значимых правок кода: `npx @colbymchenry/codegraph sync`. Индекс стареет незаметно — ответы по коду, изменённому после последнего `sync`, берутся из устаревшей выдачи, и это выглядит как правда. Сверить возраст: индекс лежит в `.codegraph/codegraph.db`, если он старше последнего коммита — `sync` ещё не делали.
 - Индекс CodeGraph локальный и не в git (`.codegraph/` в `.gitignore`), поэтому на новой машине/клоне — один раз `npx @colbymchenry/codegraph init -y`, и только потом `sync`. `sync` не инициализирует: без индекса он падает с `CodeGraph not initialized`.
@@ -176,19 +266,17 @@ backend-профиль и скрипты профилей. Сверка — `npm
 
 ## Стандарты кода
 
-1. Edge cases — валидация, ошибки, крайние случаи; без placeholders.
-2. Backend — только `AsyncSession`.
-3. Frontend — FSD, без cross-imports между features.
-4. Коммиты — conventional commits на русском (`feat: …`, `fix: …`).
-5. Stock ledger — `StockTransaction` единый источник правды; детали → `docs/project-overview.md`.
-6. Transfer ↔ StockTransaction integrity — `assert_no_invariants_violations` в тестах.
-7. Тесты, которые трогают БД, берут сессию у Cleaner'а пакета (`async with cleaner.session() as db` либо фикстуры `session`/`client`) и **не открывают транзакцию руками** для изоляции: стратегии и guard → [`backend/tests/AGENTS.md`](backend/tests/AGENTS.md), решение → [ADR-0072](docs/adr/0072-izolyaciyu-testovoy-bd-derzhit-cleaner.md). Исключение — миграционные пакеты (`test_migrations.py`, `test_hanger_norm_key_migration_218.py`): они гоняют alembic на своей базе `ktm_mig_*` и открывают транзакции сами, это роль `ScratchDatabase`, а не изоляция теста.
+Правила, по которым ревьюер проверяет диф, — в
+[`CODING_STANDARDS.md`](CODING_STANDARDS.md): FSD, `AsyncSession`, ledger,
+изоляция тестов, коммиты и операторские тексты. Реализатору достаточно
+разделов `backend/AGENTS.md` и `frontend/AGENTS.md`; полный список — у ревью.
 
 ## Документация (указатели)
 
 | Файл | Содержание |
 |------|------------|
 | [`docs/context-index.md`](docs/context-index.md) | Карта всей документации |
+| [`CODING_STANDARDS.md`](CODING_STANDARDS.md) | **Стандарты для ревью**: FSD, ledger, тесты, коммиты, операторские тексты |
 | [`docs/project-overview.md`](docs/project-overview.md) | Архитектура, домен, UI-модули |
 | [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md) | Установка с нуля |
 | [`docs/testing-guide.md`](docs/testing-guide.md) | Маршрутизатор тестирования |
@@ -198,9 +286,11 @@ backend-профиль и скрипты профилей. Сверка — `npm
 | [`frontend/e2e/AGENTS.md`](frontend/e2e/AGENTS.md) | **Канон E2E** (Playwright) |
 | [`docs/agent-registry.md`](docs/agent-registry.md) | Порты, MCP-матрица |
 | [`docs/quality/gates.md`](docs/quality/gates.md) | **Карта гейтов**: шаг → что ловит → чем доказан красный ход |
+| [`docs/deployment.md`](docs/deployment.md#изменения-прод-данных-версии-допосле) | **Версии до/после** для правок прод-данных и каталога: `<label>`, `meta.json`, порядок, откат; чек-лист — [`docs/quality/changesets.md`](docs/quality/changesets.md) |
 | [`docs/toolchain.md`](docs/toolchain.md) | Тулчейн: генерируется из `tools.json`, дрейф ловит `check:registry` |
 | [`docs/ekranchik-catalog-sync.md`](docs/ekranchik-catalog-sync.md) | Синк каталога из прода: «Экранчик» и dev-БД + storage (`npm run verify:ekranchik` / `sync:ekranchik`) |
 | [`docs/catalog/ktm-profile-register.md`](docs/catalog/ktm-profile-register.md) | **Реестр профилей**: строка на артикул, данные прод-БД, фото, связи, уверенность; `npm run docs:profiles` |
+| [`docs/catalog/prod-changes.md`](docs/catalog/prod-changes.md) | **Журнал правок прод-данных**: метка, что, почему, бэкап «до/после», откат (артефакты — `data/storage-prod/backups/changesets/`) |
 
 ## Логи контейнеров
 

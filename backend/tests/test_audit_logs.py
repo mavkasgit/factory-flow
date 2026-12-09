@@ -207,6 +207,36 @@ async def test_audit_logs_filter_product_sku_across_pages(client, session) -> No
 
 
 @pytest.mark.asyncio
+async def test_audit_logs_limit_accepts_page_minimum(client, session) -> None:
+    """Минимальный размер страницы — 200, потолок — 500 (#552).
+
+    Прежний потолок `le=100` отбивал `422` запрос самого экрана журнала:
+    хук пагинации шлёт `limit=200`. Потолок поднят до 500 — выбор размера
+    журнала снова общий `[200, 500]`; выше — отказ, а не молчаливое урезание.
+    """
+    await session.execute(AuditLog.__table__.delete())
+    await session.commit()
+
+    for i in range(3):
+        session.add(AuditLog(
+            status="success",
+            title=f"Limit event {i}",
+            message="Проверка потолка страницы",
+        ))
+    await session.commit()
+
+    accepted = await client.get("/api/audit-logs?limit=200")
+    assert accepted.status_code == 200, accepted.text
+    assert len(accepted.json()["items"]) == 3
+
+    accepted_max = await client.get("/api/audit-logs?limit=500")
+    assert accepted_max.status_code == 200, accepted_max.text
+
+    rejected = await client.get("/api/audit-logs?limit=501")
+    assert rejected.status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_audit_logs_sort_by_section_name(client, session) -> None:
     await session.execute(AuditLog.__table__.delete())
     await session.commit()

@@ -18,13 +18,13 @@ export function HangerLineCell({
   render,
 }: {
   lines: readonly HangerLengthLine[];
-  render: (line: HangerLengthLine) => React.ReactNode;
+  render: (line: HangerLengthLine, index: number) => React.ReactNode;
 }) {
   return (
     <td className="px-4 py-0 align-top">
       {lines.map((line, index) => (
         <div key={line.lengthMm ?? `без-длины-${index}`} className={LINE_CLASS}>
-          {render(line)}
+          {render(line, index)}
         </div>
       ))}
     </td>

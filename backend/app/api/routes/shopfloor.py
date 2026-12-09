@@ -35,9 +35,11 @@ from app.models.work_task import WorkTask
 from app.seeds.canon.dependencies import get_plant_config
 from app.seeds.canon.models import PlantConfig
 from app.services.audit_log_service import log_action
+from app.services.shopfloor.board_row import SectionBoardTaskOut
 from app.services.shopfloor.common import _require_mutable_task
 from app.services.shopfloor.operations_skipped import skip_stage
 from app.services.shopfloor.operations_tasks import return_remainder_to_stock
+from app.services.shopfloor.queries_sections import DEFAULT_BOARD_LIMIT, MAX_BOARD_LIMIT
 from app.services.shopfloor_service import (
     BOARD_COLUMN_VALUE_FIELDS,
     add_defect_item,
@@ -48,6 +50,7 @@ from app.services.shopfloor_service import (
     defect_decide,
     final_release,
     get_defect_details,
+    get_plant_overview,
     get_rework_details,
     get_route_stage_aggregates_for_plan_position,
     get_section_board,
@@ -960,6 +963,111 @@ async def prepare_task(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class SectionPlanProgressOut(BaseModel):
+    """Две доли открытых планов участка: задания и штуки."""
+
+    open_plans: int
+    items_total: int
+    items_done: int
+    items_cancelled: int
+    done_percent: int
+    quantity_total: str
+    quantity_done: str
+    quantity_done_percent: int
+
+
+class PlantOverviewTotalsOut(SectionPlanProgressOut):
+    """Итог по заводу: открытые планы, их задания и передачи к отправке."""
+
+    in_progress_tasks: int
+    waiting_tasks: int
+    off_plan_tasks: int
+    off_plan_quantity: str
+    transfers_ready: int
+    transfer_pairs_count: int
+
+
+class PlantOverviewTopTaskOut(BaseModel):
+    """Крупнейшая позиция открытого плана участка: артикул и штуки."""
+
+    task_id: int
+    product_sku: str
+    planned_quantity: str
+    completed_quantity: str
+
+
+class PlantOverviewSectionOut(SectionPlanProgressOut):
+    """Карточка производственного участка."""
+
+    section_id: int
+    section_code: str
+    section_name: str
+    sort_order: int
+    icon: str | None
+    icon_color: str | None
+    in_progress_tasks: int
+    waiting_tasks: int
+    off_plan_tasks: int
+    off_plan_quantity: str
+    incoming_transfers: int
+    top_tasks: list[PlantOverviewTopTaskOut] = []
+
+
+class PlantOverviewTransferPairOut(BaseModel):
+    """Пара «откуда → куда» с числом передач, готовых к отправке."""
+
+    from_section_id: int
+    from_section_code: str
+    from_section_name: str
+    to_section_id: int
+    to_section_code: str
+    to_section_name: str
+    transfers_count: int
+    transfers_quantity: str
+
+
+class PlantOverviewOut(BaseModel):
+    plant: PlantOverviewTotalsOut
+    sections: list[PlantOverviewSectionOut]
+    transfer_pairs: list[PlantOverviewTransferPairOut]
+
+
+class SectionBoardOperationOut(BaseModel):
+    """Операция участка для дропдауна доски."""
+
+    id: int
+    operation_code: str
+    operation_name: str
+    is_significant: bool
+    icon: str | None
+    icon_color: str | None
+    group_code: str | None
+
+
+class SectionBoardOut(BaseModel):
+    """Ответ доски участка; ``plan_progress`` присутствует всегда."""
+
+    section_id: int
+    tasks: list[SectionBoardTaskOut]
+    available_operations: list[SectionBoardOperationOut]
+    total: int
+    limit: int
+    offset: int
+    plan_progress: SectionPlanProgressOut
+
+
+@router.get(
+    "/overview",
+    response_model=PlantOverviewOut,
+    dependencies=[Depends(require_role(list(READER_ROLES)))],
+)
+async def plant_overview(
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Снимок открытого объёма завода для экрана «Обзор»."""
+    return await get_plant_overview(db)
+
+
 @router.get("/sections/summary", dependencies=[Depends(require_role(list(READER_ROLES)))])
 async def sections_summary(
     db: AsyncSession = Depends(get_db),
@@ -977,7 +1085,11 @@ async def incoming_transfers(
     return await get_section_incoming_transfers(db, section_id=section_id)
 
 
-@router.get("/sections/{section_id}/board", dependencies=[Depends(require_role(list(READER_ROLES)))])
+@router.get(
+    "/sections/{section_id}/board",
+    response_model=SectionBoardOut,
+    dependencies=[Depends(require_role(list(READER_ROLES)))],
+)
 async def section_board(
     section_id: int,
     date_from: datetime | None = Query(None),
@@ -986,11 +1098,17 @@ async def section_board(
     search: str | None = Query(None, description="ILIKE: product_sku, task id, operation_name"),
     product_sku: str | None = Query(None, description="Column filter: ILIKE on product/source/output sku"),
     dimensions: str | None = Query(None, description="Column filter: exact JSON match on task dimensions, e.g. {\"length_mm\":2700} or null"),
+    planned_qty: Decimal | None = Query(None, description="Column filter: planned quantity, whole pieces"),
+    issued_qty: Decimal | None = Query(None, description="Column filter: issued quantity, whole pieces"),
+    completed_qty: Decimal | None = Query(None, description="Column filter: completed quantity, whole pieces"),
+    rejected_qty: Decimal | None = Query(None, description="Column filter: rejected quantity, whole pieces"),
+    transferred_qty: Decimal | None = Query(None, description="Column filter: transferred quantity, whole pieces"),
+    remaining: Decimal | None = Query(None, description="Column filter: remaining quantity, whole pieces"),
     sort: str | None = Query(
         default=None,
         description="Comma-separated sort rules: field:asc|desc, e.g. sequence:asc,due_date:asc",
     ),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = Query(default=DEFAULT_BOARD_LIMIT, ge=1, le=MAX_BOARD_LIMIT),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
     locked_section_id: int | None = Depends(get_single_window_locked_section_id),
@@ -1017,9 +1135,20 @@ async def section_board(
         search=search,
         product_sku=product_sku,
         dimensions=dimensions,
+        # Пустые фильтры не отсеиваются здесь: сервис принимает None и
+        # пропускает его сам — одна копия правила на доску и её справочник.
+        qty_filters={
+            "planned_qty": planned_qty,
+            "issued_qty": issued_qty,
+            "completed_qty": completed_qty,
+            "rejected_qty": rejected_qty,
+            "transferred_qty": transferred_qty,
+            "remaining": remaining,
+        },
         sort=sort,
         limit=limit,
         offset=offset,
+        with_plan_progress=True,
     )
 
 
@@ -1033,7 +1162,13 @@ async def section_board_column_values(
     search: str | None = Query(None, description="ILIKE: product_sku, task id, operation_name"),
     product_sku: str | None = Query(None, description="Column filter: ILIKE on product/source/output sku"),
     dimensions: str | None = Query(None, description="Column filter: exact JSON match on task dimensions"),
-    limit: int = Query(default=50, ge=1, le=500),
+    planned_qty: Decimal | None = Query(None, description="Column filter: planned quantity, whole pieces"),
+    issued_qty: Decimal | None = Query(None, description="Column filter: issued quantity, whole pieces"),
+    completed_qty: Decimal | None = Query(None, description="Column filter: completed quantity, whole pieces"),
+    rejected_qty: Decimal | None = Query(None, description="Column filter: rejected quantity, whole pieces"),
+    transferred_qty: Decimal | None = Query(None, description="Column filter: transferred quantity, whole pieces"),
+    remaining: Decimal | None = Query(None, description="Column filter: remaining quantity, whole pieces"),
+    limit: int = Query(default=1000, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
     locked_section_id: int | None = Depends(get_single_window_locked_section_id),
 ) -> dict:
@@ -1058,6 +1193,14 @@ async def section_board_column_values(
         search=search,
         product_sku=product_sku,
         dimensions=dimensions,
+        qty_filters={
+            "planned_qty": planned_qty,
+            "issued_qty": issued_qty,
+            "completed_qty": completed_qty,
+            "rejected_qty": rejected_qty,
+            "transferred_qty": transferred_qty,
+            "remaining": remaining,
+        },
         limit=limit,
     )
 

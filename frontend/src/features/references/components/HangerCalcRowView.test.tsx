@@ -23,6 +23,7 @@ import { TableCornerResetHeader } from "@/shared/ui";
 import {
   buildHangerCalcRows,
   buildPairedHangerCalcRows,
+  type CalcMap,
   type PairedPair,
 } from "../lib/hangerCalcRows";
 import { makeProduct as makeProductBase } from "../lib/productFixture";
@@ -166,5 +167,55 @@ describe("HangerCalcRowView: ячейки строки не выходят за 
 
     const rows = expectRowsMatchHeader(container);
     expect(rows[1].querySelectorAll("td")[0].textContent).toContain(ONE_LENGTH.sku);
+  });
+});
+
+/** Результат расчёта одной длины: 10 шт по 0,5 м² — занято 5 м² из 13. */
+const CALC_MAP: CalcMap = new Map([
+  [1, new Map([["1800", { by_area: 10, by_size: 20, total: 10, limiter: "area", area_m2: 0.5, is_calculable: true }]])],
+]);
+
+describe("HangerCalcRowView: дополнительные длины за раскрытием (#532)", () => {
+  const renderRow = (expanded: boolean) => {
+    const [row] = buildHangerCalcRows([TWO_LENGTHS], CALC_MAP, new Map());
+    return renderTable(
+      <HangerCalcRowView
+        row={row}
+        saveState={undefined}
+        readOnly
+        onEdit={() => {}}
+        onCommit={async () => {}}
+        expanded={expanded}
+        onToggleExpanded={() => {}}
+      />,
+    );
+  };
+
+  it("в покое печатает только основную длину и переключатель", () => {
+    const { container } = renderRow(false);
+    const text = container.textContent ?? "";
+    expect(text).toContain("1800");
+    expect(text).not.toContain("2700");
+    expect(text).toContain("ещё 1 длина");
+    // Бейдж «основная» в свёрнутой строке — шум: других длин на экране нет.
+    expect(text).not.toContain("основная");
+  });
+
+  it("раскрытая строка печатает обе длины, основная — первой", () => {
+    const { container } = renderRow(true);
+    const text = container.textContent ?? "";
+    expect(text).toContain("1800");
+    expect(text).toContain("2700 / сырьё 2750");
+    expect(text).toContain("свернуть");
+    // Пометка появляется там, где длин видно больше одной.
+    expect(text).toContain("основная");
+    expect(text.indexOf("1800")).toBeLessThan(text.indexOf("2700"));
+  });
+
+  it("колонка «м² на подвес» печатает занятую площадь подвеса, а не площадь штуки", () => {
+    const { container } = renderRow(false);
+    // 10 шт × 0,5 м² = 5 м²; площадь одной штуки (0.500) на экране не стоит.
+    expect(container.textContent).toContain("5.000");
+    expect(container.textContent).not.toContain("0.500");
   });
 });

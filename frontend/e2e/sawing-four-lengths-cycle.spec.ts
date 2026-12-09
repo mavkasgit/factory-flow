@@ -5,6 +5,7 @@ import {
   apiApplyChangeSet,
   apiEnsureCatalogProduct,
   apiGetActiveTemplate,
+  apiGetPlanPositions,
   apiGetProductBySku,
   apiGetSectionByCode,
   apiResetAll,
@@ -72,6 +73,17 @@ const OUTPUTS = [
 /** Порции ввода факта на пиле: 75 + 75 заготовок (ровно половина входа). */
 const PORTIONS = [75, 75] as const;
 const POSITIONS = 4;
+/** Штуки к отгрузке по позициям плана (ШАГ 3), в порядке импорта. */
+const P2_SHIPPED = 50;
+const P3_SHIPPED = 300;
+const P4_SHIPPED = 50;
+const SHIPPED_BY_PLAN_ROW = [
+  // P1: 0,9 × 50 + 1,35 × 100 + 1,8 × 50 + 2,7 × 50 = 250 шт.
+  OUTPUTS.reduce((sum, out) => sum + out.total, 0),
+  P2_SHIPPED,
+  P3_SHIPPED,
+  P4_SHIPPED,
+] as const;
 const PACK_GP =
   "поф, красная этикетка РП 23*150 на каждый профиль и белая этикетка 58*30 на пачку из 10 шт";
 const PACK_SPUN = "смотка спанбондом поштучно в пачке 10 штук";
@@ -79,6 +91,36 @@ const PACK_SPUN = "смотка спанбондом поштучно в пач�
 /** Метка длины как в UI: мм → «1,35 м». */
 function lengthLabel(mm: number): string {
   return `${String(mm / 1000).replace(".", ",")} м`;
+}
+
+type PlanOutputDto = {
+  quantity?: string | number | null;
+  dimensions?: { length_mm?: number } | null;
+};
+
+type PlanPositionDto = {
+  id: number;
+  source_sku: string;
+  validation_status: string;
+  input_quantity?: string | null;
+  input_dimensions?: { length_mm?: number } | null;
+  outputs?: PlanOutputDto[];
+};
+
+/** Числовое количество из строкового поля позиции плана. */
+function qty(value: string | number | null | undefined): number {
+  return parseFloat(String(value ?? "0")) || 0;
+}
+
+/** Выходы позиции плана: длина (мм) → сумма штук. */
+function outputsByLength(position: PlanPositionDto): Map<number, number> {
+  const result = new Map<number, number>();
+  for (const output of position.outputs ?? []) {
+    const mm = output.dimensions?.length_mm;
+    if (mm == null) continue;
+    result.set(mm, (result.get(mm) ?? 0) + qty(output.quantity));
+  }
+  return result;
 }
 
 /** Компактная подпись выхода в CutLayoutCell: «0,9×50». */
@@ -228,10 +270,29 @@ async function splitSawIntoLengthsViaUI(page: Page, sectionId: number): Promise<
     // identifier found`. Это была не гонка данных, а способ чтения.
     await page.goto(`/section-tasks/${sectionId}`);
     const boardBody = await fetchBoardViaUI(page, sectionId);
-    const transformTask = (boardBody.tasks as Array<Record<string, unknown>>).find(
-      (task) => Number(task.input_quantity) === INPUT_QTY,
-    );
-    expect(transformTask, "P1 отсутствует в ответе board после сохранения порции").toBeTruthy();
+    // P1 ищем по уникальному выходу 0,9 м, а не по `input_quantity === 150`:
+    // столько же у P3, и прежний фильтр мог вернуть чужую задачу (W6).
+    const transformTask = (boardBody.tasks as Array<Record<string, unknown>>).find((task) => {
+      const outputs = (task.outputs ?? []) as Array<{
+        dimensions?: { length_mm?: number } | null;
+      }>;
+      return outputs.some((output) => output.dimensions?.length_mm === OUTPUTS[0].mm);
+    });
+    expect(
+      transformTask,
+      "P1 (задача раскроя с выходом 0,9 м) отсутствует в ответе board",
+    ).toBeTruthy();
+    // Прямой ассерт P1: выходы из констант, а не из ответа.
+    const p1Outputs = (transformTask?.outputs ?? []) as Array<{
+      quantity: string | number;
+      dimensions: { length_mm?: number } | null;
+    }>;
+    expect(p1Outputs, "у P1 не четыре выхода").toHaveLength(OUTPUTS.length);
+    for (const out of OUTPUTS) {
+      const row = p1Outputs.find((output) => output.dimensions?.length_mm === out.mm);
+      expect(row, `у P1 нет выхода ${lengthLabel(out.mm)}`).toBeTruthy();
+      expect(Number(row!.quantity)).toBe(out.total);
+    }
     expect(transformTask?.status).toBe(index === PORTIONS.length - 1 ? "completed" : "partially_completed");
     expect(transformTask?.input_consumed_quantity).toBe(String(consumed));
     const lastPortion = index === PORTIONS.length - 1;
@@ -401,13 +462,13 @@ test.describe("@ui @ui-narrow Пила: раскрой 2,75 м на четыре
           name: "Стык 38 мм 2,7 анод.серебро, матовый",
           raw_stock: 2958,
           color: "серебро",
-          qty_per_27: 50,
+          qty_per_27: P2_SHIPPED,
           length_m: 2.7,
           packaging: PACK_SPUN,
           output_length_m: 2.7,
-          output_qty: 50,
+          output_qty: P2_SHIPPED,
           west: null,
-          east: 50,
+          east: P2_SHIPPED,
           kind: "П/ф",
         },
         // P3 ГП: 150 × 2,7 м → 1,35 × 300 (одиночный выход раскроя, «сверло»)
@@ -421,8 +482,8 @@ test.describe("@ui @ui-narrow Пила: раскрой 2,75 м на четыре
           operation: "сверло",
           packaging: PACK_GP,
           output_length_m: 1.35,
-          output_qty: 300,
-          west: 300,
+          output_qty: P3_SHIPPED,
+          west: P3_SHIPPED,
           east: 0,
           kind: "ГП",
         },
@@ -432,12 +493,12 @@ test.describe("@ui @ui-narrow Пила: раскрой 2,75 м на четыре
           name: "Стык 38 мм 2,7 анод.серебро, матовый",
           raw_stock: 2958,
           color: "серебро",
-          qty_per_27: 50,
+          qty_per_27: P4_SHIPPED,
           length_m: 2.7,
           packaging: PACK_GP,
           output_length_m: 2.7,
-          output_qty: 50,
-          west: 50,
+          output_qty: P4_SHIPPED,
+          west: P4_SHIPPED,
           east: 0,
           kind: "ГП",
         },
@@ -445,6 +506,45 @@ test.describe("@ui @ui-narrow Пила: раскрой 2,75 м на четыре
       { templateId: template.id },
     );
     await apiApplyChangeSet(importRes.production_plan_id, importRes.change_set_id);
+
+    // ── Прямые ассерты P1–P4 (порядок импорта) ─────────────────────────────
+    // Ожидания — константы спеки. P2/P4 совпадают по входу и выходу (50 × 2,7)
+    // и различаются только строкой плана, поэтому позиции читаются из API в
+    // порядке source_row_number, а не ищутся по количеству (W6).
+    const planPositions = (await apiGetPlanPositions(
+      importRes.production_plan_id,
+    )) as PlanPositionDto[];
+    expect(planPositions, "в плане не четыре позиции").toHaveLength(POSITIONS);
+    const [p1, p2, p3, p4] = planPositions;
+    for (const position of planPositions) {
+      expect(position.source_sku).toBe(SAW4_SKU);
+      expect(position.validation_status).toBe("valid");
+    }
+
+    // P1: 150 × 2,7 → 0,9×50 + 1,35×100 + 1,8×50 + 2,7×50 (250 шт).
+    expect(qty(p1.input_quantity), "вход P1").toBe(INPUT_QTY);
+    expect(p1.input_dimensions?.length_mm, "длина входа P1").toBe(INPUT_LENGTH_MM);
+    expect(outputsByLength(p1), "раскрой P1").toEqual(
+      new Map(OUTPUTS.map((out) => [out.mm, out.total])),
+    );
+
+    // P2 П/ф: 50 × 2,7 → 2,7×50, пила исключена из маршрута.
+    expect(qty(p2.input_quantity), "вход P2").toBe(P2_SHIPPED);
+    expect(outputsByLength(p2), "выход P2").toEqual(
+      new Map([[INPUT_LENGTH_MM, P2_SHIPPED]]),
+    );
+
+    // P3 ГП: 150 × 2,7 → 1,35×300 (одиночный выход).
+    expect(qty(p3.input_quantity), "вход P3").toBe(INPUT_QTY);
+    expect(outputsByLength(p3), "выход P3").toEqual(
+      new Map([[1350, P3_SHIPPED]]),
+    );
+
+    // P4 ГП: 50 × 2,7 → 2,7×50 (только торцевание).
+    expect(qty(p4.input_quantity), "вход P4").toBe(P4_SHIPPED);
+    expect(outputsByLength(p4), "выход P4").toEqual(
+      new Map([[INPUT_LENGTH_MM, P4_SHIPPED]]),
+    );
 
     await page.goto("/planning");
     await expect(page.getByRole("heading", { name: "План", exact: true })).toBeVisible({
@@ -483,6 +583,10 @@ test.describe("@ui @ui-narrow Пила: раскрой 2,75 м на четыре
       console.log(`[step4] позиция #${position.id} утверждена`);
     }
     expect(positions.length, "утверждены не все позиции плана").toBe(POSITIONS);
+    expect(
+      new Set(positions.map((position) => position.id)),
+      "утверждённые позиции ≠ позиции плана",
+    ).toEqual(new Set(planPositions.map((position) => position.id)));
 
     // ── ШАГ 5. Запуск в работу ─────────────────────────────────────────────
     for (const position of positions) {
@@ -505,13 +609,44 @@ test.describe("@ui @ui-narrow Пила: раскрой 2,75 м на четыре
       if (sent === 0 && completed === 0 && sawSplitDone) break;
     }
     expect(sawSplitDone, "раскрой четырёх длин на пиле не выполнен").toBe(true);
+
+    // Остатки по четырём длинам с фильтром локации SAWING: полный цикл вынес
+    // с пилы каждый выход — ни одна длина не застряла на участке. Нули здесь
+    // и есть сверка «по длинам»: баланс пилы не схлопывается в общую сумму,
+    // а проверяется отдельно для 0,9 / 1,35 / 1,8 / 2,7 м.
+    const balancesRes = await page.request.get(
+      `/api/stock/balance/by-product/${product.id}`,
+    );
+    expect(
+      balancesRes.ok(),
+      `балансы продукта: HTTP ${balancesRes.status()}`,
+    ).toBeTruthy();
+    const balances = (await balancesRes.json()) as Array<{
+      location_id: number;
+      balance_qty: string;
+      dimensions: { length_mm?: number } | null;
+    }>;
+    const sawingBalances = balances.filter(
+      (row) => row.location_id === sawSectionId,
+    );
+    for (const out of OUTPUTS) {
+      const left = sawingBalances
+        .filter((row) => row.dimensions?.length_mm === out.mm)
+        .reduce((sum, row) => sum + Number(row.balance_qty), 0);
+      expect(left, `на пиле остался ${lengthLabel(out.mm)}`).toBe(0);
+    }
     console.log("[step6] маршрут пройден");
 
     // ── ШАГ 7. Все четыре позиции доехали до «Отправлено» ──────────────────
+    // Ожидание по каждой позиции — из плана (ШАГ 3), в порядке импорта:
+    // у P1 к отгрузке идут все четыре выхода раскроя (250 шт).
     await expectShippedViaUI(
       page,
       SAW4_SKU,
-      positions.map((position) => position.id),
+      planPositions.map((position, index) => ({
+        positionId: position.id,
+        quantity: SHIPPED_BY_PLAN_ROW[index]!,
+      })),
     );
     console.log("[step7] отгрузка подтверждена");
   });

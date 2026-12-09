@@ -48,6 +48,27 @@ describe("getSectionBoardColumnValues: параметры в URL", () => {
     expect(url).toContain("limit=200");
   });
 
+  it("фильтры количеств уезжают числами под серверными именами (#547)", async () => {
+    await getSectionBoardColumnValues(7, {
+      column: "issued_qty",
+      planned_qty: 10,
+      issued_qty: 57,
+      completed_qty: 0,
+      rejected_qty: 2,
+      transferred_qty: 55,
+      remaining: 4,
+    });
+
+    const url = vi.mocked(apiClient.get).mock.calls[0][0] as string;
+    expect(url).toContain("column=issued_qty");
+    expect(url).toContain("planned_qty=10");
+    expect(url).toContain("issued_qty=57");
+    expect(url).toContain("completed_qty=0");
+    expect(url).toContain("rejected_qty=2");
+    expect(url).toContain("transferred_qty=55");
+    expect(url).toContain("remaining=4");
+  });
+
   it("незаданные фильтры в запрос не попадают — сервер понимает их как «фильтра нет»", async () => {
     await getSectionBoardColumnValues(7, { column: "product_sku" });
 
@@ -58,6 +79,7 @@ describe("getSectionBoardColumnValues: параметры в URL", () => {
     expect(url).not.toContain("search");
     expect(url).not.toContain("product_sku=");
     expect(url).not.toContain("dimensions");
+    expect(url).not.toContain("remaining");
     expect(url).not.toContain("limit");
   });
 });

@@ -93,6 +93,12 @@ describe("PositionSkuCell — индикатор остатка", () => {
     expect(screen.getByTestId("position-sku-breakdown").textContent).toBe(
       "КП-460: 100, КП-461: 250",
     );
+    // `sr-only` — `position: absolute`: containing block обязан остаться
+    // внутри ячейки. Иначе в прокручиваемой таблице span выпадает из клипа
+    // и растягивает документ пустотой под последней строкой.
+    expect(screen.getByTestId("position-sku-breakdown").parentElement?.className).toContain(
+      "relative",
+    );
   });
 
   it("пустой или отсутствующий breakdown — прежнее поведение без расшифровки", () => {

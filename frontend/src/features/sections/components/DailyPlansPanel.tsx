@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { DailyPlanSummary } from "@/shared/api/shopfloor";
-import { Button, DatePicker, Input, formatDateRu } from "@/shared/ui";
+import { Button, DatePicker, Input } from "@/shared/ui";
 import { cn } from "@/shared/utils/cn";
 
 import type { DailyPlanListEntry } from "../lib/dailyPlanList";
-import { PLAN_SHOW_MORE_STEP, buildPlanEntries, buildPlanList } from "../lib/dailyPlanList";
+import {
+  PLAN_SHOW_MORE_STEP,
+  buildPlanEntries,
+  buildPlanList,
+  formatPlanLabel,
+} from "../lib/dailyPlanList";
 
 /**
  * Панель дневных планов: заголовок с переходом на «Задания», форма создания,
@@ -70,6 +75,8 @@ export function DailyPlansPanel({
   const [planDate, setPlanDate] = useState(localToday);
   const [search, setSearch] = useState("");
   const [extraVisible, setExtraVisible] = useState(0);
+  const [showClosed, setShowClosed] = useState(false);
+  const [closedExtraVisible, setClosedExtraVisible] = useState(0);
 
   const planNumber = useMemo(() => {
     const sameDatePlans = plans
@@ -101,25 +108,76 @@ export function DailyPlansPanel({
   const hasSelectedTasks = selectedTaskCount > 0;
   const hasActivePlans = selectedPlanIds.size > 0;
 
-  // Список планов — всегда по дате: выбор его не переставляет. Выбранные
-  // планы живут ярлыками в полосе «Выбрано» над списком, поэтому выбранный
-  // план виден и когда его отсеял поиск, и когда он за потолком карточек.
-  const { visibleEntries, selectedEntries, hiddenCount } = useMemo(() => {
+  // Список планов — всегда по дате: выбор его не переставляет, выбранные
+  // живут ярлыками. Без запроса основной список — только открытые планы,
+  // закрытые в свёрнутом блоке внизу. С запросом — совпадения по всем планам:
+  // набранная дата должна находить вчерашний план, даже если он уже завершён.
+  const {
+    visibleEntries,
+    closedEntries,
+    closedTotal,
+    closedHiddenCount,
+    selectedEntries,
+    hiddenCount,
+    hasQuery,
+  } = useMemo(() => {
     const entries = buildPlanEntries(plans);
-    const list = buildPlanList(entries, search, extraVisible);
+    const selected = entries.filter((entry) => selectedPlanIds.has(entry.plan.id));
+    const found = buildPlanList(entries, search, extraVisible);
+    if (found.hasQuery) {
+      return {
+        visibleEntries: found.visible,
+        closedEntries: [],
+        closedTotal: 0,
+        closedHiddenCount: 0,
+        selectedEntries: selected,
+        hiddenCount: found.hiddenCount,
+        hasQuery: true,
+      };
+    }
+    const openList = buildPlanList(
+      entries.filter((entry) => !entry.plan.is_closed),
+      "",
+      extraVisible,
+    );
+    // У «Завершённых» свой потолок и своя кнопка: иначе раскрытый блок
+    // рендерил бы всю историю участка (сотни карточек), а общий
+    // `extraVisible` двигал бы заодно и открытый список.
+    const closedAll = entries.filter((entry) => entry.plan.is_closed);
+    const closedList = buildPlanList(closedAll, "", closedExtraVisible);
     return {
-      visibleEntries: list.visible,
-      selectedEntries: entries.filter((entry) => selectedPlanIds.has(entry.plan.id)),
-      hiddenCount: list.hiddenCount,
+      visibleEntries: openList.visible,
+      closedEntries: closedList.visible,
+      closedTotal: closedAll.length,
+      closedHiddenCount: closedList.hiddenCount,
+      selectedEntries: selected,
+      hiddenCount: openList.hiddenCount,
+      hasQuery: false,
     };
-  }, [extraVisible, plans, search, selectedPlanIds]);
+  }, [closedExtraVisible, extraVisible, plans, search, selectedPlanIds]);
+
+  // Одна карточка для открытого списка и для раскрытых «Завершённых»: две
+  // копии разъезжаются, как только меняется состав пропсов карточки.
+  const renderPlanCard = (entry: DailyPlanListEntry) => {
+    const selected = selectedPlanIds.has(entry.plan.id);
+    return (
+      <PlanCard
+        key={entry.plan.id}
+        entry={entry}
+        selected={selected}
+        onlySelected={selected && selectedPlanIds.size === 1}
+        onSelectPlan={onSelectPlan}
+        onTogglePlan={onTogglePlan}
+      />
+    );
+  };
 
   return (
-    <aside className="flex flex-col space-y-3 rounded-lg border border-slate-200 bg-white p-3 shadow-sm lg:h-[calc(100vh-2rem)]">
+    <aside className="flex flex-col space-y-3 rounded-lg border border-slate-200 bg-white p-3 shadow-xs lg:h-[calc(100vh-2rem)]">
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          className="group min-w-0 flex-1 justify-center rounded-md px-1 py-0.5 text-center transition-colors hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="group min-w-0 flex-1 justify-center rounded-md px-1 py-0.5 text-center transition-colors hover:bg-blue-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500"
           onClick={onOpenPlans}
           disabled={!onOpenPlans || creating}
           aria-label={opensPlans ? "Открыть дневные планы" : "Вернуться к заданиям"}
@@ -235,7 +293,7 @@ export function DailyPlansPanel({
                       title="Показать только этот план"
                       className="max-w-[9rem] truncate"
                     >
-                      План №{entry.number} · {formatDateRu(entry.plan.plan_date)}
+                      {formatPlanLabel(entry)}
                     </button>
                     <button
                       type="button"
@@ -269,6 +327,8 @@ export function DailyPlansPanel({
               onChange={(event) => {
                 setSearch(event.target.value);
                 setExtraVisible(0);
+                setShowClosed(false);
+                setClosedExtraVisible(0);
               }}
               aria-label="Поиск дневных планов"
               placeholder="Поиск: дата или №"
@@ -280,21 +340,39 @@ export function DailyPlansPanel({
                 `min-h-0` обязателен, иначе flex-ребёнок не даёт прокрутке ужать
                 список. */}
             <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
-              {visibleEntries.map((entry) => {
-                const selected = selectedPlanIds.has(entry.plan.id);
-                return (
-                  <PlanCard
-                    key={entry.plan.id}
-                    entry={entry}
-                    selected={selected}
-                    onlySelected={selected && selectedPlanIds.size === 1}
-                    onSelectPlan={onSelectPlan}
-                    onTogglePlan={onTogglePlan}
-                  />
-                );
-              })}
+              {visibleEntries.map(renderPlanCard)}
               {visibleEntries.length === 0 && (
-                <p className="px-1 py-2 text-xs text-slate-500">Ничего не найдено</p>
+                <p className="px-1 py-2 text-xs text-slate-500">
+                  {hasQuery ? "Ничего не найдено" : "Открытых планов нет"}
+                </p>
+              )}
+              {closedTotal > 0 && (
+                <div className="space-y-1.5 pt-0.5">
+                  {/* Закрытые планы не мешают работе, но остаются доступны:
+                      выбранный план — единственное место, где на доске видны
+                      завершённые строки, и план иногда печатают. Поэтому не
+                      прячем насовсем, а сворачиваем. */}
+                  <button
+                    type="button"
+                    onClick={() => setShowClosed((value) => !value)}
+                    aria-expanded={showClosed}
+                    className="flex w-full items-center justify-between rounded-md px-1 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    <span>Завершённые ({closedTotal})</span>
+                    <span aria-hidden="true">{showClosed ? "▾" : "▸"}</span>
+                  </button>
+                  {showClosed && closedEntries.map(renderPlanCard)}
+                  {showClosed && closedHiddenCount > 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => setClosedExtraVisible((value) => value + PLAN_SHOW_MORE_STEP)}
+                    >
+                      Показать ещё завершённые
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
             {hiddenCount > 0 && (
@@ -323,7 +401,7 @@ type PlanCardProps = {
 };
 
 function PlanCard({ entry, selected, onlySelected, onSelectPlan, onTogglePlan }: PlanCardProps) {
-  const { plan, number } = entry;
+  const { plan } = entry;
   return (
     <div
       className={`flex items-stretch overflow-hidden rounded-md border transition-colors ${
@@ -338,7 +416,7 @@ function PlanCard({ entry, selected, onlySelected, onSelectPlan, onTogglePlan }:
         aria-checked={selected}
         onClick={() => onTogglePlan(plan.id)}
         title={selected ? "Убрать план из выбранных" : "Добавить план к выбранным"}
-        className="flex shrink-0 items-center px-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+        className="flex shrink-0 items-center px-2.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
       >
         <span
           aria-hidden="true"
@@ -352,14 +430,15 @@ function PlanCard({ entry, selected, onlySelected, onSelectPlan, onTogglePlan }:
       <button
         type="button"
         data-plan-select
+        data-testid={`plan-card-${plan.id}`}
         aria-pressed={onlySelected}
         onClick={() => onSelectPlan(plan.id)}
         title="Показать только этот план"
-        className="min-w-0 flex-1 py-2 pr-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
+        className="min-w-0 flex-1 py-2 pr-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-sm font-medium">
-            План №{number} · {formatDateRu(plan.plan_date)}
+          <span data-testid="plan-title" className="truncate text-sm font-medium">
+            {formatPlanLabel(entry)}
           </span>
           <span className="shrink-0 text-xs font-semibold tabular-nums">{plan.progress_percent}%</span>
         </div>

@@ -9,6 +9,7 @@ import { PlanImportPreviewTable, PLAN_IMPORT_ERROR_LABELS } from "./components/P
 import { ApplyImportConfirmDialog } from "./components/ApplyImportConfirmDialog"
 import { buildActiveFilterSummary } from "shared/ui/buildActiveFilterSummary"
 import { isDuplicateRow, type DuplicateRowSignal } from "./lib/duplicateRows"
+import { getImportTemplateConfig } from "./lib/importTemplateConfig"
 import { useDebouncedValue } from "@/shared/lib/useDebouncedValue"
 import { buildImportRowStats } from "./lib/importRowStats"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -99,7 +100,9 @@ export function ImportWizard(props: {
   const [showCloseConfirm, setShowCloseConfirm] = useState(false)
   const expansion = useImportRowExpansion()
   const [activeTemplateId, setActiveTemplateId] = useState<number | null>(props.templateId ?? null)
-  const [normalizeHangerQuantity, setNormalizeHangerQuantity] = useState(true)
+  // Ручной выбор оператора поверх дефолта шаблона. Сбрасывается при смене
+  // шаблона: новый шаблон диктует свой `default_normalize_hanger`.
+  const [normalizeHangerOverride, setNormalizeHangerOverride] = useState<boolean | null>(null)
   const [loadingStartTime, setLoadingStartTime] = useState<number | null>(null)
   const [loadingElapsed, setLoadingElapsed] = useState(0)
 
@@ -114,6 +117,7 @@ export function ImportWizard(props: {
   useEffect(() => {
     if (!props.open) return
     setActiveTemplateId(props.templateId ?? null)
+    setNormalizeHangerOverride(null)
   }, [props.open, props.templateId])
 
   const activeTemplates = useMemo(
@@ -124,7 +128,23 @@ export function ImportWizard(props: {
     () => activeTemplates.find((template) => template.id === activeTemplateId) ?? null,
     [activeTemplates, activeTemplateId],
   )
+  const selectedTemplateConfig = useMemo(
+    () => getImportTemplateConfig(selectedTemplate),
+    [selectedTemplate],
+  )
+  const { defaultNormalizeHanger, showHangerToggle } = selectedTemplateConfig
+  // Скрытый тумблер (шаблон ламинации) — значение всегда из конфига шаблона:
+  // превью и применение уходят с `false`, менять его в UI нечем.
+  const normalizeHangerQuantity =
+    showHangerToggle && normalizeHangerOverride !== null
+      ? normalizeHangerOverride
+      : defaultNormalizeHanger
   const templateLocked = props.templateId != null
+
+  function selectTemplate(value: string) {
+    setActiveTemplateId(value === "none" ? null : Number(value))
+    setNormalizeHangerOverride(null)
+  }
 
   useEffect(() => {
     if (step !== "preview" || !file) return
@@ -549,6 +569,7 @@ export function ImportWizard(props: {
     setRowSelection("")
     setPendingChangeSet(null)
     setUploadSummary(null)
+    setNormalizeHangerOverride(null)
     expansion.resetExpansion()
     if (fileInputRef.current) {
       fileInputRef.current.value = ""
@@ -624,7 +645,7 @@ export function ImportWizard(props: {
                   </label>
                   <Select
                     value={activeTemplateId != null ? String(activeTemplateId) : "none"}
-                    onValueChange={(v) => setActiveTemplateId(v === "none" ? null : Number(v))}
+                    onValueChange={selectTemplate}
                   >
                     <SelectTrigger className="h-10 w-full">
                       <SelectValue placeholder="Без шаблона (только глобальные правила)" />
@@ -723,15 +744,17 @@ export function ImportWizard(props: {
                     className="h-7 w-32 text-xs"
                   />
 
-                  <label className="flex items-center gap-1.5 text-xs cursor-pointer shrink-0">
-                    <input
-                      type="checkbox"
-                      checked={normalizeHangerQuantity}
-                      onChange={(e) => setNormalizeHangerQuantity(e.target.checked)}
-                      className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span className="text-muted-foreground font-medium">Округлять до кратности подвеса</span>
-                  </label>
+                  {showHangerToggle ? (
+                    <label className="flex items-center gap-1.5 text-xs cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={normalizeHangerQuantity}
+                        onChange={(e) => setNormalizeHangerOverride(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded-sm border-gray-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span className="text-muted-foreground font-medium">Округлять до кратности подвеса</span>
+                    </label>
+                  ) : null}
 
                   {templateLocked && selectedTemplate ? (
                     <span className="text-xs text-muted-foreground">
@@ -741,8 +764,8 @@ export function ImportWizard(props: {
                   ) : activeTemplates.length > 0 ? (
                     <>
                       <span className="text-xs text-muted-foreground font-medium">Шаблон:</span>
-                      <div className="w-[300px] flex-shrink-0">
-                        <Select value={activeTemplateId != null ? String(activeTemplateId) : "none"} onValueChange={(v) => setActiveTemplateId(v === "none" ? null : Number(v))}>
+                      <div className="w-[300px] shrink-0">
+                        <Select value={activeTemplateId != null ? String(activeTemplateId) : "none"} onValueChange={selectTemplate}>
                           <SelectTrigger className="h-7 text-xs">
                             <SelectValue placeholder="Без шаблона" />
                           </SelectTrigger>
@@ -813,7 +836,7 @@ export function ImportWizard(props: {
                 {Object.keys(errorBreakdown).length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
                     {Object.entries(errorBreakdown).map(([code, count]) => (
-                      <span key={code} className="bg-red-50 text-red-700 px-2 py-0.5 rounded border border-red-100">
+                      <span key={code} className="bg-red-50 text-red-700 px-2 py-0.5 rounded-sm border border-red-100">
                         {PLAN_IMPORT_ERROR_LABELS[code] ?? code}: {count}
                       </span>
                     ))}
@@ -843,15 +866,15 @@ export function ImportWizard(props: {
                     <div className="p-4 space-y-3">
                       {Array.from({ length: 8 }).map((_, i) => (
                         <div key={i} className="flex items-center gap-3 animate-pulse">
-                          <div className="w-6 h-4 bg-muted rounded" />
-                          <div className="w-12 h-4 bg-muted rounded" />
-                          <div className="w-8 h-4 bg-muted rounded" />
-                          <div className="w-20 h-4 bg-muted rounded" />
-                          <div className="w-10 h-4 bg-muted rounded" />
-                          <div className="flex-1 h-4 bg-muted rounded" style={{ maxWidth: "300px" }} />
-                          <div className="flex-1 h-4 bg-muted rounded" style={{ maxWidth: "250px" }} />
-                          <div className="flex-1 h-4 bg-muted rounded" style={{ maxWidth: "120px" }} />
-                          <div className="flex-1 h-4 bg-muted rounded" style={{ maxWidth: "180px" }} />
+                          <div className="w-6 h-4 bg-muted rounded-sm" />
+                          <div className="w-12 h-4 bg-muted rounded-sm" />
+                          <div className="w-8 h-4 bg-muted rounded-sm" />
+                          <div className="w-20 h-4 bg-muted rounded-sm" />
+                          <div className="w-10 h-4 bg-muted rounded-sm" />
+                          <div className="flex-1 h-4 bg-muted rounded-sm" style={{ maxWidth: "300px" }} />
+                          <div className="flex-1 h-4 bg-muted rounded-sm" style={{ maxWidth: "250px" }} />
+                          <div className="flex-1 h-4 bg-muted rounded-sm" style={{ maxWidth: "120px" }} />
+                          <div className="flex-1 h-4 bg-muted rounded-sm" style={{ maxWidth: "180px" }} />
                         </div>
                       ))}
                     </div>

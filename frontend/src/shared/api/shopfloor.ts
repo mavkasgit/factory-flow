@@ -69,6 +69,10 @@ export type SectionBoardTask = {
   output_kind?: string | null;
   quantity_per_hanger?: number | null;
   hanger_count?: number | null;
+  // Есть ли в фактическом маршруте позиции анодирование (ADR-0085):
+  // false — подвесов нет, даже если в payload лежит норма; null/нет поля —
+  // маршрут неизвестен, прежнее поведение.
+  route_has_anodizing?: boolean | null;
   // Прямое членство в дневном плане (#301): `true` — задание уже занято
   // планом. Необязательное поле: ответ доски без него (старый кэш, чужая
   // фикстура) ведёт себя как прежде — задание считается свободным.
@@ -134,6 +138,14 @@ export type SectionBoardQueryParams = {
   product_sku?: string;
   /** Фильтр точного совпадения по габариту: JSON-строка (`{"length_mm":2700}`) или `null` для безразмерных. */
   dimensions?: string;
+  /** Фильтр по количеству в целых штуках — как печатает колонка (`fmtQty`). */
+  planned_qty?: number;
+  issued_qty?: number;
+  completed_qty?: number;
+  rejected_qty?: number;
+  transferred_qty?: number;
+  /** «Остаток»: серверное имя то же, что у поля сортировки (`remaining`). */
+  remaining?: number;
   /** Мультисортировка строкой `поле:направление,...` (контракт `app/core/sorting.py`). */
   sort?: string;
   limit?: number;
@@ -147,6 +159,29 @@ export type SectionBoardResponse = {
   total: number;
   limit: number;
   offset: number;
+  /** Две доли по открытым дневным планам участка: задания и штуки. */
+  plan_progress: SectionPlanProgress;
+};
+
+/**
+ * Две доли открытых дневных планов участка (ADR-0081).
+ *
+ * Общая часть карточки «Обзора» и доски: процент заданий и процент штук.
+ * `quantity_*` — Decimal строками; UI печатает их целыми штуками через
+ * `fmtQty` — это план и факт задания, а не дробный домен.
+ */
+export type SectionPlanProgress = {
+  open_plans: number;
+  items_total: number;
+  items_done: number;
+  items_cancelled: number;
+  /** Доля закрытых заданий: `completed + skipped` из всех позиций. */
+  done_percent: number;
+  /** План в штуках по тем же позициям (Decimal строкой). */
+  quantity_total: string;
+  /** Факт в штуках; `skipped` — полный план, `cancelled` — 0. */
+  quantity_done: string;
+  quantity_done_percent: number;
 };
 export type DailyPlanSummary = {
   id: number;
@@ -156,6 +191,8 @@ export type DailyPlanSummary = {
   created_by: number;
   item_count: number;
   progress_percent: number;
+  /** Все задания плана в терминальном статусе; пустой план открыт. */
+  is_closed: boolean;
 };
 
 export type DailyPlanCompositionItem = {
@@ -211,6 +248,61 @@ export type SectionSummary = {
 
 export type SectionsSummaryResponse = {
   sections: SectionSummary[];
+};
+
+export type PlantOverviewTotals = SectionPlanProgress & {
+  in_progress_tasks: number;
+  waiting_tasks: number;
+  /** Открытые задания, которых нет ни в одном дневном плане. */
+  off_plan_tasks: number;
+  /** Плановое количество тех же заданий (Decimal строкой). */
+  off_plan_quantity: string;
+  transfers_ready: number;
+  transfer_pairs_count: number;
+};
+
+export type PlantOverviewTopTask = {
+  task_id: number;
+  product_sku: string;
+  /** План задания в штуках (Decimal строкой). */
+  planned_quantity: string;
+  /** Готовое по правилу доли участка: skipped — план, cancelled — 0. */
+  completed_quantity: string;
+};
+
+export type PlantOverviewSection = SectionPlanProgress & {
+  section_id: number;
+  section_code: string;
+  section_name: string;
+  sort_order: number;
+  icon: string | null;
+  icon_color: string | null;
+  in_progress_tasks: number;
+  waiting_tasks: number;
+  /** Открытые задания участка вне дневных планов: доли их не считают. */
+  off_plan_tasks: number;
+  /** Плановое количество тех же заданий (Decimal строкой). */
+  off_plan_quantity: string;
+  incoming_transfers: number;
+  /** Крупнейшие позиции открытых планов участка, по плану в штуках. */
+  top_tasks: PlantOverviewTopTask[];
+};
+
+export type PlantOverviewTransferPair = {
+  from_section_id: number;
+  from_section_code: string;
+  from_section_name: string;
+  to_section_id: number;
+  to_section_code: string;
+  to_section_name: string;
+  transfers_count: number;
+  transfers_quantity: string;
+};
+
+export type PlantOverviewResponse = {
+  plant: PlantOverviewTotals;
+  sections: PlantOverviewSection[];
+  transfer_pairs: PlantOverviewTransferPair[];
 };
 
 export type IncomingTransfer = {
@@ -289,6 +381,13 @@ export async function getSectionBoard(
   if (params?.search) search.set("search", params.search);
   if (params?.product_sku) search.set("product_sku", params.product_sku);
   if (params?.dimensions) search.set("dimensions", params.dimensions);
+  if (params?.planned_qty != null) search.set("planned_qty", String(params.planned_qty));
+  if (params?.issued_qty != null) search.set("issued_qty", String(params.issued_qty));
+  if (params?.completed_qty != null) search.set("completed_qty", String(params.completed_qty));
+  if (params?.rejected_qty != null) search.set("rejected_qty", String(params.rejected_qty));
+  if (params?.transferred_qty != null)
+    search.set("transferred_qty", String(params.transferred_qty));
+  if (params?.remaining != null) search.set("remaining", String(params.remaining));
   if (params?.sort) search.set("sort", params.sort);
   if (params?.limit != null) search.set("limit", String(params.limit));
   if (params?.offset != null) search.set("offset", String(params.offset));
@@ -308,6 +407,13 @@ export type SectionBoardColumnValuesParams = {
   search?: string;
   product_sku?: string;
   dimensions?: string;
+  /** Соседние фильтры по количествам — сужают домен так же, как фильтр доски. */
+  planned_qty?: number;
+  issued_qty?: number;
+  completed_qty?: number;
+  rejected_qty?: number;
+  transferred_qty?: number;
+  remaining?: number;
   limit?: number;
 };
 
@@ -315,6 +421,8 @@ export type SectionBoardColumnValuesResponse = {
   column: string;
   values: string[];
   limit: number;
+  /** Сколько различных значений под фильтрами — до нарезки `values`. */
+  total: number;
   /** Список обрезан лимитом: значений под фильтрами больше, чем вернулось. */
   truncated: boolean;
 };
@@ -340,6 +448,13 @@ export async function getSectionBoardColumnValues(
   if (params.search) search.set("search", params.search);
   if (params.product_sku) search.set("product_sku", params.product_sku);
   if (params.dimensions) search.set("dimensions", params.dimensions);
+  if (params.planned_qty != null) search.set("planned_qty", String(params.planned_qty));
+  if (params.issued_qty != null) search.set("issued_qty", String(params.issued_qty));
+  if (params.completed_qty != null) search.set("completed_qty", String(params.completed_qty));
+  if (params.rejected_qty != null) search.set("rejected_qty", String(params.rejected_qty));
+  if (params.transferred_qty != null)
+    search.set("transferred_qty", String(params.transferred_qty));
+  if (params.remaining != null) search.set("remaining", String(params.remaining));
   if (params.limit != null) search.set("limit", String(params.limit));
   const { data } = await apiClient.get<SectionBoardColumnValuesResponse>(
     `/shopfloor/sections/${sectionId}/board/column-values?${search.toString()}`,
@@ -414,6 +529,11 @@ export async function getSectionDailyStats(
 
 export async function getSectionsSummary(): Promise<SectionsSummaryResponse> {
   const { data } = await apiClient.get<SectionsSummaryResponse>("/shopfloor/sections/summary");
+  return data;
+}
+
+export async function getPlantOverview(): Promise<PlantOverviewResponse> {
+  const { data } = await apiClient.get<PlantOverviewResponse>("/shopfloor/overview");
   return data;
 }
 

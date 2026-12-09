@@ -37,6 +37,7 @@ PLAN_HEADERS = [
 
 # 1-based индексы колонок входа в PLAN_HEADERS (для merge_cells).
 COL_SKU = 1
+COL_NAME = 3
 COL_INPUT_QTY = 6
 COL_INPUT_LEN = 7
 
@@ -93,7 +94,8 @@ def test_merged_input_group_is_single_position() -> None:
         ("50", {"length_mm": 1800}),
     ]
     # Баланс сходится: 150×2700 = 350×900 + 50×1800.
-    assert not any(w.startswith("plan_group_balance_mismatch") for w in group.warnings)
+    assert not group.errors
+    assert not any(w.startswith("plan_cut_balance_") for w in group.warnings)
 
 
 def test_same_sku_empty_input_row_joins_group_without_merge() -> None:
@@ -104,7 +106,9 @@ def test_same_sku_empty_input_row_joins_group_without_merge() -> None:
         [
             _plan_row("AT-7121", "Профиль АТ", 150, 2.7, 0.9, 350),
             _plan_row("AT-7121", "", "", "", 1.8, 50),
-        ]
+        ],
+        # Наименование в реальном файле объединено на обе строки группы.
+        merges=[(COL_NAME, 6, 7)],
     )
     parsed = parse_factory_plan_workbook(content, "plan.xlsx")
 
@@ -113,6 +117,66 @@ def test_same_sku_empty_input_row_joins_group_without_merge() -> None:
     assert group.source_row_numbers == [6, 7]
     assert group.quantity == 400
     assert len(group.outputs) == 2
+    assert group.source_name == "Профиль АТ"
+
+
+def test_merged_name_of_pair_rows_is_shared() -> None:
+    """Пара 2616/2604: наименование объединено на две строки.
+
+    Объединение видно оператору на обеих строках, но Excel хранит значение
+    только в верхнем углу. Вторая строка не должна получать ложный
+    ``product_name_missing``: имя пары записано прямо в этом же диапазоне.
+    Позиции при этом остаются раздельными (#312).
+    """
+    content = _plan_workbook(
+        [
+            _plan_row("ЮП-2616", "Кант 47мм 2,7 серебро", 200, 2.7, 2.7, 200),
+            _plan_row("ЮП-2604", "", "", "", 2.7, 200),
+        ],
+        merges=[(COL_NAME, 6, 7)],
+    )
+    parsed = parse_factory_plan_workbook(content, "plan.xlsx")
+
+    assert [row.source_sku for row in parsed.parsed_rows] == ["ЮП-2616", "ЮП-2604"]
+    assert [row.source_row_numbers for row in parsed.parsed_rows] == [[6], [7]]
+    assert [row.source_name for row in parsed.parsed_rows] == [
+        "Кант 47мм 2,7 серебро",
+        "Кант 47мм 2,7 серебро",
+    ]
+    assert all("product_name_missing" not in row.warnings for row in parsed.parsed_rows)
+
+
+def test_unmerged_blank_name_still_warns() -> None:
+    """Пустая ячейка вне merged-диапазона — реальная дыра файла, warning остаётся."""
+    content = _plan_workbook(
+        [
+            _plan_row("ЮП-2616", "Кант 47мм 2,7 серебро", 200, 2.7, 2.7, 200),
+            _plan_row("ЮП-2604", "", "", "", 2.7, 200),
+        ]
+    )
+    parsed = parse_factory_plan_workbook(content, "plan.xlsx")
+
+    assert [row.source_name for row in parsed.parsed_rows] == ["Кант 47мм 2,7 серебро", None]
+    assert "product_name_missing" in parsed.parsed_rows[1].warnings
+
+
+def test_merged_but_empty_name_still_warns() -> None:
+    """Объединение без значения — тоже дыра: имя не угадывается, warning остаётся.
+
+    Подстановка из merged-ячейки помогает только когда в её якоре есть текст;
+    пустой диапазон не должен молча давать позицию без наименования.
+    """
+    content = _plan_workbook(
+        [
+            _plan_row("ЮП-2616", "", 200, 2.7, 2.7, 200),
+            _plan_row("ЮП-2604", "", "", "", 2.7, 200),
+        ],
+        merges=[(COL_NAME, 6, 7)],
+    )
+    parsed = parse_factory_plan_workbook(content, "plan.xlsx")
+
+    assert [row.source_name for row in parsed.parsed_rows] == [None, None]
+    assert all("product_name_missing" in row.warnings for row in parsed.parsed_rows)
 
 
 def test_adjacent_same_sku_rows_with_own_input_stay_separate() -> None:
@@ -198,7 +262,48 @@ def test_unbalanced_group_gets_warning() -> None:
 
     assert len(parsed.parsed_rows) == 1
     group = parsed.parsed_rows[0]
-    assert any(w.startswith("plan_group_balance_mismatch") for w in group.warnings)
+    assert any(w.startswith("plan_cut_balance_shortfall") for w in group.warnings)
+
+
+@pytest.mark.parametrize(
+    ("input_qty", "input_len", "outputs", "side", "code", "expected"),
+    [
+        # 200 × 1,8 м = 360 м; 300 × 1,8 + 100 × 0,9 = 630 м — излишек.
+        (
+            200, 1.8, [(1.8, 300), (0.9, 100)], "errors",
+            "plan_cut_balance_overflow", "вход 360 м, выход 630 м (излишек 270 м)",
+        ),
+        # 350 × 1,8 м = 630 м; 100 × 1,8 + 200 × 0,9 = 360 м — недостаток.
+        (
+            350, 1.8, [(1.8, 100), (0.9, 200)], "warnings",
+            "plan_cut_balance_shortfall", "вход 630 м, выход 360 м (недостаёт 270 м)",
+        ),
+    ],
+)
+def test_unbalanced_group_marker_prints_meters_without_exponent(
+    input_qty: int,
+    input_len: float,
+    outputs: list[tuple[float, int]],
+    side: str,
+    code: str,
+    expected: str,
+) -> None:
+    """#473/#553: маркер читается оператором — метры, запятая, без экспоненты.
+
+    Излишек — ошибка строки (материал из воздуха), недостаток — предупреждение.
+    """
+    content = _plan_workbook(
+        [
+            _plan_row("AT-7121", "Профиль ПВХ", input_qty, input_len, *outputs[0]),
+            _plan_row("AT-7121", "", "", "", *outputs[1]),
+        ]
+    )
+    parsed = parse_factory_plan_workbook(content, "plan.xlsx")
+
+    assert len(parsed.parsed_rows) == 1
+    group = parsed.parsed_rows[0]
+    markers = getattr(group, side)
+    assert f"{code}:{expected}" in markers
 
 
 def test_group_fingerprint_is_idempotent_and_output_sensitive() -> None:
@@ -328,6 +433,9 @@ async def _seed_product_with_route(session, sku: str):
             sequence=index * 10,
             section_id=section.id,
             is_final=index == len(sections),
+            # #553: участок CUT — трансформирующий, иначе группа 2,7 → 0,9/1,8
+            # без этапа резки становится ошибкой импорта (ADR-0091).
+            transforms_dimensions=section.code == "CUT",
         )
         session.add(stage)
         await session.flush()

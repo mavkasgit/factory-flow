@@ -74,6 +74,7 @@ async def _create_linear_product(
 
 async def _seed_route(session: AsyncSession, sku: str) -> None:
     sections = [
+        Section(code="ANODIZING", name="Anodizing", type="production", is_active=True),
         Section(code=f"{sku}-CUT", name="Cut", type="production", is_active=True),
         Section(code=f"{sku}-PACK", name="Pack", type="production", is_active=True),
     ]
@@ -89,6 +90,9 @@ async def _seed_route(session: AsyncSession, sku: str) -> None:
             sequence=index * 10,
             section_id=section.id,
             is_final=index == len(sections),
+            # #553: CUT — трансформирующий этап; иначе выход 2,7 при входе 2,75
+            # читается как резка без этапа трансформации.
+            transforms_dimensions=section.code.endswith("-CUT"),
         )
         session.add(stage)
         await session.flush()
@@ -223,7 +227,7 @@ async def test_unknown_normal_length_errors_only_its_import_position(
     assert unknown_full["status"] == "invalid"
     assert unknown_full["errors"]
     assert unknown_full["after_data"]["input_dimensions"] == {"length_mm": 2800}
-    assert unknown["codes"] == ["normal_length_not_found"]
+    assert unknown["codes"] == ["normal_length_not_found:missing:raw:2,8"]
     assert not any(
         code.startswith(("raw_length_not_found", "raw_length_substituted"))
         for code in known["codes"] + unknown["codes"]
@@ -246,6 +250,49 @@ async def test_unknown_normal_length_errors_only_its_import_position(
     assert by_length[2700]["status"] == "draft"
     assert by_length[2800]["status"] == "invalid"
     assert by_length[2800]["errors"]
+
+
+@pytest.mark.asyncio
+async def test_raw_length_from_excel_points_to_file_not_catalog(
+    client,
+    session: AsyncSession,
+) -> None:
+    """Сырьевая длина в «Длина, м» — ошибка файла, а не отсутствие нормы в карточке."""
+    sku = "PLAN-CUTOVER-RAW-IN-FILE"
+    await _create_linear_product(
+        client,
+        session,
+        sku=sku,
+        lengths=[
+            {"length_mm": 1800, "raw_length_mm": None, "is_primary": False},
+            {"length_mm": 2700, "raw_length_mm": 2750, "is_primary": True},
+        ],
+    )
+    await _seed_route(session, sku)
+
+    body = await _import_item(
+        client,
+        sku=sku,
+        rows=[
+            _plan_row(
+                sku,
+                input_length_m=2.75,
+                output_length_m=2.7,
+                quantity=18,
+            )
+        ],
+    )
+    item = body["items"][0]
+    full = await _full_item(client, item["item_id"])
+
+    assert full["status"] == "invalid"
+    assert full["after_data"]["input_dimensions"] == {"length_mm": 2750}
+    # #553: 18 × 2,75 = 49,5 м входа, 18 × 2,7 = 48,6 м выхода — недостаток
+    # 0,9 м остаётся предупреждением, а не ошибкой (ADR-0091).
+    assert item["codes"] == [
+        "normal_length_not_found:raw:2,75:2,7",
+        "plan_cut_balance_shortfall:вход 49,5 м, выход 48,6 м (недостаёт 0,9 м)",
+    ]
 
 
 @pytest.mark.asyncio

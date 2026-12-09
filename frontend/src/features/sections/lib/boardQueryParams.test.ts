@@ -10,14 +10,18 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BOARD_COLUMN_VALUES_LIMIT,
+  BOARD_SERVER_VALUE_FIELDS,
   buildBoardColumnApiParams,
+  buildBoardColumnValuesParams,
   buildBoardServerQueryParams,
   isServerSortField,
   mapTaskSortFieldToApi,
   type TaskSortField,
 } from "./boardQueryParams";
 import { boardColumns } from "./boardColumns";
-import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
+import type { SectionBoardQueryParams, SectionBoardTask } from "@/shared/api/shopfloor";
+import { buildTypedColumnApiParams } from "@/shared/lib/columnSpecs";
 
 function buildParams(sortConfigs: { field: TaskSortField; order: "asc" | "desc" }[]) {
   return buildBoardServerQueryParams({
@@ -35,20 +39,16 @@ describe("mapTaskSortFieldToApi", () => {
     expect(mapTaskSortFieldToApi("dimensions")).toBe("dimensions");
   });
 
-  it("количества дают undefined, а не подменяются серверным полем", () => {
-    // Количества сервер не сортирует: они лежат в кэше задания. Подставить
-    // вместо них `sequence` нельзя — оператор кликнул «План», а строки
-    // переставились по номеру задания.
-    for (const field of [
-      "plannedQty",
-      "issuedQty",
-      "completedQty",
-      "transferredQty",
-      "rejectedQty",
-      "remainingQty",
-    ] as const) {
-      expect(mapTaskSortFieldToApi(field), `колонка ${field} не сортируется сервером`).toBeUndefined();
-    }
+  it("числовые колонки мапятся на кэш строки плана, а не на sequence", () => {
+    // Доска отдаёт количества из кэша задания, а ORDER BY идёт по кэшу строки
+    // плана (`SectionPlanLine.cached_*`): подставлять `sequence` нельзя —
+    // оператор кликнул «План», а строки переставились по номеру задания.
+    expect(mapTaskSortFieldToApi("plannedQty")).toBe("planned_qty");
+    expect(mapTaskSortFieldToApi("issuedQty")).toBe("issued_qty");
+    expect(mapTaskSortFieldToApi("completedQty")).toBe("completed_qty");
+    expect(mapTaskSortFieldToApi("transferredQty")).toBe("transferred_qty");
+    expect(mapTaskSortFieldToApi("rejectedQty")).toBe("rejected_qty");
+    expect(mapTaskSortFieldToApi("remainingQty")).toBe("remaining");
   });
 
   it("isServerSortField совпадает с наличием серверного поля", () => {
@@ -70,25 +70,22 @@ describe("buildBoardServerQueryParams", () => {
     expect(
       buildParams([
         { field: "productSku", order: "asc" },
-        { field: "status", order: "desc" },
+        { field: "issuedQty", order: "desc" },
         { field: "dimensions", order: "asc" },
       ]).sort,
-    ).toBe("product_sku:asc,status:desc,dimensions:asc");
+    ).toBe("product_sku:asc,issued_qty:desc,dimensions:asc");
   });
 
-  it("клиентские колонки в строку сортировки не попадают", () => {
+  it("числовая колонка уезжает в строку сортировки, а не режется на клиенте", () => {
     expect(
       buildParams([
         { field: "plannedQty", order: "desc" },
         { field: "productSku", order: "asc" },
       ]).sort,
-    ).toBe("product_sku:asc");
+    ).toBe("planned_qty:desc,product_sku:asc");
   });
 
-  it("только клиентские колонки — сортировка не уезжает вовсе, дефолт сервера", () => {
-    // Сервер получает свой дефолт, а выбранную колонку сортирует клиент
-    // поверх ответа (sortedTasks в SectionTasksBoard).
-    expect(buildParams([{ field: "plannedQty", order: "desc" }]).sort).toBeUndefined();
+  it("без выбранных приоритетов сортировка не уезжает — действует дефолт сервера", () => {
     expect(buildParams([]).sort).toBeUndefined();
   });
 
@@ -130,35 +127,100 @@ describe("параметры фильтров колонок доски", () => 
     expect(buildBoardColumnApiParams({}, { productSku: "АРТ" })).toEqual({ product_sku: "АРТ" });
   });
 
-  it("клиентские количества и статус в запрос не уезжают", () => {
-    // Сервер фильтров по ним не знает, а значение колонки подписано
-    // («Годные», «12 шт.») — отправка сузила бы выборку до пустой.
+  it("количества уезжают серверными параметрами, а статус остаётся клиентским", () => {
+    // #547: фильтр количества сужает выборку на сервере. Клиентские колонки
+    // доска по-прежнему фильтрует сама: значение «Готово» сервер параметром
+    // `status` не понимает (там код статуса задания).
     expect(
       buildBoardColumnApiParams(
         {
-          plannedQty: new Set(["12 шт."]),
-          completedQty: new Set(["Годные"]),
+          plannedQty: new Set(["12"]),
+          completedQty: new Set(["5"]),
           status: new Set(["Готово"]),
         },
         {},
       ),
-    ).toEqual({});
+    ).toEqual({ planned_qty: 12, completed_qty: 5 });
+  });
+
+  it("остаток уезжает параметром `remaining`, а не клиентским предикатом", () => {
+    expect(buildBoardColumnApiParams({ remainingQty: new Set(["4"]) }, {})).toEqual({
+      remaining: 4,
+    });
   });
 
   it("ни один ключ описания не выходит за пределы контракта запроса", () => {
-    // Обёртка `buildBoardColumnApiParams` отдаёт ровно два поля по типу, и
-    // сверять с ней бесполезно: опечатку в `apiParam` поймал бы лишь сборщик,
-    // отдающий ключи как есть.
-    const all = buildColumnApiParams(
+    // Обёртка `buildBoardColumnApiParams` отдаёт ровно объявленные поля по
+    // типу, и сверять с ней бесполезно: опечатку в `apiParam` поймал бы лишь
+    // сборщик, отдающий ключи как есть. Количества объявили `paramKind`, поэтому
+    // ключи собирает типизированный сборщик — значение колонки даём то, которое
+    // он умеет привести.
+    const all = buildTypedColumnApiParams<
+      TaskSortField,
+      SectionBoardQueryParams,
+      TaskSortField,
+      SectionBoardTask
+    >(
       Object.fromEntries(
         boardColumns
           .filter((column) => column.filterField)
-          .map((column) => [column.filterField, new Set(["значение"])]),
+          .map((column) => [
+            column.filterField,
+            new Set([column.paramKind === "number" ? "1" : "значение"]),
+          ]),
       ),
       {},
       boardColumns,
     );
 
-    expect(Object.keys(all).sort()).toEqual(["dimensions", "product_sku"]);
+    expect(Object.keys(all).sort()).toEqual([
+      "completed_qty",
+      "dimensions",
+      "issued_qty",
+      "planned_qty",
+      "product_sku",
+      "rejected_qty",
+      "remaining",
+      "transferred_qty",
+    ]);
+  });
+});
+
+describe("справочник колонки доски", () => {
+  it("запрашивает до 1000 значений — один потолок с ручкой и попапером", () => {
+    // D1: справочник не обрезается на 200, а показывает срез сверху и
+    // предупреждает об обрезке строкой «показаны первые N из M».
+    expect(BOARD_COLUMN_VALUES_LIMIT).toBe(1000);
+    expect(
+      buildBoardColumnValuesParams({
+        column: "product_sku",
+        filters: { date_from: undefined, date_to: undefined, status: undefined, search: undefined, product_sku: undefined, dimensions: undefined },
+      }).limit,
+    ).toBe(1000);
+  });
+
+  it("значения спрашиваются и для числовых колонок — они больше не страничные", () => {
+    expect([...BOARD_SERVER_VALUE_FIELDS]).toEqual([
+      "productSku",
+      "dimensions",
+      "plannedQty",
+      "issuedQty",
+      "completedQty",
+      "rejectedQty",
+      "transferredQty",
+      "remainingQty",
+    ]);
+  });
+
+  it("соседние фильтры, включая количества, сужают домен справочника", () => {
+    // Свой фильтр колонки сервер отбрасывает сам: список не схлопывается к
+    // выбранному значению. Остальные фильтры обязаны доехать — иначе
+    // справочник обещал бы значения вне текущей выборки.
+    expect(
+      buildBoardColumnValuesParams({
+        column: "issued_qty",
+        filters: { issued_qty: 12, remaining: 4 },
+      }),
+    ).toMatchObject({ column: "issued_qty", issued_qty: 12, remaining: 4 });
   });
 });

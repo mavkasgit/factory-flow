@@ -53,6 +53,7 @@ const CACHE_DOMAIN_KEYS = {
     ["shopfloor-sections-summary"],
     ["shopfloor-incoming-transfers"],
     ["shopfloor-daily-plans"],
+    ["shopfloor-overview"],
   ],
   /** Передачи между участками: готовое к передаче, журнал и превью отмены выдачи (#282). */
   transfers: [["transfers-ready"], ["transfers-history"], ["transfers-issue-cancel-preview"]],
@@ -63,7 +64,6 @@ const CACHE_DOMAIN_KEYS = {
     ["stock-balances"],
     ["stock-transactions"],
     ["stock-product-balance"],
-    ["stock-occupancy"],
     ["stock-remainder-import-operations"],
     ["stock-import-batches"],
     ["stock-import-batch"],
@@ -135,6 +135,11 @@ export const CACHE_ACTIONS = {
   stockImportRolledBack: ["stock", "actions", "audit", "spg", "shopfloor", "transfers", "execution"],
   /** Батч импорта остатков скрыт из списка: проводки и узел журнала не тронуты. */
   stockImportHidden: ["stock", "audit"],
+  /**
+   * Строка импорта остатков сопоставлена с артикулом (#527): меняется строка
+   * батча и реестр внешних наименований, поэтому задеты и артикулы.
+   */
+  stockImportRowResolved: ["stock", "products"],
   /** Синхронизирован список сотрудников HRMS. */
   employeesSynced: ["employees"],
   /** Изменился бэкап или его конфигурация: список, превью, задания, текущее состояние. */

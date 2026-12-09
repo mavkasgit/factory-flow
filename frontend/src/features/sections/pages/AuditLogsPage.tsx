@@ -1,15 +1,23 @@
 import { useState, useMemo, Fragment } from "react";
 import { Clock } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { getAuditLogs, type AuditLogEntry, type GetAuditLogsParams } from "@/shared/api/auditLogs";
+import {
+  getAuditLogColumnValues,
+  getAuditLogs,
+  type AuditLogColumnValueField,
+  type AuditLogColumnValuesParams,
+  type AuditLogEntry,
+  type GetAuditLogsParams,
+} from "@/shared/api/auditLogs";
 import { queryKeys } from "@/shared/api/queryKeys";
 import { DateRangePicker, DataTableColumnHeader, TableCornerResetHeader, TableCornerResetCell, TablePaginationFooter, DATA_TABLE_STYLES, FiltersPanel, JournalTabs, Badge, Button, TABLE_ROW_DENSE, type FiltersPanelField } from "@/shared/ui";
 import type { BadgeProps } from "@/shared/ui/badge";
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable";
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
+import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields";
 import type { SortConfig } from "@/shared/hooks/useTableQueryEngine";
 import { buildSortParam } from "@/shared/lib/sortQueryParam";
-import { buildColumnApiParams, buildColumnFilterValues } from "@/shared/lib/columnSpecs";
+import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
 import { getAriaSort } from "@/shared/lib/multiSort";
 import { useDebouncedValue } from "@/shared/lib/useDebouncedValue";
 import { keepPreviousData } from "@tanstack/react-query";
@@ -17,7 +25,12 @@ import { isFirstRowsLoad } from "@/shared/lib/tableQueryPlaceholder";
 import { TABLE_ROW_STYLES } from "@/shared/lib/tableRowStyles";
 import { rowToneFill, ROW_TONE_STRIPE, type RowTone } from "@/shared/lib/rowTones";
 import { cn } from "@/shared/utils/cn";
-import { auditColumns, entityLabel, type AuditFilterField } from "../lib/auditColumns";
+import {
+  AUDIT_COLUMN_VALUE_FIELD,
+  auditColumns,
+  entityLabel,
+  type AuditFilterField,
+} from "../lib/auditColumns";
 
 type LogFilterField = AuditFilterField;
 type LogField = LogFilterField;
@@ -65,6 +78,9 @@ function formatDateTime(dateStr: string) {
  * пока оператор не выбрал колонку, и сброс возвращает его, а не пустоту.
  */
 const LOG_DEFAULT_SORT: SortConfig<LogFilterField>[] = [{ field: "createdAt", order: "desc" }];
+
+/** Лимит справочника: потолок сервера, в поповере видно обрезку по `total`. */
+const AUDIT_COLUMN_VALUES_LIMIT = 1000;
 
 
 function mapSortFieldToApi(field: LogFilterField): string {
@@ -145,7 +161,8 @@ export function AuditLogsPage() {
   const effectiveSortConfigs = sortConfigs.length > 0 ? sortConfigs : LOG_DEFAULT_SORT;
 
   const pagination = usePaginatedTableQuery({
-    limitOptions: [50, 100],
+    // Потолок `/api/audit-logs` — 500 (#552), поэтому общий выбор [200, 500]
+    // работает как на остальных списках.
     resetPageDeps: [debouncedSearch, statusFilter, dateFrom, dateTo, columnFilters, debouncedColumnSearchQueries, sortConfigs],
   });
   const { page, setPage, limit, setLimit, limitOptions, offset, getTotalPages, getRangeLabel } = pagination;
@@ -154,6 +171,43 @@ export function AuditLogsPage() {
     () => buildAuditColumnApiParams(columnFilters, debouncedColumnSearchQueries),
     [columnFilters, debouncedColumnSearchQueries],
   );
+
+  // Справочник значений колонки (#540): запрос уходит по открытию попапера.
+  // Фильтр самой колонки снимает общий хук, пагинация и сортировка журнала не
+  // передаются, диапазон дат панели действует (ADR-0044).
+  const { valuesByField, totalByField, loadingByField, onColumnOpenChange } =
+    useColumnValuesForFields<
+      AuditFilterField,
+      AuditLogColumnValueField,
+      AuditLogColumnValuesParams
+    >({
+      valueField: (field) => AUDIT_COLUMN_VALUE_FIELD[field] ?? null,
+      columnFilters,
+      columnSearchQueries: debouncedColumnSearchQueries,
+      buildParams: (field, column, filters, searches) => {
+        const { status: columnStatus, ...restColumnParams } =
+          buildAuditColumnApiParams(filters, searches);
+        return {
+          ...restColumnParams,
+          // Тумблер панели пишет в тот же параметр `status`, что и колонка:
+          // для справочника статуса это её же фильтр, и он снимается.
+          status:
+            field === "status"
+              ? undefined
+              : statusFilter === "all"
+                ? columnStatus
+                : statusFilter,
+          column,
+          search: debouncedSearch.trim() || undefined,
+          date_from: dateFrom ? `${dateFrom}T00:00:00` : undefined,
+          date_to: dateTo ? `${dateTo}T23:59:59` : undefined,
+          limit: AUDIT_COLUMN_VALUES_LIMIT,
+        };
+      },
+      queryKey: (params) =>
+        queryKeys.auditLogs.columnValues(params ?? { column: "status" }),
+      queryFn: getAuditLogColumnValues,
+    });
 
   const auditQueryParams = useMemo(() => {
     const { status: columnStatus, ...restColumnParams } = columnApiParams;
@@ -194,13 +248,12 @@ export function AuditLogsPage() {
   const totalPages = getTotalPages(total);
   const counts = data?.counts || { all: 0, success: 0, error: 0, info: 0 };
   const taskStatuses = data?.task_statuses || {};
-  // Список значений попапера — из описания колонок: читатель значения объявлен
-  // в самой колонке (`cellValue`), поэтому список и фильтр берут одно значение
-  // (#322).
-  const uniqueValues: Partial<Record<AuditFilterField, string[]>> = useMemo(
-    () => buildColumnFilterValues(parsedLogs, auditColumns),
-    [parsedLogs],
-  );
+  /**
+   * Значения попаперов — с сервера по всей выборке, а не из загруженной
+   * страницы (#540): значение с соседней страницы иначе выглядит
+   * несуществующим. Обрезка лимитом видна по `total`.
+   */
+  const uniqueValues = valuesByField
 
   const toggleRow = (id: number) => {
     setExpandedRows((prev) => {
@@ -338,6 +391,17 @@ export function AuditLogsPage() {
                     column={column}
                     bindColumn={bindColumn}
                     values={column.filterField ? uniqueValues[column.filterField] : undefined}
+                    valuesTotal={
+                      column.filterField
+                        ? totalByField[column.filterField]
+                        : undefined
+                    }
+                    valuesLoading={
+                      column.filterField
+                        ? loadingByField[column.filterField]
+                        : undefined
+                    }
+                    onOpenChange={onColumnOpenChange}
                     currentSorts={sortConfigs}
                     onSortChange={handleSortChange}
                   />
@@ -430,7 +494,7 @@ export function AuditLogsPage() {
                               return (
                                 <span
                                   key={id}
-                                  className={`px-1.5 py-0.5 rounded text-[10.5px] border font-mono ${
+                                  className={`px-1.5 py-0.5 rounded-sm text-[10.5px] border font-mono ${
                                     isDeleted
                                       ? "bg-red-50 border-red-200 text-red-600 line-through font-normal opacity-85"
                                       : "bg-slate-50 border-slate-200 text-slate-600"
@@ -455,7 +519,7 @@ export function AuditLogsPage() {
                       {/* Действие (action) */}
                       <td className={cn(TABLE_ROW_DENSE.cell, "align-middle truncate")}>
                         {entry.action ? (
-                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-100 text-indigo-700 text-[10px] uppercase truncate inline-block max-w-full align-middle">
+                          <span className="px-1.5 py-0.5 rounded-sm bg-indigo-50 border border-indigo-100 text-indigo-700 text-[10px] uppercase truncate inline-block max-w-full align-middle">
                             {entry.action}
                           </span>
                         ) : (
@@ -511,12 +575,12 @@ export function AuditLogsPage() {
                               <div className="space-y-3">
                                 <div>
                                   <p className="text-slate-400 uppercase font-bold text-[9px] tracking-wider">Полное сообщение</p>
-                                  <p className="whitespace-pre-wrap leading-relaxed text-slate-700 bg-muted/30 p-2.5 rounded border border-slate-100">{entry.message}</p>
+                                  <p className="whitespace-pre-wrap leading-relaxed text-slate-700 bg-muted/30 p-2.5 rounded-sm border border-slate-100">{entry.message}</p>
                                 </div>
                                 {entry.changes && (
                                   <div>
                                     <p className="text-slate-400 uppercase font-bold text-[9px] tracking-wider mb-1">Изменения полей (дифф)</p>
-                                    <div className="bg-muted/30 border border-slate-100 rounded p-2.5 space-y-1.5 font-mono text-[11px] text-slate-700">
+                                    <div className="bg-muted/30 border border-slate-100 rounded-sm p-2.5 space-y-1.5 font-mono text-[11px] text-slate-700">
                                       <div className="grid grid-cols-3 font-bold border-b border-slate-200/60 pb-1 text-[9px] uppercase tracking-wider text-slate-400">
                                         <span>Поле</span>
                                         <span>Было</span>
@@ -528,8 +592,8 @@ export function AuditLogsPage() {
                                         return (
                                           <div key={key} className="grid grid-cols-3 py-0.5 border-b border-slate-100/60 last:border-0 items-center">
                                             <span className="text-slate-600 truncate pr-1" title={key}>{key}</span>
-                                            <span className="text-red-600 bg-red-50 px-1 rounded truncate mr-1" title={valBefore}>{valBefore}</span>
-                                            <span className="text-emerald-700 bg-emerald-50 px-1 rounded truncate" title={valAfter}>{valAfter}</span>
+                                            <span className="text-red-600 bg-red-50 px-1 rounded-sm truncate mr-1" title={valBefore}>{valBefore}</span>
+                                            <span className="text-emerald-700 bg-emerald-50 px-1 rounded-sm truncate" title={valAfter}>{valAfter}</span>
                                           </div>
                                         );
                                       })}
@@ -541,31 +605,31 @@ export function AuditLogsPage() {
                                 <div className="grid grid-cols-2 gap-2">
                                   <div>
                                     <p className="text-slate-400 uppercase font-bold text-[9px] tracking-wider">Сущность</p>
-                                    <p className="text-slate-700 bg-muted/30 p-2 rounded border border-slate-100 mt-1">
+                                    <p className="text-slate-700 bg-muted/30 p-2 rounded-sm border border-slate-100 mt-1">
                                       {entityLabel(entry.entity_type, entry.entity_id)}
                                     </p>
                                   </div>
                                   <div>
                                     <p className="text-slate-400 uppercase font-bold text-[9px] tracking-wider">Действие</p>
-                                    <p className="text-slate-700 bg-muted/30 p-2 rounded border border-slate-100 mt-1">
+                                    <p className="text-slate-700 bg-muted/30 p-2 rounded-sm border border-slate-100 mt-1">
                                       {entry.action || "—"}
                                     </p>
                                   </div>
                                 </div>
                                 <div>
                                   <p className="text-slate-400 uppercase font-bold text-[9px] tracking-wider">Пользователь</p>
-                                  <p className="text-slate-700 bg-muted/30 p-2 rounded border border-slate-100 mt-1">👤 {entry.user_name || "—"}</p>
+                                  <p className="text-slate-700 bg-muted/30 p-2 rounded-sm border border-slate-100 mt-1">👤 {entry.user_name || "—"}</p>
                                 </div>
                                 {entry.comment && (
                                   <div>
                                     <p className="text-slate-400 uppercase font-bold text-[9px] tracking-wider">Комментарий исполнителя</p>
-                                    <p className="text-slate-700 italic bg-muted/30 p-2.5 rounded border border-slate-100 mt-1">💬 {entry.comment}</p>
+                                    <p className="text-slate-700 italic bg-muted/30 p-2.5 rounded-sm border border-slate-100 mt-1">💬 {entry.comment}</p>
                                   </div>
                                 )}
                                 {entry.error_details && (
                                   <div>
                                     <p className="text-slate-400 uppercase font-bold text-[9px] tracking-wider">Сведения об ошибке</p>
-                                    <p className="text-red-600 bg-red-50/40 p-2.5 rounded border border-red-100 mt-1">⚠️ {entry.error_details}</p>
+                                    <p className="text-red-600 bg-red-50/40 p-2.5 rounded-sm border border-red-100 mt-1">⚠️ {entry.error_details}</p>
                                   </div>
                                 )}
                               </div>

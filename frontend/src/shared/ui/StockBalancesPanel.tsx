@@ -7,11 +7,17 @@ import {
   formatCompletedOperationsLabel,
   formatBalanceGroupLabel,
   getStockBalances,
+  getStockBalanceColumnValues,
+  isStockBalanceArticle,
 } from "@/shared/api/stock";
 import type {
+  StockBalanceArticleEntry,
   StockBalanceEntry,
   StockBalanceItem,
+  StockBalanceListEntry,
   StockBalancesListResponse,
+  StockBalanceColumnValueField,
+  StockBalanceColumnValuesParams,
 } from "@/shared/api/stock";
 import { isFirstRowsLoad, keepPreviousDataForScope } from "@/shared/lib/tableQueryPlaceholder";
 import { queryKeys } from "@/shared/api/queryKeys";
@@ -25,7 +31,8 @@ import { rowToneFill, type RowTone } from "@/shared/lib/rowTones";
 import { cn } from "@/shared/utils/cn";
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable";
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery";
-import { buildColumnApiParams, buildColumnFilterValues } from "@/shared/lib/columnSpecs";
+import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields";
+import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
 import { getAriaSort } from "@/shared/lib/multiSort";
 import { RouteStepsDisplay } from "./RouteStepsDisplay";
 
@@ -67,12 +74,15 @@ function balanceGroupKey(balance: StockBalanceEntry): string {
 }
 
 /**
- * Строка таблицы: шапка группы (несколько SKU в одной куче) или фактическая
- * SKU-строка. Одиночная куча шапки не получает — раскрывать нечего, и рамка
- * вокруг одной строки шум (то же правило, что у группы из одного задания на
- * доске, ADR-0065).
+ * Строка таблицы: шапка артикула (сумма по всем складам/размерам/операциям),
+ * шапка группы эквивалентов на осях или фактическая SKU-строка.
+ *
+ * Артикул раскрывается в складские строки — тот же набор, что раньше был
+ * верхним уровнем: одиночная куча шапки не получает (раскрывать нечего, и
+ * рамка вокруг одной строки шум — ADR-0065).
  */
 type BalanceDisplayItem =
+  | { kind: "article"; key: string; article: StockBalanceArticleEntry; isCollapsed: boolean }
   | { kind: "group"; key: string; group: StockBalanceEntry; isCollapsed: boolean }
   | {
       kind: "item";
@@ -83,40 +93,65 @@ type BalanceDisplayItem =
       isLastInGroup: boolean;
     };
 
-function buildBalanceDisplayItems(
-  balances: StockBalanceEntry[],
-  expandedGroups: Set<string>,
-): BalanceDisplayItem[] {
-  const items: BalanceDisplayItem[] = [];
-  for (const balance of balances) {
-    const groupItems = balanceItems(balance);
-    if (groupItems.length <= 1) {
-      items.push({
+/** Складские строки артикула; пустой список — ответ без группировки. */
+function articleRows(article: StockBalanceArticleEntry): StockBalanceEntry[] {
+  return article.rows;
+}
+
+function buildRowItems(group: StockBalanceEntry, expandedKeys: Set<string>): BalanceDisplayItem[] {
+  const groupItems = balanceItems(group);
+  if (groupItems.length <= 1) {
+    return [
+      {
         kind: "item",
         key: `balance-${groupItems[0].balance_id}`,
-        group: balance,
+        group,
         item: groupItems[0],
         isInGroup: false,
         isLastInGroup: false,
-      });
+      },
+    ];
+  }
+  // Группа свёрнута по умолчанию: раскрытие — осознанное действие оператора,
+  // иначе список из 50 строк читается как прежде.
+  const groupKey = `row-${balanceGroupKey(group)}`;
+  const isCollapsed = !expandedKeys.has(groupKey);
+  const items: BalanceDisplayItem[] = [
+    { kind: "group", key: `group-${balanceGroupKey(group)}`, group, isCollapsed },
+  ];
+  if (isCollapsed) return items;
+  groupItems.forEach((item, index) => {
+    items.push({
+      kind: "item",
+      key: `balance-${item.balance_id}`,
+      group,
+      item,
+      isInGroup: true,
+      isLastInGroup: index === groupItems.length - 1,
+    });
+  });
+  return items;
+}
+
+function buildBalanceDisplayItems(
+  articles: StockBalanceListEntry[],
+  expandedKeys: Set<string>,
+): BalanceDisplayItem[] {
+  const items: BalanceDisplayItem[] = [];
+  for (const entry of articles) {
+    if (!isStockBalanceArticle(entry)) {
+      // Ответ без верхнего уровня (старый контракт или SKU-строка): рисуем
+      // как раньше, без выдуманной шапки артикула.
+      items.push(...buildRowItems(entry, expandedKeys));
       continue;
     }
-    // Группа свёрнута по умолчанию: раскрытие — осознанное действие оператора,
-    // иначе список из 50 строк читается как прежде.
-    const groupKey = balanceGroupKey(balance);
-    const isCollapsed = !expandedGroups.has(groupKey);
-    items.push({ kind: "group", key: `group-${groupKey}`, group: balance, isCollapsed });
+    const articleKey = `article-${entry.id}`;
+    const isCollapsed = !expandedKeys.has(articleKey);
+    items.push({ kind: "article", key: articleKey, article: entry, isCollapsed });
     if (isCollapsed) continue;
-    groupItems.forEach((item, index) => {
-      items.push({
-        kind: "item",
-        key: `balance-${item.balance_id}`,
-        group: balance,
-        item,
-        isInGroup: true,
-        isLastInGroup: index === groupItems.length - 1,
-      });
-    });
+    for (const row of entry.rows) {
+      items.push(...buildRowItems(row, expandedKeys));
+    }
   }
   return items;
 }
@@ -126,6 +161,11 @@ function buildBalanceColumnApiParams(
   columnSearchQueries: Partial<Record<BalanceSortField, string>>,
 ): Record<string, string> {
   return buildColumnApiParams(columnFilters, columnSearchQueries, stockBalanceColumns);
+}
+
+/** У остатков имя поля колонки совпадает с колонкой справочника. */
+function balanceValueField(field: BalanceSortField): StockBalanceColumnValueField {
+  return field;
 }
 
 
@@ -155,6 +195,9 @@ export interface StockBalancesPanelProps {
  * добавлял бы к строке лишний пиксель вместе с `border-b`.
  */
 const BALANCE_CELL_CLASS = "px-2 py-0.5";
+
+/** Столько значений попапер рисует; дальше — «показаны первые N из M» (#539). */
+const BALANCE_COLUMN_VALUES_LIMIT = 1000;
 
 const headerCellClass = `${DATA_TABLE_STYLES.headerRow} ${DATA_TABLE_STYLES.headerCell} ${TABLE_ROW_DENSE.headerCell}`;
 
@@ -199,8 +242,99 @@ function BalanceOperationsCell({ balance }: { balance: StockBalanceEntry }) {
   );
 }
 
+/** Шапка группы/артикула: раскрытие, подпись и число строк. Один блок на оба уровня. */
+function GroupHeaderCell({
+  label,
+  count,
+  isCollapsed,
+  onToggle,
+}: {
+  label: string;
+  count: number;
+  isCollapsed: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <td className={cn(BALANCE_CELL_CLASS, TABLE_ROW_STYLES.groupHeaderCell, TABLE_ROW_STYLES.blockRail)}>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          className="p-0.5 rounded-sm text-muted-foreground transition-colors hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggle();
+          }}
+          title={isCollapsed ? "Раскрыть" : "Скрыть"}
+        >
+          {isCollapsed ? (
+            <ChevronRight className="h-4 w-4 shrink-0" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0" />
+          )}
+        </button>
+        <span>{label}</span>
+        <Badge variant="secondary" className={`${TABLE_ROW_DENSE.badge} font-bold`}>
+          &times;{count}
+        </Badge>
+      </div>
+    </td>
+  );
+}
+
 /**
- * Строка-итог группы эквивалентов: подпись «A, B (эквиваленты)», сумма кучи,
+ * Шапка артикула: сумма штук по всем складам, размерам и группам операций.
+ *
+ * Размер, операции и участок у неё не печатаются — внутри артикула они
+ * разные; ось качества одна на группу (она в ключе), поэтому печатается.
+ * «×N» — число складских строк, в которые артикул разложен.
+ */
+function ArticleGroupRow({
+  article,
+  isCollapsed,
+  hideLocationColumn,
+  onToggle,
+}: {
+  article: StockBalanceArticleEntry;
+  isCollapsed: boolean;
+  hideLocationColumn: boolean;
+  onToggle: () => void;
+}) {
+  const cellClass = cn(BALANCE_CELL_CLASS, TABLE_ROW_STYLES.groupHeaderCell);
+  return (
+    <tr
+      data-testid={`stock-balance-article-${article.id}`}
+      style={{ height: TABLE_ROW_DENSE.rowHeightPx }}
+      aria-expanded={!isCollapsed}
+      className={`cursor-pointer font-semibold ${TABLE_ROW_STYLES.defaultGroupHeader}`}
+      onClick={onToggle}
+    >
+      <GroupHeaderCell
+        label={formatBalanceGroupLabel(article)}
+        count={articleRows(article).length}
+        isCollapsed={isCollapsed}
+        onToggle={onToggle}
+      />
+      <td
+        className={cn(cellClass, "font-mono")}
+        title="Сумма по артикулу: все склады, размеры и операции"
+        data-testid="stock-balance-article-qty"
+      >
+        {fmtQty(article.balance_qty)}
+      </td>
+      <td className={cellClass} />
+      <td className={cellClass} />
+      <td className={cn(cellClass, "max-w-[220px] text-xs", balanceQualityClass(article.quality_state))}>
+        <span className="block truncate">{formatQualityStateLabel(article.quality_state)}</span>
+      </td>
+      {!hideLocationColumn && <td className={cellClass} />}
+      <td className={cellClass} />
+      <TableCornerResetCell className={TABLE_ROW_STYLES.groupHeaderCell} />
+    </tr>
+  );
+}
+
+/**
+ * Строка-итог группы эквивалентов: перечисление артикулов «A, B», сумма кучи,
  * число SKU и раскрытие. Тот же словарь, что у шапки группы на доске
  * (ADR-0065): подложка, рельс слева, 1px сверху и под шапкой.
  */
@@ -227,29 +361,12 @@ function BalanceGroupRow({
       className={`cursor-pointer font-semibold ${TABLE_ROW_STYLES.defaultGroupHeader}`}
       onClick={onToggle}
     >
-      <td className={cn(cellClass, TABLE_ROW_STYLES.blockRail)}>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className="p-0.5 rounded text-muted-foreground transition-colors hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggle();
-            }}
-            title={isCollapsed ? "Раскрыть" : "Скрыть"}
-          >
-            {isCollapsed ? (
-              <ChevronRight className="h-4 w-4 shrink-0" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0" />
-            )}
-          </button>
-          <span>{formatBalanceGroupLabel(group)}</span>
-          <Badge variant="secondary" className={`${TABLE_ROW_DENSE.badge} font-bold`}>
-            &times;{itemsCount}
-          </Badge>
-        </div>
-      </td>
+      <GroupHeaderCell
+        label={formatBalanceGroupLabel(group)}
+        count={itemsCount}
+        isCollapsed={isCollapsed}
+        onToggle={onToggle}
+      />
       {/* Сумма — серверная: группа уже не разрезана страницей, и складывать
           клиенту нечего. */}
       <td
@@ -445,6 +562,9 @@ export function StockBalancesPanel({
       location_id: locationId,
       location_ids: normalizedLocationIds,
       search: debouncedSearch.trim() || undefined,
+      // Верхний уровень всегда — артикул (группа эквивалентов + качество):
+      // сумма по всем складам, размерам и операциям. Переключателя нет.
+      group_by: "article" as const,
       sort,
       limit,
       offset,
@@ -469,6 +589,7 @@ export function StockBalancesPanel({
       locationId,
       locationIds: normalizedLocationIds,
       search: debouncedSearch.trim() || undefined,
+      group_by: "article",
       limit,
       offset,
       sort: balanceQueryParams.sort,
@@ -489,18 +610,52 @@ export function StockBalancesPanel({
     ),
   });
 
-  // Порядок строк — серверный: сортировка и пагинация считаются по группам,
+  // Порядок строк — серверный: сортировка и пагинация считаются по артикулам,
   // и клиентская перестановка развела бы порядок с `total` и страницами.
-  const balances = data?.balances ?? [];
+  const articles = useMemo(() => data?.balances ?? [], [data]);
   // Раскрытые группы — по ключу строки: смена страницы и сортировки не
-  // захлопывает то, что оператор раскрыл.
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+  // захлопывает то, что оператор раскрыл. Ключи верхнего уровня (`article-`)
+  // и складских строк (`row-`) не пересекаются.
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  // Какая колонка открыла попапер: справочник её значений грузится по этому
+  // сигналу, а не всем списком с открытием панели (#539).
+  const { valuesByField, totalByField, loadingByField, onColumnOpenChange } =
+    useColumnValuesForFields<
+      BalanceSortField,
+      StockBalanceColumnValueField,
+      StockBalanceColumnValuesParams
+    >({
+      valueField: balanceValueField,
+      columnFilters,
+      columnSearchQueries: debouncedColumnSearchQueries,
+      buildParams: (_field, column, filters, searches) => {
+        const apiParams = buildBalanceColumnApiParams(filters, searches);
+        return {
+          column,
+          location_id: locationId,
+          location_ids: normalizedLocationIds,
+          search: debouncedSearch.trim() || undefined,
+          group_by: "article",
+          limit: BALANCE_COLUMN_VALUES_LIMIT,
+          sku: apiParams.sku,
+          quantity: apiParams.quantity,
+          quality: apiParams.quality,
+          location: apiParams.location,
+          operations: apiParams.operations,
+        };
+      },
+      queryKey: (params) =>
+        queryKeys.stock.balanceColumnValues(params ?? { column: "" }),
+      queryFn: getStockBalanceColumnValues,
+      enabled,
+    });
+
   const displayItems = useMemo(
-    () => buildBalanceDisplayItems(balances, expandedGroups),
-    [balances, expandedGroups],
+    () => buildBalanceDisplayItems(articles, expandedKeys),
+    [articles, expandedKeys],
   );
-  const toggleGroup = useCallback((key: string) => {
-    setExpandedGroups((previous) => {
+  const toggleExpanded = useCallback((key: string) => {
+    setExpandedKeys((previous) => {
       const next = new Set(previous);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -510,13 +665,10 @@ export function StockBalancesPanel({
   const total = data?.total ?? 0;
   const totalPages = getTotalPages(total);
 
-  // Список значений попапера — из описания колонок: читатель значения объявлен
-  // в самой колонке (`cellValue`/`filterValuesFrom`), поэтому список и фильтр
-  // берут одно значение (#322).
-  const uniqueValues: Partial<Record<BalanceSortField, string[]>> = useMemo(
-    () => buildColumnFilterValues(balances, stockBalanceColumns),
-    [balances],
-  );
+  // Значения попапера — с сервера по всей выборке, а не по загруженной
+  // странице. Список зависит от `group_by`: в article-режиме «Количество» —
+  // сумма артикула, остальные колонки — значения складских строк.
+  const uniqueValues = valuesByField
 
   const columnCount = hideLocationColumn ? 7 : 8;
 
@@ -532,14 +684,14 @@ export function StockBalancesPanel({
     <div className="space-y-3">
       <TablePanelHeader
         title={title}
-        countLabel={`(${balances.length} из ${total})`}
+        countLabel={`(${articles.length} из ${total})`}
         expanded={isExpanded}
         onToggleExpanded={() => setIsExpanded(!isExpanded)}
       />
 
       {isExpanded && (
         <>
-          {isFirstRowsLoad(isPending, balances) ? (
+          {isFirstRowsLoad(isPending, articles) ? (
             <p className="text-sm text-muted-foreground py-4 text-center">Загрузка остатков...</p>
           ) : total === 0 ? (
             <div className="text-center py-8 text-sm text-muted-foreground border rounded-lg border-dashed">
@@ -565,6 +717,17 @@ export function StockBalancesPanel({
                               column={column}
                               bindColumn={bindColumn}
                               values={column.filterField ? uniqueValues[column.filterField] : undefined}
+                              valuesTotal={
+                                column.filterField
+                                  ? totalByField[column.filterField]
+                                  : undefined
+                              }
+                              valuesLoading={
+                                column.filterField
+                                  ? loadingByField[column.filterField]
+                                  : undefined
+                              }
+                              onOpenChange={onColumnOpenChange}
                               currentSorts={sortConfigs}
                               onSortChange={handleSortChange}
                             />
@@ -582,7 +745,7 @@ export function StockBalancesPanel({
                     </tr>
                   </thead>
                   <tbody>
-                    {balances.length === 0 ? (
+                    {articles.length === 0 ? (
                       <tr>
                         <td
                           colSpan={columnCount}
@@ -593,13 +756,21 @@ export function StockBalancesPanel({
                       </tr>
                     ) : (
                     displayItems.map((item) =>
-                      item.kind === "group" ? (
+                      item.kind === "article" ? (
+                        <ArticleGroupRow
+                          key={item.key}
+                          article={item.article}
+                          isCollapsed={item.isCollapsed}
+                          hideLocationColumn={hideLocationColumn}
+                          onToggle={() => toggleExpanded(item.key)}
+                        />
+                      ) : item.kind === "group" ? (
                         <BalanceGroupRow
                           key={item.key}
                           group={item.group}
                           isCollapsed={item.isCollapsed}
                           hideLocationColumn={hideLocationColumn}
-                          onToggle={() => toggleGroup(balanceGroupKey(item.group))}
+                          onToggle={() => toggleExpanded(`row-${balanceGroupKey(item.group)}`)}
                         />
                       ) : (
                         <BalanceItemRow
@@ -621,11 +792,11 @@ export function StockBalancesPanel({
                 page={page}
                 totalPages={totalPages}
                 total={total}
-                shownCount={balances.length}
+                shownCount={articles.length}
                 limit={limit}
                 onPageChange={setPage}
                 onLimitChange={setLimit}
-                rangeLabel={getRangeLabel(balances.length, total)}
+                rangeLabel={getRangeLabel(articles.length, total)}
               />
             </div>
           )}

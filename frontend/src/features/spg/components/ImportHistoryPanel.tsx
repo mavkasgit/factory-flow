@@ -23,6 +23,7 @@ import {
   Button,
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DATA_TABLE_STYLES,
@@ -42,12 +43,15 @@ import {
   downloadStockImportBatchFile,
   hideStockImportBatch,
   importRollbackBlockerLabel,
+  resolveImportRow,
   rollbackStockImportBatch,
   type StockImportBatch,
+  type StockImportBatchDetail,
+  type StockImportRow,
 } from "@/shared/api/stockImportHistory";
 import { saveBlobAsFile } from "@/shared/lib/downloadFile";
 import { usePermission } from "@/entities/auth";
-import { fmtQty } from "@/shared/lib/quantityFormat";
+import { fmtQty, fmtQtyPrecise } from "@/shared/lib/quantityFormat";
 import {
   formatCompletedOperationsLabel,
   getRemainderImportOperations,
@@ -55,6 +59,7 @@ import {
 } from "@/shared/api/stock";
 import { cn } from "@/shared/utils/cn";
 import { ROW_TONE_TEXT, rowToneFill, type RowTone } from "@/shared/lib/rowTones";
+import { ResolveRowDialog } from "./ResolveRowDialog";
 
 /** Заглушка этапа для кода вне справочника: подписывать его надо, рисуя — нечем. */
 const EMPTY_STEP = {
@@ -128,7 +133,7 @@ const COLUMN_COUNT = 6;
 
 export function ImportHistoryPanel() {
   const queryClient = useQueryClient();
-  const { canRollbackImport: canRollback } = usePermission();
+  const { canRollbackImport: canRollback, canResolveImportRow: canResolve } = usePermission();
 
   const [detailId, setDetailId] = useState<number | null>(null);
   const [rollbackTarget, setRollbackTarget] = useState<StockImportBatch | null>(null);
@@ -193,7 +198,7 @@ export function ImportHistoryPanel() {
       value: search,
       onChange: setSearch,
       placeholder: "Поиск по файлу, складу, состоянию…",
-      layoutSpan: "min-w-[260px] flex-shrink-0",
+      layoutSpan: "min-w-[260px] shrink-0",
     },
   ];
 
@@ -272,6 +277,9 @@ export function ImportHistoryPanel() {
                       <td className={cn(CELL, "tabular-nums whitespace-nowrap")}>
                         {batch.imported_rows}
                         {batch.skipped_rows > 0 ? ` / ${batch.skipped_rows} проп.` : ""}
+                        {batch.skipped_zero_balance
+                          ? ` (нулевой остаток: ${batch.skipped_zero_balance})`
+                          : ""}
                       </td>
                       <td className={cn(CELL, "whitespace-nowrap")}>{statusLabel(batch)}</td>
                       <td className={CELL}>
@@ -338,6 +346,7 @@ export function ImportHistoryPanel() {
 
       <ImportBatchDetailDialog
         batchId={detailId}
+        canResolve={canResolve}
         onOpenChange={(next) => { if (!next) setDetailId(null); }}
       />
 
@@ -411,11 +420,16 @@ async function mintPlanToken(actionId: number): Promise<string> {
 
 function ImportBatchDetailDialog({
   batchId,
+  canResolve,
   onOpenChange,
 }: {
   batchId: number | null;
+  canResolve: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const queryClient = useQueryClient();
+  const [resolveRow, setResolveRow] = useState<StockImportRow | null>(null);
+
   const { data, isLoading, error } = useQuery({
     queryKey: queryKeys.stock.importBatch(batchId),
     queryFn: () => getStockImportBatch(batchId as number),
@@ -464,8 +478,10 @@ function ImportBatchDetailDialog({
                 <thead>
                   <tr>
                     <th className={HEADER_CELL}>Строка</th>
+                    <th className={HEADER_CELL}>Код 1С</th>
                     <th className={HEADER_CELL}>Артикул</th>
                     <th className={HEADER_CELL}>Кол-во</th>
+                    <th className={HEADER_CELL}>Метры</th>
                     <th className={HEADER_CELL}>Размер</th>
                     <th className={HEADER_CELL}>Склад</th>
                     <th className={HEADER_CELL}>Операции</th>
@@ -483,6 +499,9 @@ function ImportBatchDetailDialog({
                       <td className={cn(CELL, "text-muted-foreground tabular-nums")}>
                         {row.source_row_number}
                       </td>
+                      <td className={cn(CELL, "font-mono tabular-nums whitespace-nowrap")}>
+                        {row.source_code ?? "—"}
+                      </td>
                       <td className={cn(CELL, "font-medium")}>
                         {row.product_sku ?? row.sku}
                         {row.matched_sku && row.matched_sku !== row.sku && (
@@ -492,6 +511,9 @@ function ImportBatchDetailDialog({
                         )}
                       </td>
                       <td className={cn(CELL, "tabular-nums")}>{fmtQty(row.quantity)}</td>
+                      <td className={cn(CELL, "tabular-nums whitespace-nowrap")}>
+                        {fmtQtyPrecise(row.source_quantity_m)}
+                      </td>
                       <td className={CELL}>{row.dimensions_label}</td>
                       <td className={CELL}>{row.target_section_name ?? "—"}</td>
                       <td className={cn(CELL, "text-muted-foreground")}>
@@ -511,9 +533,23 @@ function ImportBatchDetailDialog({
                             : "text-muted-foreground",
                         )}
                       >
-                        {row.status === "invalid"
-                          ? row.errors[0] ?? "не загружена"
-                          : "загружена"}
+                        {row.status === "invalid" ? (
+                          <div className="flex flex-col items-start gap-1">
+                            <span>{row.errors[0] ?? "не загружена"}</span>
+                            {canResolve && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className={cn(ROW_ACTION, "text-primary")}
+                                onClick={() => setResolveRow(row)}
+                              >
+                                Сопоставить с артикулом
+                              </Button>
+                            )}
+                          </div>
+                        ) : (
+                          "загружена"
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -522,6 +558,33 @@ function ImportBatchDetailDialog({
             </div>
           </div>
         ) : null}
+
+        <ResolveRowDialog
+          key={resolveRow?.row_id ?? "none"}
+          batchId={batchId}
+          row={resolveRow}
+          onOpenChange={(open) => {
+            if (!open) setResolveRow(null);
+          }}
+          onResolved={(updated) => {
+            if (batchId == null) return;
+            // Строку обновляем ответом сервера сразу — диалог «Посмотреть» не
+            // ждёт перезапроса; инвалидация подтягивает остальные экраны.
+            queryClient.setQueryData<StockImportBatchDetail>(
+              queryKeys.stock.importBatch(batchId),
+              (previous) =>
+                previous
+                  ? {
+                      ...previous,
+                      rows: previous.rows.map((item) =>
+                        item.row_id === updated.row_id ? updated : item,
+                      ),
+                    }
+                  : previous,
+            );
+            void invalidateAfter(queryClient, "stockImportRowResolved");
+          }}
+        />
       </DialogContent>
     </Dialog>
   );

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-18",
+  "updated": "2026-12-01",
   "tools": [
     {
       "id": "mise",
@@ -65,14 +65,14 @@
       "name": "Ruff",
       "repo": "astral-sh/ruff",
       "category": "linter",
-      "version": "0.16.9",
+      "version": "0.17.4",
       "pinned_in": "backend/requirements-dev.txt",
       "runs_at": [
         "gate",
         "ci"
       ],
       "blocking": true,
-      "last_reviewed": "2026-11-03",
+      "last_reviewed": "2026-11-19",
       "rationale": "Единственный линтер backend; после #377 пин живёт в requirements-dev.txt, workflow лишь устанавливает его."
     },
     {
@@ -89,6 +89,34 @@
       "blocking": true,
       "last_reviewed": "2026-11-18",
       "rationale": "Линтер workflow и dependabot.yml (#365): опечатка в needs/if/uses и в зависимостях проявлялась только запуском. --strict-exit держит политику «ноль находок», а не «ноль ошибок»."
+    },
+    {
+      "id": "rumdl",
+      "name": "rumdl",
+      "repo": "rvben/rumdl",
+      "category": "linter",
+      "version": "0.3.2",
+      "pinned_in": "mise.toml",
+      "runs_at": [
+        "gate"
+      ],
+      "blocking": true,
+      "last_reviewed": "2026-11-20",
+      "rationale": "Markdown-линтер шага docs-lint (паритет с hrms): fence без языка, списки, заголовки и битые относительные ссылки. MD013 выключен осознанно, исторические артефакты исключены узко — .rumdl.toml."
+    },
+    {
+      "id": "typos",
+      "name": "typos",
+      "repo": "crate-ci/typos",
+      "category": "linter",
+      "version": "1.52.0",
+      "pinned_in": "mise.toml",
+      "runs_at": [
+        "gate"
+      ],
+      "blocking": true,
+      "last_reviewed": "2026-12-01",
+      "rationale": "Орфография по латинице (#520): шаг typos в pre-commit, pre-push и fast-гейте, политика «ноль находок». Словарь английский, поэтому кириллица не флагается; allowlist — _typos.toml с причиной на каждую запись."
     },
     {
       "id": "osv-scanner",
@@ -318,6 +346,20 @@
       "last_reviewed": "2026-11-03",
       "rationale": "Исполняет tools.schema.json: реестр без валидации схемы — просто текст.",
       "npm_package": "ajv"
+    },
+    {
+      "id": "commitlint",
+      "name": "commitlint",
+      "repo": "conventional-changelog/commitlint",
+      "category": "hook",
+      "version": "21.2.4",
+      "pinned_in": "mise.toml",
+      "runs_at": [
+        "commit"
+      ],
+      "blocking": true,
+      "last_reviewed": "2026-11-20",
+      "rationale": "Conventional Commits в хуке commit-msg: формат сообщения проверяется до появления коммита. Ставится изолированно через mise (npm:@commitlint/cli), правила — commitlint.config.mjs без extends; merge-коммиты пропускаются."
     },
     {
       "id": "lefthook",

@@ -12,6 +12,7 @@ function makePlan(overrides: Partial<DailyPlanSummary> = {}): DailyPlanSummary {
     created_by: 3,
     item_count: 4,
     progress_percent: 50,
+    is_closed: false,
     ...overrides,
   };
 }
@@ -32,11 +33,15 @@ function backendOrder(plans: DailyPlanSummary[]): DailyPlanSummary[] {
   return [...plans].reverse();
 }
 
-/** Заголовки видимых карточек: «План №N · дд.мм.гггг». */
+/**
+ * Заголовки видимых карточек: «План №N · дд.мм.гггг» у даты с несколькими
+ * планами и просто «дд.мм.гггг» у единственного плана даты. Читаем по
+ * `data-testid`, а не по порядку узлов: у карточки несколько `span`.
+ */
 function visibleTitles(container: HTMLElement): string[] {
-  return Array.from(container.querySelectorAll("[data-plan-select] span"))
-    .map((node) => node.textContent ?? "")
-    .filter((text) => text.startsWith("План №"));
+  return Array.from(container.querySelectorAll('[data-testid="plan-title"]')).map(
+    (node) => node.textContent ?? "",
+  );
 }
 
 function renderPanel(plans: DailyPlanSummary[], selectedPlanIds: number[] = []) {
@@ -120,7 +125,7 @@ describe("DailyPlansPanel: выбор не переставляет список
     );
     search("26");
 
-    expect(visibleTitles(container)).toEqual(["План №1 · 26.10.2026"]);
+    expect(visibleTitles(container)).toEqual(["26.10.2026"]);
     expect(container.textContent).toContain("Выбрано (1)");
     expect(container.textContent, "ярлык отсеянного выбранного плана на месте").toContain(
       "15.10.2026",
@@ -165,6 +170,97 @@ describe("DailyPlansPanel: выбор не переставляет список
 
     expect(onTogglePlan).toHaveBeenCalledTimes(1);
     expect(onTogglePlan).toHaveBeenCalledWith(3);
+  });
+});
+
+describe("DailyPlansPanel: подпись плана", () => {
+  it("номер печатается, только когда планов на дату больше одного", () => {
+    const { container } = renderPanel(
+      [
+        makePlan({ id: 3, plan_date: "2026-10-27", created_at: "2026-10-27T08:00:00" }),
+        makePlan({ id: 2, plan_date: "2026-10-26", created_at: "2026-10-26T09:00:00" }),
+        makePlan({ id: 1, plan_date: "2026-10-26", created_at: "2026-10-26T08:00:00" }),
+      ],
+      [3],
+    );
+
+    // Порядок бэкенда: 27.10, затем 26.10 (свежий сверху).
+    expect(visibleTitles(container)).toEqual([
+      "27.10.2026",
+      "План №2 · 26.10.2026",
+      "План №1 · 26.10.2026",
+    ]);
+    // Ярлык выбранного плана подчиняется тому же правилу, что и карточка.
+    const chip = screen.getByRole("button", { name: "Убрать план из выбранных" })
+      .parentElement?.textContent;
+    expect(chip).toContain("27.10.2026");
+    expect(chip, "у одиночного плана даты номера нет и в ярлыке").not.toContain("План №");
+  });
+});
+
+describe("DailyPlansPanel: завершённые планы", () => {
+  const plans = [
+    makePlan({ id: 2, plan_date: "2026-09-27", created_at: "2026-09-27T08:00:00" }),
+    makePlan({
+      id: 1,
+      plan_date: "2026-09-26",
+      created_at: "2026-09-26T08:00:00",
+      progress_percent: 100,
+      is_closed: true,
+    }),
+  ];
+
+  it("по умолчанию показывает только открытые, закрытый — в свёрнутом блоке", () => {
+    const { container } = renderPanel(plans);
+
+    expect(visibleTitles(container)).toEqual(["27.09.2026"]);
+    expect(container.querySelectorAll("[data-plan-select]")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Завершённые \(1\)/ })).toBeTruthy();
+  });
+
+  it("блок раскрывается и показывает закрытый план", () => {
+    const { container } = renderPanel(plans);
+    fireEvent.click(screen.getByRole("button", { name: /Завершённые \(1\)/ }));
+
+    expect(visibleTitles(container)).toEqual(["27.09.2026", "26.09.2026"]);
+  });
+
+  it("поиск по дате находит закрытый план, не требуя раскрытия блока", () => {
+    const { container } = renderPanel(plans);
+    search("26");
+
+    expect(visibleTitles(container)).toEqual(["26.09.2026"]);
+    expect(screen.queryByRole("button", { name: /Завершённые/ })).toBeNull();
+  });
+
+  it("пустой план открыт и остаётся в списке", () => {
+    const { container } = renderPanel([
+      makePlan({ id: 5, item_count: 0, progress_percent: 0 }),
+    ]);
+
+    expect(visibleTitles(container)).toEqual(["26.09.2026"]);
+    expect(screen.queryByRole("button", { name: /Завершённые/ })).toBeNull();
+  });
+
+  it("выбранный закрытый план виден ярлыком «Выбрано»", () => {
+    const { container } = renderPanel(plans, [1]);
+
+    expect(container.textContent).toContain("Выбрано (1)");
+    const chip = screen.getByRole("button", { name: "Убрать план из выбранных" })
+      .parentElement?.textContent;
+    expect(chip).toContain("26.09.2026");
+  });
+
+  it("раскрытые «Завершённые» тоже подчиняются потолку и своей кнопке", () => {
+    const closed = planSeries(10).map((plan) => ({ ...plan, is_closed: true }));
+    renderPanel(closed);
+
+    fireEvent.click(screen.getByRole("button", { name: /Завершённые \(10\)/ }));
+    expect(screen.getAllByTestId("plan-title")).toHaveLength(8);
+
+    fireEvent.click(screen.getByRole("button", { name: "Показать ещё завершённые" }));
+    expect(screen.getAllByTestId("plan-title")).toHaveLength(10);
+    expect(screen.queryByRole("button", { name: "Показать ещё завершённые" })).toBeNull();
   });
 });
 

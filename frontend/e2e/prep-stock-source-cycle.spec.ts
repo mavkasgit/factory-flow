@@ -54,6 +54,20 @@ import {
  * (товар, участок, качество, габарит) после КАЖДОГО шага. Ось операций в
  * ответе `GET /stock/transactions` не отдаётся, поэтому она в сверке не
  * участвует; переформулировка AC — за владельцем.
+ *
+ * Соответствие AC #315 факту (срез B, T-20261123-B-N14):
+ *  - «источник PREP_STOCK, RAW_STOCK не участвует» — ассерты остатков и
+ *    проводок в этой спеке;
+ *  - «полный маршрут до SHIPPED» — expectShippedViaUI;
+ *  - «assert_no_invariants_violations после каждого шага» — заменён на
+ *    assertLedgerMatchesBalancesViaAPI (S1 через API) после каждого шага;
+ *    D1–D4 и ось completed_operations через API недоступны;
+ *  - «правки прод-кода перечислены» — plan_generation.py::release_batch,
+ *    перечень в docs/night/tickets/T-315-prep-stock-source.md;
+ *  - «codegraph sync» — зафиксирован в том же тикете.
+ * Этап 2 issue ссылается на transfers-auto-accept.spec.ts как прецедент:
+ * после решения #314 («без явного клика проводки выдачи нет») он не
+ * воспроизводится, и спека построена на явном выборе источника.
  */
 
 /** Нормальная длина: единственная, что материализуется в плане и остатках. */
@@ -446,7 +460,7 @@ test.describe("@ui Основное задание берёт материал �
     expect(transferred, "маршрут не прошёл ни одной передачи").toBeGreaterThan(0);
     expect(completed, "по маршруту не завершено ни одной задачи").toBeGreaterThan(0);
 
-    await expectShippedViaUI(page, E2E_SKU, [position!.id]);
+    await expectShippedViaUI(page, E2E_SKU, [{ positionId: position!.id, quantity: QTY }]);
     console.log(`[step6] маршрут: prep → ${routeChain.join(" → ")}`);
 
     // ── ШАГ 7. Инварианты после финала и происхождение материала ──────────

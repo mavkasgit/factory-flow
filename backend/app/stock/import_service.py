@@ -29,7 +29,7 @@ from app.domain.dimensions import (
     format_dimensions,
     parse_length_m_to_mm,
 )
-from app.models.product import Product
+from app.models.product import Product, Product1CCode
 from app.models.route import SectionOperation
 from app.models.section import Section
 from app.models.user import User
@@ -41,20 +41,31 @@ from app.services.dimension_validation import (
 from app.services.excel_import import parse_row_selection
 from app.services.import_column_resolver import detect_header_row, resolve_columns
 from app.services.import_normalization import (
-    SKU_DASH_VARIANTS,
     SkuEntry,
+    canonicalize_1c_code,
+    canonicalize_1c_code_sql,
     match_sku_cell,
     normalize_sku,
+    normalize_sku_sql,
+    numeric_sku_key,
     sku_compound_parts,
     sku_entry,
+    sku_loose,
+    sku_loose_sql,
 )
 from app.services.material_operations import (
     canonicalize_completed_operations,
     format_completed_operations_label,
 )
+from app.services.product_alias_groups import load_alias_groups
 from app.services.route_storage_classifier import (
     is_production_section,
     is_terminal_section,
+)
+from app.services.source_names import (
+    EXACT_NAME_WARNING,
+    ExternalNameMatcher,
+    is_service_row,
 )
 from app.stock.import_models import (
     StockImportBatch,
@@ -84,6 +95,14 @@ def load_remainders_default_mapping() -> dict:
 
 _REMAINDERS_DEFAULT_MAPPING: dict = load_remainders_default_mapping()
 
+# Потолок одной страницы предпросмотра остатков. Диалог импорта показывает
+# лист целиком (без клиентской пагинации), поэтому просит страницу этого
+# размера: при старом потолке в 500 строк оператор видел только первую часть
+# ОСВ и не мог добрать остальные. Потолок остаётся, чтобы гигантская выгрузка
+# не положила браузер и ответ; строки за потолком достаются фильтром/поиском —
+# они применяются до нарезки страницы.
+PREVIEW_ITEMS_MAX_LIMIT = 5000
+
 
 # ─── Data classes ──────────────────────────────────────────────────────────────
 
@@ -98,14 +117,17 @@ class RemainderItem:
     comment: str | None
     product_id: int | None
     product_name: str | None
-    status: Literal["valid", "invalid"]
+    status: Literal["valid", "invalid", "skipped"]
     errors: list[str]
     raw_values: list[str]
     warnings: list[str] = field(default_factory=list)
     matched_sku: str | None = None
     completed_operations_raw: str | None = None
-    # NEW: резолвнутые пройденные этапы (поднабор ops_dict)
-    completed_stages: list[dict] | None = None
+    # Резолвнутые пройденные этапы (поднабор ops_dict). Всегда список:
+    # «этапов нет» — это `[]`, а `None` в ответе предпросмотра роняет клиент
+    # (он читает `.length`) и смешивает «не зафиксировано» (это состояние
+    # несёт `completed_operations_raw`) со списком.
+    completed_stages: list[dict] = field(default_factory=list)
     # NEW: имя целевой секции из Excel
     target_section_name: str | None = None
     # NEW: ID целевой секции (None если не найдена или не указана)
@@ -119,6 +141,28 @@ class RemainderItem:
     dimensions: dict | None = None
     # NEW: подпись габарита для предпросмотра («2,7 м» / «—»)
     dimensions_label: str = DIMENSIONLESS_LABEL
+    # ОСВ 1С (#458, спека §5.2): код номенклатуры, наименование и единица из
+    # выгрузки, метры из «Конечного сальдо / Количество». У ручного шаблона
+    # всё это ``None`` — источник в файле не фиксировался.
+    source_code: str | None = None
+    source_name: str | None = None
+    source_unit: str | None = None
+    source_quantity_m: float | None = None
+    # Реестр исключений (#464): строка разобрана человеком и не является
+    # ошибкой. `reason` — код (not_mes/purchased/no_catalog), `label` — его
+    # подпись для предпросмотра, `note` — пометка из реестра. Статус такие
+    # строки получают `skipped` и в импорт не попадают.
+    skip_reason: str | None = None
+    skip_reason_label: str | None = None
+    skip_note: str | None = None
+    # ОСВ 1С (#495): одна строка файла может дать две позиции — целые штуки
+    # нормальной длины (``part=0``) и короткий остаток метров (``part=1``).
+    # Пара ``(source_row_number, part)`` — ключ позиции: React-ключ
+    # предпросмотра, связь строки истории с её проводкой. ``residue`` помечает
+    # короткую позицию; обе живут только в памяти, в БД позиция — обычная
+    # строка ``stock_import_rows`` со своим ``stock_transaction_id``.
+    part: int = 0
+    residue: bool = False
 
 
 @dataclass
@@ -129,6 +173,9 @@ class SheetSummary:
     valid: int
     invalid: int
     quantity_total: float
+    # Разобранные строки (#464, нулевой остаток ОСВ #492) — не ошибки и не
+    # импорт: причина в `skip_reason`, счётчик — в `summary.skipped`.
+    skipped: int = 0
 
 
 @dataclass
@@ -179,6 +226,26 @@ _QUALITY_VALUE_MAP: dict[str, QualityState] = {
 # сматчилось со справочником, — неизвестное состояние, угадывать запрещено
 # (ADR-0021).
 _EMPTY_CELL_VALUES = ("", "—", "-")
+
+# Комментарий проводки ОСВ (спека §3 п.12): только пометка, без чисел —
+# штуки живут в количестве, метры в истории импорта, и дублировать их в
+# тексте проводки значило бы завести второй источник правды.
+_OSV_TRANSACTION_COMMENT = "Импорт остатков из 1С"
+_MANUAL_TRANSACTION_COMMENT = "Импорт остатков из Excel"
+
+
+def _is_1c_osv_item(item: RemainderItem) -> bool:
+    """Строка пришла из выгрузки ОСВ 1С (#458).
+
+    Признак один — код номенклатуры: у ручного шаблона его нет, а ОСВ-строку
+    без кода парсер не создаёт (итоги и пустые коды пропускаются). Такой
+    строке артикул, нормальная длина и штуки уже разрешены парсером по
+    коду/наименованию, поэтому повторные ``_lookup_products`` и
+    ``resolve_remainder_dimensions`` не нужны и вредны: «шт»-строка
+    длинномерного артикула на повторном резолве габаритов стала бы invalid,
+    хотя в предпросмотре она валидна (спека §6.3, §8).
+    """
+    return item.source_code is not None
 
 
 def _norm_hdr(value: str) -> str:
@@ -339,6 +406,7 @@ def _parse_remainders_grid(
     items: list[RemainderItem] = []
     valid_count = 0
     invalid_count = 0
+    skipped_count = 0
     quantity_total = 0.0
 
     for row_num, row in data_rows:
@@ -392,6 +460,41 @@ def _parse_remainders_grid(
                 parsed_qty = Decimal(1)
 
         has_raw_content = any(str(v).strip() for v in raw)
+
+        # Служебная строка источника (ADR-0089 п.7): «Итого», «Всего» —
+        # пропуск с причиной, а не ошибка файла. Пустая ячейка «Артикул» в
+        # ручном шаблоне остаётся ошибкой: это пропущенный артикул, а не
+        # итоговая строка отчёта (там итог называет себя словом).
+        if sku and is_service_row(sku) and has_raw_content:
+            items.append(
+                RemainderItem(
+                    source_row_number=row_num,
+                    sku=sku,
+                    # Количество итоговой строки — не остаток номенклатуры:
+                    # импорт её не создаёт, а предпросмотр не должен показывать
+                    # «100» рядом с прочерком в артикуле.
+                    quantity=None,
+                    comment=comment,
+                    product_id=None,
+                    product_name=None,
+                    status="skipped",
+                    errors=[],
+                    raw_values=raw,
+                    completed_operations_raw=completed_ops_raw,
+                    completed_stages=[],
+                    target_section_name=target_section_name,
+                    target_section_id=None,
+                    quality_state_raw=quality_state_raw,
+                    quality_state=QualityState.GOOD,
+                    length_raw=length_raw,
+                    dimensions=None,
+                    dimensions_label=DIMENSIONLESS_LABEL,
+                    skip_reason=SKIP_REASON_SERVICE_ROW,
+                    skip_reason_label=SKIP_LABEL_SERVICE_ROW,
+                )
+            )
+            skipped_count += 1
+            continue
 
         errors: list[str] = []
         if not sku:
@@ -453,6 +556,7 @@ def _parse_remainders_grid(
         valid=valid_count,
         invalid=invalid_count,
         quantity_total=round(quantity_total, 3),
+        skipped=skipped_count,
     )
     return items, summary
 
@@ -583,24 +687,35 @@ async def parse_remainders_excel(
     Raises:
         ValueError: If the sheet index is out of range or the sheet is empty.
     """
-    from python_calamine import load_workbook
+    from app.stock.import_1c_osv import parse_remainders_sheet
 
-    workbook = load_workbook(BytesIO(content))
-    if sheet_index < 0 or sheet_index >= len(workbook.sheet_names):
-        raise ValueError(
-            f"Sheet index {sheet_index} not found, "
-            f"available sheets: {len(workbook.sheet_names)}"
-        )
-
-    sheet = workbook.get_sheet_by_index(sheet_index)
-    rows = list(sheet.iter_rows())
-    if not rows:
-        raise ValueError("Workbook sheet is empty")
-
-    items, summary = _parse_remainders_grid(
-        rows, row_selection, column_mapping=column_mapping
+    parsed = await parse_remainders_sheet(
+        content, sheet_index, row_selection, column_mapping=column_mapping
     )
-    return sheet.name, len(rows), items, summary
+    return parsed.sheet_name, parsed.total_rows, parsed.items, parsed.summary
+
+
+# ─── Внешние наименования и точное имя артикула (#524, ADR-0089) ──────────────
+
+
+def _mark_skipped(
+    item: RemainderItem,
+    reason: str,
+    label: str,
+    note: str | None = None,
+) -> None:
+    """Строка разобрана, а не сломана: ``skipped`` с причиной и без ошибок."""
+    item.status = "skipped"
+    item.product_id = None
+    item.errors.clear()
+    item.skip_reason = reason
+    item.skip_reason_label = label
+    item.skip_note = note
+
+
+def _text_is_product_sku(text: str, product: Product) -> bool:
+    """Текст ячейки дословно совпадает с артикулом (дефис — оформление)."""
+    return bool(text and product.sku) and sku_loose(product.sku) == sku_loose(text)
 
 
 def _product_sku_contained_in_input(input_sku: str) -> object:
@@ -613,21 +728,8 @@ def _like_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _normalized_catalog_sku() -> object:
-    """SQL-аналог ``normalize_sku`` для стороны справочника (#347).
-
-    Без этого артикул «ЮП–1875» (типографское тире) не был бы кандидатом ячейки
-    «ЮП-3658/1875»: предфильтр обязан быть надстройкой над тем же правилом
-    сравнения, по которому решение принимает Python.
-    """
-    dashed = func.translate(
-        func.lower(Product.sku), SKU_DASH_VARIANTS, "-" * len(SKU_DASH_VARIANTS)
-    )
-    return func.replace(func.replace(dashed, " ", ""), "\u00A0", "")
-
-
 def _sku_candidate_conditions(sku: str) -> list[object]:
-    """Условия выборки кандидатов справочника для одной ячейки (#347).
+    """Условия выборки кандидатов справочника для одной ячейки (#347, #444).
 
     Вхождения SKU в текст строки недостаточно дважды. Во-первых, целая ячейка
     может отличаться от справочника только написанием («ЮП–3098» против
@@ -635,15 +737,34 @@ def _sku_candidate_conditions(sku: str) -> list[object]:
     недостижимым — кандидат просто не приехал бы. Во-вторых, «ЮП-1875» не является
     подстрокой ячейки «ЮП-3658/1875», а привязывается именно её хвостом. Это
     предфильтр: окончательное решение принимает ``match_sku_cell``.
+
+    Числовой код (#444) — надстройка того же рода: ячейка ``33`` и SKU ``033``
+    не совпадают ни подстрокой, ни нормализованным равенством. Без условия
+    справочник прислал бы только половину пары, и неоднозначность двух
+    числовых кодов превратилась бы в молчаливый выбор того, что нашёл SQL.
     """
-    normalized_sku = _normalized_catalog_sku()
+    normalized_sku = normalize_sku_sql(Product.sku)
     conditions = [
         _product_sku_contained_in_input(sku),
         normalized_sku == normalize_sku(sku),
+        # #474: дефис между буквой и цифрой — оформление. Без этого условия
+        # дефисный кандидат не доезжает до match_sku_cell, и правило loose
+        # в Python не срабатывает уже никогда.
+        sku_loose_sql(Product.sku) == sku_loose(sku),
+        # Тот же терпимый матч для вхождения артикула в текст строки
+        # («поставка ALS1103, партия A»).
+        func.strpos(sku_loose(sku), sku_loose_sql(Product.sku)) > 0,
     ]
     for part in sku_compound_parts(sku):
         conditions.append(normalized_sku == part)
         conditions.append(normalized_sku.like(f"%-{_like_escape(part)}", escape="\\"))
+    numeric_key = numeric_sku_key(sku)
+    if numeric_key is not None:
+        # ltrim срезает только ведущие нули: равенство цифровому ключу
+        # оставляет в кандидатах чистые ``33``/``033``/``0033``. «0000» после
+        # среза даёт пустую строку — это числовой ноль, а не отсутствие ключа.
+        stripped = func.nullif(func.ltrim(normalized_sku, "0"), "")
+        conditions.append(func.coalesce(stripped, "0") == numeric_key)
     return conditions
 
 
@@ -674,21 +795,31 @@ def _attach_remainder_product(
         item.warnings.append(warning)
 
 
+async def _load_products_by_ids(
+    db: AsyncSession, product_ids: set[int]
+) -> dict[int, Product]:
+    """Загрузить артикулы пачкой: шаги каскада отдают id, не объекты."""
+    if not product_ids:
+        return {}
+    rows = await db.scalars(select(Product).where(Product.id.in_(product_ids)))
+    return {product.id: product for product in rows}
+
+
 def _attach_contained_product(item: RemainderItem, products: list[Product]) -> None:
     """Финальный fallback: SKU целиком встречается в тексте строки.
 
     Порядок выбора (позиция в строке, длина SKU, id) и текст предупреждения —
     прежние: на них опираются листы вида «PART-001, поставка».
     """
-    input_sku = item.sku.casefold()
-    candidates = [p for p in products if p.sku and p.sku.casefold() in input_sku]
+    input_sku = sku_loose(item.sku)
+    candidates = [p for p in products if p.sku and sku_loose(p.sku) in input_sku]
     if not candidates:
         item.status = "invalid"
         item.errors.append(f"SKU '{item.sku}' not found in database")
         return
     product = min(
         candidates,
-        key=lambda p: (input_sku.find(p.sku.casefold()), -len(p.sku), p.id),
+        key=lambda p: (input_sku.find(sku_loose(p.sku)), -len(p.sku), p.id),
     )
     _attach_remainder_product(
         item,
@@ -701,16 +832,106 @@ def _attach_contained_product(item: RemainderItem, products: list[Product]) -> N
 
 
 async def _lookup_products(db: AsyncSession, items: list[RemainderItem]) -> None:
-    """Привязать строку листа к артикулу справочника (#347, ADR-0067).
+    """Привязать строку листа к артикулу справочника (спека §5, ADR-0089).
 
-    Порядок: целая ячейка → части составного артикула по «/» → вхождение SKU в
-    текст строки. Точное совпадение выигрывает всегда; привязка по части или по
-    вхождению остаётся валидной строкой, но с видимым предупреждением, а
-    неоднозначная часть строку блокирует.
+    Порядок ручного импорта:
+
+    1. служебная строка → ``skipped/service_row`` (не ошибка файла);
+    2. реестр исключений ``product_1c_skipped`` по имени — приоритетнее
+       реестра внешних наименований: «не наше» побеждает, пока запись не
+       снята явно;
+    3. точный ``name_norm`` из ``product_source_names`` → артикул;
+    4. точное ``products.name``, если такое имя в каталоге единственно;
+    5. прежний SKU-каскад (#347, #444, ADR-0068): целая ячейка → числовой код
+       без ведущих нулей → части составного артикула по «/» → вхождение SKU
+       в текст строки.
+
+    Шаги 2–4 — общий с ОСВ :class:`ExternalNameMatcher`: нормализация §4,
+    реестр и точное имя живут в ``app.services.source_names``, а не в копии
+    внутри импорта.
+
+    ``Product.aliases`` как написания не читаются: по ADR-0073 это
+    эквивалентность пула, а соответствие «как называет источник → артикул»
+    живёт в ``product_source_names``. Подсказки (вхождение имени артикула в
+    текст) ничего не привязывают: строка остаётся ``invalid`` для оператора.
+
+    Строка, у которой артикул уже найден (ОСВ 1С находит его по коду
+    номенклатуры раньше, чем сюда попадает содержимое ячейки), не
+    перепривязывается: SKU в ней — следствие матча, а не вход для второго.
     """
-    skus = list(dict.fromkeys(
-        it.sku for it in items if it.status == "valid" and it.sku
-    ))
+    candidates: list[RemainderItem] = []
+    for item in items:
+        if item.status != "valid" or item.product_id is not None:
+            continue
+        if item.sku and is_service_row(item.sku):
+            _mark_skipped(item, SKIP_REASON_SERVICE_ROW, SKIP_LABEL_SERVICE_ROW)
+            continue
+        if item.sku:
+            candidates.append(item)
+    if not candidates:
+        return
+
+    matcher = await ExternalNameMatcher.load(
+        db, names=[item.sku for item in candidates]
+    )
+
+    remaining: list[RemainderItem] = []
+    for item in candidates:
+        entry = matcher.skipped_match(name=item.sku)
+        if entry is not None:
+            _mark_skipped(item, entry.reason, SKIP_LABEL_IN_REGISTRY, entry.note)
+            continue
+        remaining.append(item)
+
+    # 3. Точное внешнее наименование из реестра.
+    registry_matches = [
+        (item, matcher.registry_match(name=item.sku)) for item in remaining
+    ]
+    products_by_id = await _load_products_by_ids(
+        db,
+        {
+            match.product_id
+            for _, match in registry_matches
+            if match is not None and match.product_id is not None
+        },
+    )
+    still: list[RemainderItem] = []
+    for item, match in registry_matches:
+        product = (
+            products_by_id.get(match.product_id)
+            if match is not None and match.product_id is not None
+            else None
+        )
+        if product is None:
+            still.append(item)
+            continue
+        _attach_remainder_product(item, product, warning=None)
+    remaining = still
+
+    # 4. Точное имя артикула — только когда оно единственно в каталоге
+    # (ADR-0089 п.3: имена карточек не уникальны). Ячейка, которая к тому же
+    # дословно совпадает с артикулом, уходит в SKU-каскад ниже: имя карточки
+    # по умолчанию равно SKU, и «сопоставлено по наименованию» на точном
+    # артикуле было бы ложной подсказкой.
+    exact_by_item: dict[int, int] = {}
+    for item in remaining:
+        exact = await matcher.exact_match(item.sku)
+        if exact is not None and exact.product_id is not None:
+            exact_by_item[id(item)] = exact.product_id
+    exact_products = await _load_products_by_ids(db, set(exact_by_item.values()))
+    still = []
+    for item in remaining:
+        product = exact_products.get(exact_by_item.get(id(item), -1))
+        if product is not None and not _text_is_product_sku(item.sku, product):
+            _attach_remainder_product(
+                item, product, warning=EXACT_NAME_WARNING
+            )
+            continue
+        still.append(item)
+    remaining = still
+
+    # 5. Прежний SKU-каскад.
+    skus = list(dict.fromkeys(it.sku for it in remaining if it.sku))
     if not skus:
         return
 
@@ -728,8 +949,8 @@ async def _lookup_products(db: AsyncSession, items: list[RemainderItem]) -> None
     rows = _sku_rows(list(result.scalars().all()))
     entries = [row.entry for row in rows]
 
-    for item in items:
-        if item.status != "valid" or not item.sku:
+    for item in remaining:
+        if item.status != "valid" or not item.sku or item.product_id is not None:
             continue
 
         match = match_sku_cell(item.sku, entries)
@@ -737,24 +958,33 @@ async def _lookup_products(db: AsyncSession, items: list[RemainderItem]) -> None
             ambiguous = ", ".join(
                 str(rows[index].product.sku) for index in match.ambiguous_indexes
             )
+            # Числовой код (#444) и часть составного артикула неоднозначны
+            # по-разному: «часть «None»» оператору ничего не объясняет.
+            reason = (
+                f"числовой код «{match.numeric_key}»"
+                if match.numeric_key is not None
+                else f"часть «{match.part}»"
+            )
             item.status = "invalid"
             item.errors.append(
-                f"SKU '{item.sku}' неоднозначен: часть «{match.part}» "
+                f"SKU '{item.sku}' неоднозначен: {reason} "
                 f"подходит к {ambiguous} — уточните артикул в файле"
             )
             continue
         if match.found:
             product = rows[match.index].product
-            _attach_remainder_product(
-                item,
-                product,
-                warning=None
-                if match.part is None
-                else (
+            warning = None
+            if match.part is not None:
+                warning = (
                     "Артикул сопоставлен по части: "
                     f"в строке '{item.sku}' найден SKU '{product.sku}'"
-                ),
-            )
+                )
+            elif match.numeric_key is not None:
+                warning = (
+                    "Артикул сопоставлен по числовому коду: "
+                    f"в строке '{item.sku}' найден SKU '{product.sku}'"
+                )
+            _attach_remainder_product(item, product, warning=warning)
             continue
 
         _attach_contained_product(item, [row.product for row in rows])
@@ -788,9 +1018,15 @@ async def resolve_remainder_dimensions(
 
     Продукты без привязок (крепёж и пр.) остаются безразмерными
     (``dimensions=None``), если длина не указана явно.
+
+    ОСВ 1С пропускается: парсер уже привёл длину к нормальной (спека §8) и
+    положил ``dimensions`` в строку, а у «шт»-строк длинномерных артикулов
+    габарита нет по определению — повторный резолв сделал бы их invalid.
     """
     for item in items:
         if item.status != "valid" or item.product_id is None:
+            continue
+        if _is_1c_osv_item(item):
             continue
         try:
             resolved = await resolve_product_dimensions(
@@ -995,6 +1231,139 @@ def _row_completed_operations(item: RemainderItem) -> list[str] | None:
     )
 
 
+async def _resolve_1c_code_bindings(
+    db: AsyncSession,
+    items: list[RemainderItem],
+    user: User | None,
+) -> list[Product1CCode]:
+    """Разобрать коды номенклатуры 1С у валидных строк ОСВ (спека §3 п.4, §7).
+
+    Код свободен → готовится ``product_1c_codes`` для артикула строки. Код уже
+    привязан к артикулу той же группы алиасов → оставляем как есть (повторный
+    импорт не плодит дублей). Код привязан к другой группе → строка становится
+    invalid с видимой причиной, молчаливой перепривязки нет. Свободный код,
+    который в одном файле указывает на разные артикулы, — конфликт данных:
+    invalid становятся все его строки, код не изучается.
+
+    Возвращает **ещё не добавленные в сессию** записи: их пишет вызывающий
+    только после решения «импорт продолжается». Так отмена батча
+    (``skip_invalid=False``) не оставляет выученных кодов от отклонённого
+    импорта. Вызывается до проводок: конфликт обязан отсечь строку до того,
+    как она изменит остаток, и попасть в ``errors``/историю наравне с
+    ошибками разбора.
+    """
+    rows = [
+        item
+        for item in items
+        if item.status == "valid" and item.product_id is not None and item.source_code
+    ]
+    if not rows:
+        return []
+
+    codes = {
+        canonical
+        for item in rows
+        if (canonical := canonicalize_1c_code(item.source_code))
+    }
+    found_bindings = (
+        await db.scalars(
+            select(Product1CCode).where(
+                canonicalize_1c_code_sql(Product1CCode.code).in_(codes)
+            )
+        )
+    ).all()
+    bindings: dict[str, Product1CCode] = {}
+    ambiguous_codes: set[str] = set()
+    for binding in found_bindings:
+        canonical = canonicalize_1c_code(binding.code)
+        if canonical is None:
+            continue
+        known = bindings.setdefault(canonical, binding)
+        if known.product_id != binding.product_id:
+            # Один код в двух написаниях привязан к разным артикулам —
+            # дефект справочника: строку не угадываем и код не изучаем.
+            ambiguous_codes.add(canonical)
+    groups = await load_alias_groups(db)
+
+    def group_key(product_id: int) -> int:
+        key = groups.group_key(product_id)
+        return key if key is not None else product_id
+
+    product_ids = {binding.product_id for binding in bindings.values()} | {
+        item.product_id for item in rows
+    }
+    skus = {
+        product.id: product.sku
+        for product in (
+            await db.scalars(select(Product).where(Product.id.in_(product_ids)))
+        ).all()
+    }
+
+    pending: list[Product1CCode] = []
+    free_rows: dict[str, list[RemainderItem]] = {}
+    for item in rows:
+        code = canonicalize_1c_code(item.source_code)
+        product_id = item.product_id
+        if code is None or product_id is None:  # отобрано выше; защита от мутации
+            continue
+        if code in ambiguous_codes:
+            item.status = "invalid"
+            item.errors.append(
+                f"Код {code} привязан к разным артикулам в справочнике"
+            )
+            continue
+        binding = bindings.get(code)
+        if binding is None:
+            free_rows.setdefault(code, []).append(item)
+            continue
+        if group_key(binding.product_id) == group_key(product_id):
+            continue
+        bound_sku = skus.get(binding.product_id) or str(binding.product_id)
+        name_sku = skus.get(product_id) or str(product_id)
+        item.status = "invalid"
+        item.errors.append(
+            f"Код {code} привязан к {bound_sku}, в наименовании {name_sku}"
+        )
+
+    # Свободный код, встретившийся у разных артикулов одного файла, — конфликт
+    # данных, а не повод выбрать «первую строку»: код не изучается, invalid
+    # становятся все строки с ним. Иначе код привязался бы к артикулу, которого
+    # нет в остальных строках, и проводка получила бы чужой код молча.
+    for code, code_rows in free_rows.items():
+        code_groups = {
+            group_key(item.product_id)
+            for item in code_rows
+            if item.product_id is not None
+        }
+        if len(code_groups) > 1:
+            code_skus = sorted(
+                {skus.get(item.product_id) or str(item.product_id) for item in code_rows}
+            )
+            message = (
+                f"Код {code} встречается у разных артикулов в файле: "
+                f"{', '.join(code_skus)}"
+            )
+            for item in code_rows:
+                item.status = "invalid"
+                item.errors.append(message)
+            continue
+        # Код свободен: изучение — часть успешного импорта строки. Одна запись
+        # на код, сколько бы строк файла его ни повторяло (уникальный индекс
+        # кода упал бы на flush).
+        product_id = code_rows[0].product_id
+        if product_id is None:  # pragma: no cover - отобрано выше
+            continue
+        pending.append(
+            Product1CCode(
+                code=code,
+                product_id=product_id,
+                source="1c_osv",
+                created_by=user.id if user else None,
+            )
+        )
+    return pending
+
+
 async def apply_remainders_import(
     db: AsyncSession,
     location_id: int,
@@ -1015,7 +1384,11 @@ async def apply_remainders_import(
     1. Validates the location exists.
     2. Looks up products by SKU (``_lookup_products``) and resolves per-row
        dimensions against the dimension dictionary
-       (``resolve_remainder_dimensions``).
+       (``resolve_remainder_dimensions``). Строки, у которых артикул уже
+       найден (ОСВ 1С), не перепривязываются и не перерезолвятся.
+    2а. Разбирает коды номенклатуры 1С (``_resolve_1c_code_bindings``):
+       свободный код записывается артикулу, код другой группы алиасов делает
+       строку invalid. Коды пишутся только если импорт не отменён.
     3. If ``clear_existing=True``, zeros out current balances for
        ``(location_id, quality_state)`` with ``ADJUSTMENT_OUT``.
        **Cannot** be combined with ``target_section_overrides``.
@@ -1024,6 +1397,12 @@ async def apply_remainders_import(
        or ``item.target_section_id`` (fallback to ``location_id``).
        If ``item.completed_stages`` is non-empty, appends operation names
        to the transaction comment.
+    4а. Строки со статусом ``skipped`` — не импорт: нулевой остаток ОСВ
+       (``zero_balance``, #492), служебные строки источника (``service_row``,
+       ADR-0089) и позиции, разобранные реестром исключений (#464). В
+       ``errors`` они не попадают: это не дефект файла. Общее число —
+       ``skipped_rows`` батча; по причинам — ``summary.skipped_zero_balance``,
+       ``summary.skipped_service_row`` и ``summary.skipped_registry``.
     5. Commits the database session.
     6. Writes the batch header and per-row records into the import history
        (``stock_import_batches`` / ``stock_import_rows``, ADR-0052): the
@@ -1072,8 +1451,15 @@ async def apply_remainders_import(
     # --- Resolve dimensions (явная длина / типовой размер / invalid) ---------
     await resolve_remainder_dimensions(db, items)
 
+    # --- Изучение кодов 1С (ОСВ): до проводок, конфликт блокирует строку ------
+    new_code_bindings = await _resolve_1c_code_bindings(db, items, user)
+
     valid_items = [it for it in items if it.status == "valid" and it.product_id is not None]
     invalid_items = [it for it in items if it.status == "invalid"]
+    # Реестр исключений (#464): разобранные строки не грузятся и не считаются
+    # ошибками. Они не отменяют импорт при `skip_invalid=False` — это не дефект
+    # файла, а решение каталога.
+    skipped_items = [it for it in items if it.status == "skipped"]
 
     for it in invalid_items:
         errors.append(f"Row {it.source_row_number}: {', '.join(it.errors)} (SKU={it.sku})")
@@ -1095,6 +1481,9 @@ async def apply_remainders_import(
             errors=["clear_existing не поддерживается при построчном указании участков"],
             transaction_ids=[],
         )
+    # Коды пишутся только у импорта, который прошёл обе проверки выше: отмена
+    # (skip_invalid=False) не должна изучать коды отклонённых строк.
+    db.add_all(new_code_bindings)
     svc = StockCommandService()
 
     # Журнал действий (#116): импорт-батч = одно действие; обе фазы
@@ -1147,8 +1536,9 @@ async def apply_remainders_import(
     imported_count = 0
     # Строка импорта → созданная ею проводка (ADR-0052 п.8). Без этой связи
     # нельзя ни объяснить пропуск строки, ни показать, что именно забирает
-    # компенсация при откате.
-    tx_id_by_row: dict[int, int] = {}
+    # компенсация при откате. Ключ — позиция ``(строка файла, part)``: строка
+    # ОСВ с остатком метров даёт две проводки, и номер строки у них общий (#495).
+    tx_id_by_key: dict[tuple[int, int], int] = {}
     for item in valid_items:
         # Determine per-row to_location_id
         to_loc: int = location_id
@@ -1186,7 +1576,13 @@ async def apply_remainders_import(
             completed_operations=row_ops,
             reason=Reason.MANUAL_IN,
             quality_state=row_quality,
-            comment=final_comment or "Импорт остатков из Excel",
+            # ОСВ: только пометка без чисел (спека §3 п.12). Ручной шаблон
+            # сохраняет свой комментарий и подпись операций как раньше.
+            comment=(
+                _OSV_TRANSACTION_COMMENT
+                if _is_1c_osv_item(item)
+                else (final_comment or _MANUAL_TRANSACTION_COMMENT)
+            ),
             source_ref=batch_source_ref,
             created_by=user.id if user else 1,
             created_by_user_name=(
@@ -1198,10 +1594,16 @@ async def apply_remainders_import(
         )
         tx = await svc.record(db, cmd)
         transaction_ids.append(tx.id)
-        tx_id_by_row[item.source_row_number] = tx.id
+        tx_id_by_key[(item.source_row_number, item.part)] = tx.id
         imported_count += 1
 
     # --- История импорта (ADR-0052) ------------------------------------------
+    zero_balance_skipped = sum(
+        1 for item in skipped_items if item.skip_reason == SKIP_REASON_ZERO_BALANCE
+    )
+    service_row_skipped = sum(
+        1 for item in skipped_items if item.skip_reason == SKIP_REASON_SERVICE_ROW
+    )
     batch = StockImportBatch(
         action_id=action.id,
         file_id=file_id,
@@ -1212,10 +1614,19 @@ async def apply_remainders_import(
         sheet_name=sheet_name,
         total_rows=len(items),
         imported_rows=imported_count,
-        skipped_rows=len(invalid_items),
+        # Пропущенные — и ошибки, и разобранные строки (#464, #492): «не
+        # загружено» у них общее, а причина видна в предпросмотре и в summary.
+        # `skipped_registry` — строки, объяснённые каталогом; `skipped_zero_balance`
+        # — нулевые остатки ОСВ.
+        skipped_rows=len(invalid_items) + len(skipped_items),
         summary={
             "quality_state": quality_state.value,
             "source": "clipboard" if file_id is None else "excel",
+            "skipped_registry": (
+                len(skipped_items) - zero_balance_skipped - service_row_skipped
+            ),
+            "skipped_zero_balance": zero_balance_skipped,
+            "skipped_service_row": service_row_skipped,
         },
         created_by=user.id if user else None,
         created_by_name=(
@@ -1226,6 +1637,12 @@ async def apply_remainders_import(
     await db.flush()
 
     for item in items:
+        if item.status == "skipped":
+            # Пропуск (#464, нулевой остаток #492) — не вердикт импорта: строка
+            # не грузилась и не ошибка. Её число несут `skipped_rows` и
+            # `summary.skipped_*`, а `valid`/`invalid` остаются тем, что
+            # импорт действительно рассматривал.
+            continue
         row_quality = _resolve_item_quality_state(
             item, quality_state, quality_state_overrides
         )
@@ -1249,6 +1666,12 @@ async def apply_remainders_import(
                     if is_valid and item.quantity is not None
                     else None
                 ),
+                source_code=item.source_code,
+                source_quantity_m=(
+                    Decimal(str(item.source_quantity_m))
+                    if item.source_quantity_m is not None
+                    else None
+                ),
                 dimensions=item.dimensions,
                 completed_operations=_row_completed_operations(item) if is_valid else None,
                 target_section_id=to_loc,
@@ -1258,7 +1681,9 @@ async def apply_remainders_import(
                     if is_valid
                     else StockImportRowStatus.INVALID
                 ),
-                stock_transaction_id=tx_id_by_row.get(item.source_row_number),
+                stock_transaction_id=tx_id_by_key.get(
+                    (item.source_row_number, item.part)
+                ),
                 errors=list(item.errors),
                 warnings=list(item.warnings),
                 raw_values=list(item.raw_values),
@@ -1339,7 +1764,7 @@ async def generate_remainders_template_for_location(
 
     ws.append(["Артикул", "Кол-во", "Статус качества", "Операции", "Участок", "Коммент.", "Длина"])
     ws.append(["361", 200, "Годный", "", raw_name, "", ""])
-    ws.append(["ALS-1289", 150, "Годный", "Дробеструй", prep_name, "Партия A", "2,7"])
+    ws.append(["ALS1289", 150, "Годный", "Дробеструй", prep_name, "Партия A", "2,7"])
     ws.append(["ЮП-2630", 80, "Окончательный брак", row3_ops, wip_name, "Срочный заказ", "1,8"])
 
     ws.column_dimensions["A"].width = 25
@@ -1377,7 +1802,7 @@ class RemainderSectionMeta:
     """Compact per-row section info for client-side override validation."""
 
     source_row_number: int
-    status: Literal["valid", "invalid"]
+    status: Literal["valid", "invalid", "skipped"]
     target_section_id: int | None
     target_section_name: str | None
 
@@ -1452,7 +1877,30 @@ def _preview_section_label(
     return section_names.get(section_id, f"#{section_id}")
 
 
+# Подпись пропуска в предпросмотре — механизм, а не категория реестра: строка
+# либо уже решена в реестре исключений, либо не нашла пары (в каталоге или в
+# поддерживаемых единицах). Категория и заметка остаются в реестре, оператору в
+# таблице достаточно одного короткого ответа (CODING_STANDARDS п.10–11).
+SKIP_LABEL_IN_REGISTRY = "есть в исключениях"
+SKIP_LABEL_NO_MATCH = "нет совпадения"
+#: Нулевой остаток ОСВ: строка с оборотами, но без остатка. Не реестр
+#: исключений — позиция наша, проводки просто не будет (ADR-0077).
+SKIP_REASON_ZERO_BALANCE = "zero_balance"
+SKIP_LABEL_ZERO_BALANCE = "Нулевой остаток"
+#: Служебная строка источника («Итого», «Всего», пустое наименование):
+#: разобрана человеком, не позиция номенклатуры (ADR-0089 п.7).
+SKIP_REASON_SERVICE_ROW = "service_row"
+SKIP_LABEL_SERVICE_ROW = "Служебная строка"
+
+
 def _preview_errors_label(item: RemainderItem) -> str:
+    if item.status == "skipped":
+        # Не ошибка: колонка объясняет строку прямо в таблице (#464), а статус и
+        # его счётчик живут отдельно. Второй строки-заметки нет: она повторяла
+        # подпись и удваивала высоту строки. Префикс «Пропущено: » держит e2e
+        # (`remainders-import-preview.spec.ts`) и счётчик в шапке.
+        label = item.skip_reason_label or SKIP_LABEL_NO_MATCH
+        return f"Пропущено: {label}"
     if not item.errors:
         return "—" if item.status == "valid" else "Ошибка"
     return ", ".join(item.errors)
@@ -1501,6 +1949,7 @@ def _preview_matches_search(item: RemainderItem, search: str | None) -> bool:
     haystacks = [
         item.sku,
         item.product_name or "",
+        item.source_code or "",
         str(item.source_row_number),
     ]
     return any(_matches_preview_partial(haystack, needle) for haystack in haystacks)
@@ -1624,8 +2073,8 @@ def query_remainder_preview_items(
     section_meta = build_remainder_section_meta(items)
 
     filtered = list(items)
-    if filter_status == "invalid":
-        filtered = [item for item in filtered if item.status == "invalid"]
+    if filter_status in {"invalid", "skipped"}:
+        filtered = [item for item in filtered if item.status == filter_status]
 
     if search:
         filtered = [item for item in filtered if _preview_matches_search(item, search)]
@@ -1669,7 +2118,7 @@ def query_remainder_preview_items(
     )
 
     items_total = len(filtered)
-    safe_limit = max(1, min(limit, 500))
+    safe_limit = max(1, min(limit, PREVIEW_ITEMS_MAX_LIMIT))
     safe_offset = max(0, offset)
     page_items = filtered[safe_offset: safe_offset + safe_limit]
 

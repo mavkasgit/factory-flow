@@ -84,6 +84,37 @@ async def test_create_empty_daily_plan(auth_client, session: AsyncSession) -> No
     assert items.json()["items"] == []
 
 
+async def test_section_plans_mark_closed_plan(
+    auth_client, session: AsyncSession
+) -> None:
+    """`is_closed` — все задания плана терминальны; пустой план открыт."""
+    fixture = await _setup_minimal_route(session, sku="DP-CLOSED")
+    task = fixture["task"]
+    plan = await _create_plan(auth_client, task.id, task.section_id)
+    empty_response = await auth_client.post(
+        "/api/daily-plans",
+        json={
+            "section_id": task.section_id,
+            "plan_date": PLAN_DATE.isoformat(),
+            "work_task_ids": [],
+        },
+    )
+    assert empty_response.status_code == 201, empty_response.text
+    empty_plan = empty_response.json()
+
+    assert plan["is_closed"] is False
+    assert empty_plan["is_closed"] is False
+
+    task.status = WorkTaskStatus.completed
+    await session.commit()
+
+    response = await auth_client.get(f"/api/daily-plans/sections/{task.section_id}")
+    assert response.status_code == 200, response.text
+    by_id = {item["id"]: item for item in response.json()}
+    assert by_id[plan["id"]]["is_closed"] is True, "все задания плана терминальны"
+    assert by_id[empty_plan["id"]]["is_closed"] is False, "пустой план открыт"
+
+
 async def test_create_rejects_completed_task(
     auth_client, session: AsyncSession
 ) -> None:

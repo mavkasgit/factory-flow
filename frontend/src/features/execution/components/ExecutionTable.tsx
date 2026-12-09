@@ -51,6 +51,18 @@ interface ExecutionTableProps {
    * частичный, а ключ без данных означал бы фильтр по несуществующей колонке.
    */
   uniqueValuesByField: Partial<Record<ExecutionSortField, string[]>>;
+  /**
+   * Сколько значений в домене колонки до нарезки лимитом — попавер пишет
+   * «показаны первые N из M». Нет ключа — список не обрезан.
+   */
+  columnValuesTotalByField?: Partial<Record<ExecutionSortField, number>>;
+  /**
+   * Справочник колонки ещё грузится: попавер пишет «загружаем значения…»,
+   * а не «Нет значений». Нет ключа — загрузки нет.
+   */
+  columnValuesLoadingByField?: Partial<Record<ExecutionSortField, boolean>>;
+  /** Попавер колонки открылся/закрылся: по этому сигналу грузится справочник. */
+  onColumnOpenChange?: (field: ExecutionSortField, open: boolean) => void;
   // bulk
   bulkSelection: {
     selectedIds: Set<number>;
@@ -111,6 +123,9 @@ export function ExecutionTable({
   handleSortChange,
   bindColumn,
   uniqueValuesByField,
+  columnValuesTotalByField,
+  columnValuesLoadingByField,
+  onColumnOpenChange,
   bulkSelection,
   bulkProgress,
   bulkSummary,
@@ -184,6 +199,11 @@ export function ExecutionTable({
     return "Отменить";
   }, [bulkSelection.selectedIds, rowById]);
 
+  // «Выделить все» берёт строки страницы, а не серверный итог: массовые
+  // действия ищут строку среди загруженных (`rowById`). Поэтому и число в
+  // кнопке, и признак «выделено всё» считаются по этой же странице.
+  const pageSelectableIds = useMemo(() => rows.map((row) => row.plan_position_id), [rows]);
+
   const bulkActions = useMemo(() => {
     const running = Boolean(bulkProgress?.running);
 
@@ -252,7 +272,7 @@ export function ExecutionTable({
               </Button>
             </div>
             <p className="text-sm text-muted-foreground mt-1">
-              Выбирайте позиции кликом по строке, <kbd className="px-1 py-0.5 text-xs rounded bg-muted font-mono">Shift+Click</kbd> — диапазон. Примените действие через кнопки выше. <kbd className="px-1 py-0.5 text-xs rounded bg-muted font-mono">Esc</kbd> — выход.
+              Выбирайте позиции кликом по строке, <kbd className="px-1 py-0.5 text-xs rounded-sm bg-muted font-mono">Shift+Click</kbd> — диапазон. Примените действие через кнопки выше. <kbd className="px-1 py-0.5 text-xs rounded-sm bg-muted font-mono">Esc</kbd> — выход.
             </p>
           </div>
         )}
@@ -267,7 +287,9 @@ export function ExecutionTable({
               onEnterBulkMode();
               onSelectAll();
             }}
-            totalRowCount={total}
+            totalRowCount={pageSelectableIds.length}
+            allSelected={bulkSelection.isAllSelected(pageSelectableIds)}
+            onClearSelection={bulkSelection.clear}
           />
 
           <div
@@ -302,6 +324,17 @@ export function ExecutionTable({
                         column={column}
                         bindColumn={bindColumn}
                         values={column.filterField ? uniqueValuesByField[column.filterField] : undefined}
+                        valuesTotal={
+                          column.filterField
+                            ? columnValuesTotalByField?.[column.filterField]
+                            : undefined
+                        }
+                        valuesLoading={
+                          column.filterField
+                            ? columnValuesLoadingByField?.[column.filterField]
+                            : undefined
+                        }
+                        onOpenChange={onColumnOpenChange}
                         currentSorts={sortConfigs}
                         onSortChange={handleSortChange}
                       />

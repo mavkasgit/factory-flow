@@ -37,7 +37,24 @@ async def test_board_treats_naive_client_input_as_utc(auth_client, monkeypatch) 
     async def _capture(_db, *, section_id, date_from=None, date_to=None, **_kwargs):
         captured["date_from"] = date_from
         captured["date_to"] = date_to
-        return {"section_id": section_id, "tasks": [], "total": 0, "limit": 50, "offset": 0}
+        return {
+            "section_id": section_id,
+            "tasks": [],
+            "available_operations": [],
+            "total": 0,
+            "limit": 50,
+            "offset": 0,
+            "plan_progress": {
+                "open_plans": 0,
+                "items_total": 0,
+                "items_done": 0,
+                "items_cancelled": 0,
+                "done_percent": 0,
+                "quantity_total": "0",
+                "quantity_done": "0",
+                "quantity_done_percent": 0,
+            },
+        }
 
     monkeypatch.setattr(shopfloor_routes, "get_section_board", _capture)
 

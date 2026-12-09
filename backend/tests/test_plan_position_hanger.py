@@ -21,12 +21,23 @@ from app.models.production_plan import (
 )
 from app.models.route import ProductionRoute, RouteOperation, RouteStage
 from app.models.section import Section
-from app.services.plan_position_hanger import resolve_position_hanger
+from app.services.plan_position_hanger import (
+    resolve_position_hanger,
+    resolve_positions_hanger,
+)
 from app.services.plan_validation import validate_plan_position
 
+from tests.helpers.routes import ensure_anodizing_route
 
-async def _make_ready_product(session, sku: str, *, auto: bool = False) -> Product:
-    """Продукт с маршрутом. `auto` — авто-поля периметр/габарит."""
+
+async def _make_ready_product(
+    session, sku: str, *, auto: bool = False, anodizing: bool = True
+) -> tuple[Product, ProductionRoute]:
+    """Продукт с маршрутом. `auto` — авто-поля периметр/габарит.
+
+    ``anodizing`` — есть ли в маршруте участок ``ANODIZING`` (ADR-0085):
+    подвес существует только там, поэтому «как раньше» = с анодированием.
+    """
     product = Product(sku=sku, name=f"Finished {sku}", type=ProductType.finished_good, unit="pcs")
     component = Product(sku=f"{sku}-RAW", name=f"Raw {sku}", type=ProductType.component, unit="pcs")
     if auto:
@@ -34,8 +45,11 @@ async def _make_ready_product(session, sku: str, *, auto: bool = False) -> Produ
         product.mount_width_mm = 19.35
     sections = [
         Section(code=f"{sku}-CUT", name="Cut"),
+        Section(code="ANODIZING", name="Anodizing"),
         Section(code=f"{sku}-PACK", name="Pack"),
     ]
+    if not anodizing:
+        sections.pop(1)
     session.add_all([product, component, *sections])
     await session.flush()
 
@@ -50,13 +64,14 @@ async def _make_ready_product(session, sku: str, *, auto: bool = False) -> Produ
         await session.flush()
         session.add(RouteOperation(route_stage_id=stage.id, sequence=1, operation_code=None, operation_name=f"Step {index}"))
     await session.flush()
-    return product
+    return product, route
 
 
 async def _make_plan_position(
     session,
     product: Product,
     *,
+    route: ProductionRoute | None = None,
     length_mm: float | None = None,
     payload_quantity_per_hanger: int | None = None,
     quantity: Decimal = Decimal(100),
@@ -75,6 +90,7 @@ async def _make_plan_position(
     position = PlanPosition(
         production_plan_id=plan.id,
         product_id=product.id,
+        route_id=route.id if route is not None else None,
         source_type=PlanSourceType.manual,
         source_sku=product.sku,
         source_name=product.name,
@@ -98,8 +114,8 @@ async def _make_plan_position(
 @pytest.mark.asyncio
 async def test_validate_hanger_calc_zero_when_total_zero(session) -> None:
     """total<=0 (очень длинная заготовка → by_area=0) → hanger_calc_zero."""
-    product = await _make_ready_product(session, "FG-ZERO", auto=True)
-    _, position = await _make_plan_position(session, product, length_mm=500_000)
+    product, route = await _make_ready_product(session, "FG-ZERO", auto=True)
+    _, position = await _make_plan_position(session, product, route=route, length_mm=500_000)
     await session.flush()
 
     errors = await validate_plan_position(session, position)
@@ -109,10 +125,10 @@ async def test_validate_hanger_calc_zero_when_total_zero(session) -> None:
 @pytest.mark.asyncio
 async def test_validate_hanger_calc_zero_on_incompatible_dimensions(session) -> None:
     """mount_width + gap > rod_length (не влезает на клюшку) → hanger_calc_zero."""
-    product = await _make_ready_product(session, "FG-CROSS", auto=True)
+    product, route = await _make_ready_product(session, "FG-CROSS", auto=True)
     product.mount_width_mm = 2000
     await session.flush()
-    _, position = await _make_plan_position(session, product, length_mm=2800)
+    _, position = await _make_plan_position(session, product, route=route, length_mm=2800)
     await session.flush()
 
     errors = await validate_plan_position(session, position)
@@ -122,8 +138,8 @@ async def test_validate_hanger_calc_zero_on_incompatible_dimensions(session) -> 
 @pytest.mark.asyncio
 async def test_validate_no_hanger_error_when_auto_ok(session) -> None:
     """Авто-артикул с валидной длиной (ЮП-460 → 72) — ошибки нет."""
-    product = await _make_ready_product(session, "FG-AUTO-OK", auto=True)
-    _, position = await _make_plan_position(session, product, length_mm=2800)
+    product, route = await _make_ready_product(session, "FG-AUTO-OK", auto=True)
+    _, position = await _make_plan_position(session, product, route=route, length_mm=2800)
     await session.flush()
 
     errors = await validate_plan_position(session, position)
@@ -133,8 +149,8 @@ async def test_validate_no_hanger_error_when_auto_ok(session) -> None:
 @pytest.mark.asyncio
 async def test_validate_no_hanger_error_when_no_length(session) -> None:
     """Без конкретной длины — текущее поведение, hanger_calc_zero нет."""
-    product = await _make_ready_product(session, "FG-NOLEN", auto=True)
-    _, position = await _make_plan_position(session, product, length_mm=None)
+    product, route = await _make_ready_product(session, "FG-NOLEN", auto=True)
+    _, position = await _make_plan_position(session, product, route=route, length_mm=None)
     await session.flush()
 
     errors = await validate_plan_position(session, position)
@@ -144,8 +160,8 @@ async def test_validate_no_hanger_error_when_no_length(session) -> None:
 @pytest.mark.asyncio
 async def test_validate_no_hanger_error_when_manual_override(session) -> None:
     """Ручной override из payload подавляет авто-ошибку (приоритет payload > авто)."""
-    product = await _make_ready_product(session, "FG-OVR", auto=True)
-    _, position = await _make_plan_position(session, product, length_mm=500_000, payload_quantity_per_hanger=10)
+    product, route = await _make_ready_product(session, "FG-OVR", auto=True)
+    _, position = await _make_plan_position(session, product, route=route, length_mm=500_000, payload_quantity_per_hanger=10)
     await session.flush()
 
     errors = await validate_plan_position(session, position)
@@ -155,8 +171,8 @@ async def test_validate_no_hanger_error_when_manual_override(session) -> None:
 @pytest.mark.asyncio
 async def test_validate_no_hanger_error_for_manual_article(session) -> None:
     """Не-авто артикул (без периметра/габарита) — авто-проверка не запускается."""
-    product = await _make_ready_product(session, "FG-MANUAL", auto=False)
-    _, position = await _make_plan_position(session, product, length_mm=2800)
+    product, route = await _make_ready_product(session, "FG-MANUAL", auto=False)
+    _, position = await _make_plan_position(session, product, route=route, length_mm=2800)
     await session.flush()
 
     errors = await validate_plan_position(session, position)
@@ -169,8 +185,8 @@ async def test_validate_no_hanger_error_for_manual_article(session) -> None:
 @pytest.mark.asyncio
 async def test_serialize_auto_per_length_source(client, session) -> None:
     """Авто-артикул + длина позиции → значение для этой длины, source="auto"."""
-    product = await _make_ready_product(session, "FG-SER-AUTO", auto=True)
-    plan, _ = await _make_plan_position(session, product, length_mm=2800)
+    product, route = await _make_ready_product(session, "FG-SER-AUTO", auto=True)
+    plan, _ = await _make_plan_position(session, product, route=route, length_mm=2800)
     await session.flush()
 
     resp = await client.get(f"/api/production-plans/{plan.id}/all-positions")
@@ -183,8 +199,8 @@ async def test_serialize_auto_per_length_source(client, session) -> None:
 @pytest.mark.asyncio
 async def test_serialize_manual_override_wins(client, session) -> None:
     """Ручной override из payload побеждает авто (приоритет payload > авто)."""
-    product = await _make_ready_product(session, "FG-SER-OVR", auto=True)
-    plan, _ = await _make_plan_position(session, product, length_mm=2800, payload_quantity_per_hanger=10)
+    product, route = await _make_ready_product(session, "FG-SER-OVR", auto=True)
+    plan, _ = await _make_plan_position(session, product, route=route, length_mm=2800, payload_quantity_per_hanger=10)
     await session.flush()
 
     resp = await client.get(f"/api/production-plans/{plan.id}/all-positions")
@@ -197,8 +213,8 @@ async def test_serialize_manual_override_wins(client, session) -> None:
 @pytest.mark.asyncio
 async def test_serialize_payload_fallback_without_length(client, session) -> None:
     """Без длины/не авто → текущее payload-значение со source="manual"."""
-    product = await _make_ready_product(session, "FG-SER-MAN", auto=False)
-    plan, _ = await _make_plan_position(session, product, length_mm=None, payload_quantity_per_hanger=40)
+    product, route = await _make_ready_product(session, "FG-SER-MAN", auto=False)
+    plan, _ = await _make_plan_position(session, product, route=route, length_mm=None, payload_quantity_per_hanger=40)
     await session.flush()
 
     resp = await client.get(f"/api/production-plans/{plan.id}/all-positions")
@@ -211,8 +227,8 @@ async def test_serialize_payload_fallback_without_length(client, session) -> Non
 @pytest.mark.asyncio
 async def test_serialize_null_without_data(client, session) -> None:
     """Артикул без данных и без длины → null/null."""
-    product = await _make_ready_product(session, "FG-SER-NULL", auto=False)
-    plan, _ = await _make_plan_position(session, product, length_mm=None)
+    product, route = await _make_ready_product(session, "FG-SER-NULL", auto=False)
+    plan, _ = await _make_plan_position(session, product, route=route, length_mm=None)
     await session.flush()
 
     resp = await client.get(f"/api/production-plans/{plan.id}/all-positions")
@@ -225,8 +241,8 @@ async def test_serialize_null_without_data(client, session) -> None:
 @pytest.mark.asyncio
 async def test_serialize_zero_total_is_null(client, session) -> None:
     """total<=0 → null (ноль как число не существует); ошибку покажет валидация."""
-    product = await _make_ready_product(session, "FG-SER-ZERO", auto=True)
-    plan, _ = await _make_plan_position(session, product, length_mm=500_000)
+    product, route = await _make_ready_product(session, "FG-SER-ZERO", auto=True)
+    plan, _ = await _make_plan_position(session, product, route=route, length_mm=500_000)
     await session.flush()
 
     resp = await client.get(f"/api/production-plans/{plan.id}/all-positions")
@@ -242,10 +258,10 @@ async def test_serialize_zero_total_is_null(client, session) -> None:
 @pytest.mark.asyncio
 async def test_serialize_manual_mode_with_fields_uses_manual(client, session) -> None:
     """Режим manual + заполненные периметр/габарит → ручное значение, не расчёт."""
-    product = await _make_ready_product(session, "FG-MODE-MAN", auto=True)
+    product, route = await _make_ready_product(session, "FG-MODE-MAN", auto=True)
     product.hanger_mode = "manual"
     product.quantity_per_hanger = {"2800": {"auto": None, "manual": 25}}
-    plan, _ = await _make_plan_position(session, product, length_mm=2800)
+    plan, _ = await _make_plan_position(session, product, route=route, length_mm=2800)
     await session.flush()
 
     resp = await client.get(f"/api/production-plans/{plan.id}/all-positions")
@@ -258,9 +274,9 @@ async def test_serialize_manual_mode_with_fields_uses_manual(client, session) ->
 @pytest.mark.asyncio
 async def test_serialize_auto_mode_without_fields_is_null(client, session) -> None:
     """Режим auto без периметра/габарита → null (наличие данных не решает)."""
-    product = await _make_ready_product(session, "FG-MODE-AUTO", auto=False)
+    product, route = await _make_ready_product(session, "FG-MODE-AUTO", auto=False)
     product.hanger_mode = "auto"
-    plan, _ = await _make_plan_position(session, product, length_mm=2800)
+    plan, _ = await _make_plan_position(session, product, route=route, length_mm=2800)
     await session.flush()
 
     resp = await client.get(f"/api/production-plans/{plan.id}/all-positions")
@@ -273,11 +289,11 @@ async def test_serialize_auto_mode_without_fields_is_null(client, session) -> No
 @pytest.mark.asyncio
 async def test_validate_manual_mode_skips_auto_calc(session) -> None:
     """Режим manual не запускает авто-проверку даже при несовместимом габарите."""
-    product = await _make_ready_product(session, "FG-MODE-SKIP", auto=True)
+    product, route = await _make_ready_product(session, "FG-MODE-SKIP", auto=True)
     product.hanger_mode = "manual"
     product.mount_width_mm = 2000  # для авто — несовместимый габарит
     product.quantity_per_hanger = {"2800": {"auto": None, "manual": 12}}
-    _, position = await _make_plan_position(session, product, length_mm=2800)
+    _, position = await _make_plan_position(session, product, route=route, length_mm=2800)
     await session.flush()
 
     errors = await validate_plan_position(session, position)
@@ -317,10 +333,10 @@ def test_resolve_manual_per_length_by_length_not_primary() -> None:
         },
     )
 
-    assert resolve_position_hanger(product, length_mm=2750, payload_quantity_per_hanger=None).quantity_per_hanger == 5
-    assert resolve_position_hanger(product, length_mm=3000, payload_quantity_per_hanger=None).quantity_per_hanger == 7
+    assert resolve_position_hanger(product, length_mm=2750, payload_quantity_per_hanger=None, has_anodizing=True).quantity_per_hanger == 5
+    assert resolve_position_hanger(product, length_mm=3000, payload_quantity_per_hanger=None, has_anodizing=True).quantity_per_hanger == 7
 
-    missing = resolve_position_hanger(product, length_mm=2600, payload_quantity_per_hanger=None)
+    missing = resolve_position_hanger(product, length_mm=2600, payload_quantity_per_hanger=None, has_anodizing=True)
     assert missing.quantity_per_hanger is None
     assert missing.source is None
 
@@ -330,7 +346,7 @@ def test_resolve_manual_bare_norm_is_length_independent() -> None:
     product = _resolver_product("RES-BARE", hanger_mode="manual", quantity_per_hanger=5)
 
     for length_mm in (2700, 3000, 1234):
-        resolved = resolve_position_hanger(product, length_mm=length_mm, payload_quantity_per_hanger=None)
+        resolved = resolve_position_hanger(product, length_mm=length_mm, payload_quantity_per_hanger=None, has_anodizing=True)
         assert resolved.quantity_per_hanger == 5
         assert resolved.source == "manual"
 
@@ -345,7 +361,7 @@ def test_resolve_auto_norm_computed_by_length_ignores_stored_value() -> None:
         mount_width_mm=15,
     )
 
-    resolved = resolve_position_hanger(product, length_mm=3000, payload_quantity_per_hanger=None)
+    resolved = resolve_position_hanger(product, length_mm=3000, payload_quantity_per_hanger=None, has_anodizing=True)
     assert resolved.quantity_per_hanger == 72
     assert resolved.source == "auto"
 
@@ -354,7 +370,7 @@ def test_resolve_auto_without_geometry_is_none() -> None:
     """auto без периметра/габарита: N не резолвится, даже при хранимом значении."""
     product = _resolver_product("RES-AUTO-NOGEO", hanger_mode="auto", quantity_per_hanger=71)
 
-    resolved = resolve_position_hanger(product, length_mm=3000, payload_quantity_per_hanger=None)
+    resolved = resolve_position_hanger(product, length_mm=3000, payload_quantity_per_hanger=None, has_anodizing=True)
     assert resolved.quantity_per_hanger is None
     assert resolved.source is None
 
@@ -367,7 +383,7 @@ def test_resolve_payload_override_wins_in_both_modes() -> None:
     )
 
     for product in (manual, auto):
-        resolved = resolve_position_hanger(product, length_mm=3000, payload_quantity_per_hanger=9)
+        resolved = resolve_position_hanger(product, length_mm=3000, payload_quantity_per_hanger=9, has_anodizing=True)
         assert resolved.quantity_per_hanger == 9
         assert resolved.source == "manual"
 
@@ -378,11 +394,11 @@ def test_resolve_nonpositive_payload_override_is_ignored() -> None:
     auto = _resolver_product("RES-OVR-ZERO-A", hanger_mode="auto", perimeter_mm=60, mount_width_mm=15)
 
     for override in (0, -3):
-        manual_resolved = resolve_position_hanger(manual, length_mm=3000, payload_quantity_per_hanger=override)
+        manual_resolved = resolve_position_hanger(manual, length_mm=3000, payload_quantity_per_hanger=override, has_anodizing=True)
         assert manual_resolved.quantity_per_hanger == 5
         assert manual_resolved.source == "manual"
 
-        auto_resolved = resolve_position_hanger(auto, length_mm=3000, payload_quantity_per_hanger=override)
+        auto_resolved = resolve_position_hanger(auto, length_mm=3000, payload_quantity_per_hanger=override, has_anodizing=True)
         assert auto_resolved.quantity_per_hanger == 72
         assert auto_resolved.source == "auto"
 
@@ -402,13 +418,13 @@ def test_enrich_source_payload_does_not_cache_hanger_n() -> None:
 @pytest.mark.asyncio
 async def test_serialize_manual_per_length_uses_position_length(client, session) -> None:
     """Чтение плана даёт тот же N по длине позиции, что и импорт (#170)."""
-    product = await _make_ready_product(session, "FG-PER-LEN")
+    product, route = await _make_ready_product(session, "FG-PER-LEN")
     product.hanger_mode = "manual"
     product.quantity_per_hanger = {
         "2750": {"auto": None, "manual": 5},
         "3000": {"auto": None, "manual": 7},
     }
-    plan, _ = await _make_plan_position(session, product, length_mm=2750)
+    plan, _ = await _make_plan_position(session, product, route=route, length_mm=2750)
     await session.flush()
 
     resp = await client.get(f"/api/production-plans/{plan.id}/all-positions")
@@ -416,6 +432,145 @@ async def test_serialize_manual_per_length_uses_position_length(client, session)
     position = resp.json()[0]
     assert position["quantity_per_hanger"] == 5
     assert position["quantity_per_hanger_source"] == "manual"
+
+
+# ─── #518 (ADR-0085): подвес только на маршруте с анодированием ─────────────
+
+
+def test_resolve_without_anodizing_ignores_norm_and_manual_payload() -> None:
+    """Маршрут без ANODIZING: N нет, ручной override payload не действует."""
+    manual = _resolver_product("RES-NO-ANOD", hanger_mode="manual", quantity_per_hanger=5)
+    auto = _resolver_product(
+        "RES-NO-ANOD-AUTO", hanger_mode="auto", perimeter_mm=60, mount_width_mm=15
+    )
+
+    for product in (manual, auto):
+        resolved = resolve_position_hanger(
+            product,
+            length_mm=3000,
+            payload_quantity_per_hanger=9,
+            has_anodizing=False,
+        )
+        assert (resolved.quantity_per_hanger, resolved.source) == (None, None)
+        assert resolved.applicable is False
+
+
+@pytest.mark.asyncio
+async def test_serialize_null_hangers_for_route_without_anodizing(
+    client, session
+) -> None:
+    """Чтение плана: маршрут без ANODIZING → null, подпись «анодирования нет»."""
+    product, route = await _make_ready_product(
+        session, "FG-NO-ANOD", auto=True, anodizing=False
+    )
+    plan, _ = await _make_plan_position(
+        session,
+        product,
+        route=route,
+        length_mm=2800,
+        payload_quantity_per_hanger=10,
+    )
+    await session.flush()
+
+    resp = await client.get(f"/api/production-plans/{plan.id}/all-positions")
+    assert resp.status_code == 200, resp.text
+    position = resp.json()[0]
+    assert position["quantity_per_hanger"] is None
+    assert position["quantity_per_hanger_source"] is None
+    assert position["route_has_anodizing"] is False
+
+
+@pytest.mark.asyncio
+async def test_validate_skips_hanger_error_without_anodizing(session) -> None:
+    """Без анодирования норма не проверяется — hanger_calc_zero не выставляется."""
+    product, route = await _make_ready_product(
+        session, "FG-NO-ANOD-ZERO", auto=True, anodizing=False
+    )
+    _, position = await _make_plan_position(
+        session, product, route=route, length_mm=500_000
+    )
+    await session.flush()
+
+    errors = await validate_plan_position(session, position)
+    assert "hanger_calc_zero" not in errors
+
+
+def test_resolve_with_unknown_route_keeps_previous_norm() -> None:
+    """Маршрут неизвестен (None) — прежнее поведение: норма считается.
+
+    ``applicable`` в этом случае тоже неизвестен (None), а не False:
+    «нет маршрута» и «в маршруте нет анодирования» — разные факты.
+    """
+    product = _resolver_product(
+        "RES-UNKNOWN-ROUTE", hanger_mode="auto", perimeter_mm=60, mount_width_mm=15
+    )
+
+    resolved = resolve_position_hanger(
+        product,
+        length_mm=3000,
+        payload_quantity_per_hanger=None,
+        has_anodizing=None,
+    )
+
+    assert resolved.quantity_per_hanger == 72
+    assert resolved.source == "auto"
+    assert resolved.applicable is None
+
+
+@pytest.mark.asyncio
+async def test_batch_unknown_route_keeps_payload_override(session) -> None:
+    """Пачка без маршрута (доска): ручная норма остаётся, признак — None."""
+    product, _route = await _make_ready_product(session, "FG-UNKNOWN-BATCH")
+    _, position = await _make_plan_position(
+        session, product, route=None, payload_quantity_per_hanger=10
+    )
+    await session.flush()
+
+    values = await resolve_positions_hanger(
+        session, [position], route_ids_by_position={position.id: None}
+    )
+
+    value = values[position.id]
+    assert (value.quantity_per_hanger, value.source) == (10, "manual")
+    assert value.applicable is None
+
+
+@pytest.mark.asyncio
+async def test_serialize_unknown_route_keeps_hangers_and_reports_unknown(
+    client, session
+) -> None:
+    """Маршрут не разрешился — норма остаётся, ``route_has_anodizing`` = null."""
+    product, route = await _make_ready_product(session, "FG-UNKNOWN-ROUTE", auto=True)
+    # Архивный маршрут резолв отзывает: для позиции маршрут остаётся
+    # неизвестным, хотя сырой route_id записан.
+    route.is_active = False
+    await session.flush()
+    plan, _ = await _make_plan_position(
+        session, product, route=route, length_mm=2800
+    )
+    await session.flush()
+
+    resp = await client.get(f"/api/production-plans/{plan.id}/all-positions")
+    assert resp.status_code == 200, resp.text
+    position = resp.json()[0]
+    assert position["quantity_per_hanger"] is not None
+    assert position["route_has_anodizing"] is None
+
+
+@pytest.mark.asyncio
+async def test_validate_checks_hanger_when_route_unknown(session) -> None:
+    """Маршрут неизвестен — прежняя проверка нормы выполняется, ошибка не глохнет."""
+    product, route = await _make_ready_product(session, "FG-UNKNOWN-ZERO", auto=True)
+    route.is_active = False
+    await session.flush()
+    _, position = await _make_plan_position(
+        session, product, route=route, length_mm=500_000
+    )
+    await session.flush()
+
+    errors = await validate_plan_position(session, position)
+    assert "route_not_found" in errors
+    assert "hanger_calc_zero" in errors
 
 
 def test_position_dimensions_for_task_edges() -> None:
@@ -493,6 +648,11 @@ async def _make_pair_components(
     return pair
 
 
+async def _anodizing_route(session) -> ProductionRoute:
+    """Активный маршрут с участком ANODIZING — подвес существует только там."""
+    return await ensure_anodizing_route(session, name="Pair anodizing")
+
+
 async def _make_pair_position(
     session,
     payload: dict,
@@ -501,6 +661,7 @@ async def _make_pair_position(
     plan_no: str,
 ) -> tuple[ProductionPlan, PlanPosition]:
     """Парная позиция плана: product_id=None, payload с paired_profile."""
+    route = await _anodizing_route(session)
     plan = ProductionPlan(
         plan_no=plan_no,
         name=plan_no,
@@ -512,6 +673,7 @@ async def _make_pair_position(
     position = PlanPosition(
         production_plan_id=plan.id,
         product_id=None,
+        route_id=route.id,
         source_type=PlanSourceType.excel_import,
         source_sku="PAIR-POS",
         source_name="Pair position",

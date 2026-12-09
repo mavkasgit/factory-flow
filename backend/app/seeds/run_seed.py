@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.import_template import ImportTemplate
 from app.seeds.canon.models import PlantConfig
 from app.seeds.canon.registry import build_plant_config
 from app.seeds.import_templates import IMPORT_TEMPLATES
@@ -11,7 +12,10 @@ from app.seeds.seeders.defect_types_seeder import seed_defect_types
 from app.seeds.seeders.dimension_types_seeder import seed_dimension_types
 from app.seeds.seeders.import_template_seeder import seed_import_template
 from app.seeds.seeders.processing_flags_seeder import seed_processing_flags
-from app.seeds.seeders.route_rule_profile_seeder import seed_route_rule_profile
+from app.seeds.seeders.product_1c_skipped_seeder import seed_product_1c_skipped
+from app.seeds.seeders.route_rule_profile_seeder import (
+    seed_route_rule_profile_for_template,
+)
 from app.seeds.seeders.routes_seeder import (
     seed_production_routes_from_profiles,
     seed_routes,
@@ -55,6 +59,12 @@ async def run_full_seed(
     flags_map = await seed_processing_flags(db)
     result["processing_flags"] = len(flags_map)
 
+    # 1.1.1.1. Реестр исключений разбора ОСВ (#464): разобранные строки 1С
+    # уходят в статус `skipped`, а не в ошибки. Идемпотентно: сид только
+    # добавляет недостающие записи и не перезаписывает решения человека.
+    skipped_registry = await seed_product_1c_skipped(db)
+    result["product_1c_skipped"] = skipped_registry["created"]
+
     # 1.1.2. Defect types reference catalog (#25)
     defect_types_count = await seed_defect_types(db, config.quality.defect_types)
     result["defect_types"] = defect_types_count
@@ -71,7 +81,7 @@ async def run_full_seed(
     # 1.3. ImportTemplate (needed by profile); сеем шаблоны плана (#15).
     # Дефолтный маппинг остатков в таблицу не попадает — он живёт в
     # app/stock/remainders_columns.json (см. ADR-0003 «Обновление»).
-    templates_by_code: dict[str, object] = {}
+    templates_by_code: dict[str, ImportTemplate] = {}
     for template_data in IMPORT_TEMPLATES:
         tpl = await seed_import_template(db, template_data)
         templates_by_code[tpl.code] = tpl
@@ -85,15 +95,10 @@ async def run_full_seed(
         raise RuntimeError("No route rule profiles defined")
     profiles_by_code: dict[str, object] = {}
     for profile_def in config.routing.route_rule_profiles:
-        template_obj = (
-            templates_by_code.get(profile_def.import_template_code)
-            if profile_def.import_template_code
-            else None
-        )
-        profile = await seed_route_rule_profile(
+        profile = await seed_route_rule_profile_for_template(
             db,
             profile_def,
-            import_template_id=template_obj.id if template_obj else None,
+            templates_by_code,
         )
         profiles_by_code[profile.code] = profile
     result["route_rule_profiles"] = len(profiles_by_code)

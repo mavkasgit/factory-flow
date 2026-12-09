@@ -150,7 +150,7 @@ async def test_seed_gives_packing_and_sawing_their_own_operations(session) -> No
     }
 
     # Дефолт группы — базовая операция: строка, которую ни одно правило не
-    # различает, получает «Упаковку»/«Резку на пиле», а не первую по длине.
+    # различает, получает «Упаковку»/«Торцовку», а не первую по длине.
     assert ops["PACKING"][0].operation_code == "PACK"
     assert ops["SAWING"][0].operation_code == "SAW"
 

@@ -7,7 +7,8 @@ from .base import Base
 from .section import Section
 from .user import User, UserRole
 from .user_session import UserSession
-from .product import Product, ProductType, ProductLength, ProcessingFlag, ProductProcessingFlag, ProductComposition, ProductPair as ProductPair
+from .product import Product, ProductType, Product1CCode, ProductSourceName, ProductLength, ProcessingFlag, ProductProcessingFlag, ProductComposition, ProductPair as ProductPair
+from .product_1c_skipped import Product1CSkipped
 from .dimension import DimensionType, ProductDimension
 from .route import ProductionRoute, RouteOperation, RouteRuleProfile, RouteSelectionRule, RouteStage
 from .imports import ImportBatch, ImportBatchMode, ImportBatchStatus, ImportFile
@@ -105,10 +106,13 @@ __all__ = [
     "PlanSourceType",
     "ProcessingFlag",
     "Product",
+    "Product1CCode",
+    "Product1CSkipped",
     "ProductComposition",
     "ProductDimension",
     "ProductLength",
     "ProductProcessingFlag",
+    "ProductSourceName",
     "ProductType",
     "ProductionPlan",
     "ProductionPlanStatus",

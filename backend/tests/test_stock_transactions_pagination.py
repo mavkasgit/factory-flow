@@ -95,9 +95,10 @@ async def test_transactions_default_limit_returns_total(client, session: AsyncSe
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert len(body["transactions"]) == 50
+    # Дефолт страницы — 200 (#552): 65 транзакций приезжают целиком.
+    assert len(body["transactions"]) == 65
     assert body["total"] == 65
-    assert body["limit"] == 50
+    assert body["limit"] == 200
     assert body["offset"] == 0
 
 

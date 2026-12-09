@@ -17,7 +17,7 @@ from app.core.security import create_access_token
 from app.models.internal_plan import SectionPlanLine
 from app.models.section import Section
 from app.models.user import User, UserRole
-from app.models.work_task import WorkTask
+from app.models.work_task import WorkTask, WorkTaskStatus
 from app.stock.models import QualityState, Reason, StockBalance, StockTransaction
 from app.stock.services import (
     StockCommand,
@@ -298,6 +298,145 @@ async def test_stock_transferable_limited_to_task_dimension_group(client, sessio
     # Сайт queries.py:741 — складской fake_task несёт габарит из плана.
     fake_task = await session.get(WorkTask, items[0]["task_id"])
     assert fake_task is not None and fake_task.dimensions == {"length_mm": 2000}
+
+
+@pytest.mark.parametrize(
+    ("outputs", "expected"),
+    [
+        (
+            [
+                {"quantity": "50", "dimensions": {"length_mm": 900}},
+                {"quantity": "50", "dimensions": {"length_mm": 1800}},
+            ],
+            {900: "50", 1800: "50"},
+        ),
+        (
+            [{"quantity": "300", "dimensions": {"length_mm": 1350}}],
+            {1350: "300"},
+        ),
+    ],
+    ids=["multi-output", "single-output"],
+)
+async def test_stock_ready_rows_split_by_transform_output_dimensions(
+    client, session, outputs: list[dict], expected: dict[int, str]
+) -> None:
+    """#561: складская ready-строка раскроя — по КАЖДОЙ выходной длине.
+
+    После финального выпуска трансформирующая позиция лежит на складе
+    размерными кучами выходов. Пока строка считалась по габариту входа
+    (``position_dimensions_for_task`` → 2700), выходные длины (900/1800 или
+    единственная 1350) не попадали в «Готово к передаче» и застревали.
+    """
+    from app.models.route import RouteStage
+    from app.models.spg import SpgSection, StorageProductionGroup
+    from app.services.material_operations import completed_operations_through_stage
+
+    user = await _make_user(session, "dim-stock-out@test.local")
+    total = sum((Decimal(str(output["quantity"])) for output in outputs), Decimal(0))
+    fx = await _make_transform_route_fixture(
+        session,
+        sku="DIMSTOCKOUT",
+        qty=total,
+        input_quantity=total,
+        input_dimensions={"length_mm": 2700},
+        outputs=outputs,
+        separate_ghps=True,
+    )
+    await _release_via_take_to_work(client, fx["position"].id)
+
+    pack = fx["sections"][2]
+    pack_line = await session.scalar(
+        select(SectionPlanLine).where(SectionPlanLine.section_id == pack.id)
+    )
+    assert pack_line is not None
+
+    fg = Section(
+        code="DIMSTOCKOUT-STOCK-FG", name="STOCK-FG", type="finished_stock",
+        is_active=True, sort_order=91,
+    )
+    terminal = Section(
+        code="DIMSTOCKOUT-TERMINAL", name="TERMINAL", type="terminal",
+        is_active=True, sort_order=110,
+    )
+    session.add_all([fg, terminal])
+    await session.flush()
+    for idx, section in enumerate((fg, terminal), start=1):
+        spg = StorageProductionGroup(
+            code=f"DIMSTOCKOUT-GHP-{idx}", name=f"GHP-{idx}",
+            is_active=True, sort_order=idx,
+        )
+        session.add(spg)
+        await session.flush()
+        session.add(SpgSection(spg_id=spg.id, section_id=section.id, sort_order=0))
+    fg_stage = RouteStage(
+        route_id=pack_line.route_id,
+        sequence=pack_line.sequence + 1,
+        section_id=fg.id,
+        is_final=False,
+    )
+    terminal_stage = RouteStage(
+        route_id=pack_line.route_id,
+        sequence=pack_line.sequence + 2,
+        section_id=terminal.id,
+        is_final=False,
+    )
+    session.add_all([fg_stage, terminal_stage])
+    await session.flush()
+    session.add_all([
+        SectionPlanLine(
+            internal_plan_id=pack_line.internal_plan_id,
+            plan_position_id=pack_line.plan_position_id,
+            section_id=fg.id,
+            product_id=pack_line.product_id,
+            route_id=pack_line.route_id,
+            route_stage_id=fg_stage.id,
+            sequence=pack_line.sequence + 1,
+            planned_quantity=pack_line.planned_quantity,
+        ),
+        SectionPlanLine(
+            internal_plan_id=pack_line.internal_plan_id,
+            plan_position_id=pack_line.plan_position_id,
+            section_id=terminal.id,
+            product_id=pack_line.product_id,
+            route_id=pack_line.route_id,
+            route_stage_id=terminal_stage.id,
+            sequence=pack_line.sequence + 2,
+            planned_quantity=pack_line.planned_quantity,
+        ),
+    ])
+    # Финальный этап теперь последний производственный — pack перестаёт быть финальным.
+    pack_stage = await session.get(RouteStage, pack_line.route_stage_id)
+    assert pack_stage is not None
+    pack_stage.is_final = False
+    await session.commit()
+
+    # На складе — выходные кучи. Признак операций тот же, что выведет
+    # списание склада (операции маршрута до этапа склада включительно).
+    ops = await completed_operations_through_stage(
+        session, route_id=pack_line.route_id, through_sequence=fg_stage.sequence
+    )
+    for length_mm, quantity in expected.items():
+        await _seed_balance(
+            session,
+            user_id=user.id,
+            location_id=fg.id,
+            product_id=fx["product"].id,
+            qty=Decimal(quantity),
+            dimensions={"length_mm": length_mm},
+            ops=ops,
+        )
+
+    resp = await client.get(
+        f"/api/transfers/ready?section_id={fg.id}", headers=_auth_headers(user)
+    )
+    assert resp.status_code == 200, resp.text
+    items = resp.json()["items"]
+    by_length = {
+        (item["dimensions"] or {}).get("length_mm"): item for item in items
+    }
+    assert set(by_length) == set(expected), items
+    for length_mm, quantity in expected.items():
+        assert by_length[length_mm]["transferable_quantity"] == quantity
 
 
 async def test_production_ready_row_carries_dimensions(client, session) -> None:
@@ -1165,6 +1304,151 @@ async def test_auto_transfer_next_duplicate_output_size_does_not_overflow(client
         assert (transfer.dimensions or {}).get("length_mm") == 900
 
 
+async def test_auto_transfer_next_plain_post_transform_task_splits_by_actual_dimensions(
+    client, session
+) -> None:
+    """T-13: авто-передача plain-задачи после трансформации идёт по фактическим габаритам.
+
+    Релиз предсоздаёт задачу PACKING с нормативным габаритом входа позиции
+    (2700), но материал приходит на неё выходами раскроя пилы (900/1350).
+    COMPLETE пишется по фактическим группам, а авто-передача раньше слала
+    ``task.dimensions=2700`` — ledger по 2700 пуст, и вся транзакция
+    ``complete_task(auto_transfer_next=True)`` откатывалась. Передачи должны
+    разбиться по фактическим габаритам порции (900/1350), на 2700 — ни одной.
+    """
+    from app.models.route import RouteStage
+    from app.models.spg import SpgSection, StorageProductionGroup
+    from app.models.transfer import Transfer
+    from app.services.shopfloor.operations_tasks import complete_task
+
+    from tests.helpers.completed_operations import register_section_operations
+
+    user = await _make_user(session, "dim-t13plain@test.local")
+    fx = await _make_transform_route_fixture(
+        session,
+        sku="T13PLAIN",
+        qty=Decimal(100),
+        input_quantity=Decimal(100),
+        input_dimensions={"length_mm": 2700},
+        outputs=[
+            {"row_number": 1, "quantity": "50", "dimensions": {"length_mm": 900}},
+            {"row_number": 2, "quantity": "50", "dimensions": {"length_mm": 1350}},
+        ],
+        separate_ghps=True,
+    )
+    await _release_via_take_to_work(client, fx["position"].id)
+    tasks = await _tasks_for_position(session, fx["position"].id)
+    # #555: релиз больше не предсоздаёт задачу после пилы — только сама пила.
+    assert len(tasks) == 1, [task.route_stage_id for task in tasks]
+    saw_task = tasks[0]
+    saw_line = await session.get(SectionPlanLine, saw_task.section_plan_line_id)
+    assert saw_line is not None
+    pack_line = await session.scalar(
+        select(SectionPlanLine).where(
+            SectionPlanLine.plan_position_id == fx["position"].id,
+            SectionPlanLine.sequence == saw_line.sequence + 1,
+        )
+    )
+    assert pack_line is not None, "строки плана после пилы остались (#555)"
+
+    # Историческая/ручная пост-трансформ задача несёт габарит входа позиции
+    # (2700), а материал приходит выходами пилы. Ровно этот случай чинит #556;
+    # #555 убрал её предсоздание релизом, но старые и ручные задачи остаются.
+    pack_task = WorkTask(
+        section_plan_line_id=pack_line.id,
+        section_id=pack_line.section_id,
+        product_id=pack_line.product_id,
+        route_stage_id=pack_line.route_stage_id,
+        planned_quantity=Decimal(100),
+        status=WorkTaskStatus.waiting_previous,
+        due_date=pack_line.due_date,
+        dimensions={"length_mm": 2700},
+    )
+    session.add(pack_task)
+    await session.flush()
+    assert pack_task.dimensions == {"length_mm": 2700}
+
+    # Следующий шаг после PACKING: фикстура transform заканчивается на PACK,
+    # поэтому строка маршрута добавляется вручную (как в batch-300 тесте).
+    ship = Section(
+        code="T13PLAIN-SHIP", name="SHIP", type="production", is_active=True, sort_order=4
+    )
+    session.add(ship)
+    await session.flush()
+    await register_section_operations(session, ship.id, ["SHIP_OP"])
+    spg_ship = StorageProductionGroup(
+        code="T13PLAIN-GHP-SHIP", name="GHP-SHIP", is_active=True, sort_order=2
+    )
+    session.add(spg_ship)
+    await session.flush()
+    session.add(SpgSection(spg_id=spg_ship.id, section_id=ship.id, sort_order=0))
+    ship_stage = RouteStage(
+        route_id=pack_line.route_id,
+        sequence=pack_line.sequence + 1,
+        section_id=ship.id,
+        is_final=True,
+    )
+    session.add(ship_stage)
+    await session.flush()
+    session.add(
+        SectionPlanLine(
+            internal_plan_id=pack_line.internal_plan_id,
+            plan_position_id=fx["position"].id,
+            section_id=ship.id,
+            product_id=fx["product"].id,
+            route_id=pack_line.route_id,
+            route_stage_id=ship_stage.id,
+            sequence=pack_line.sequence + 1,
+            planned_quantity=Decimal(100),
+        )
+    )
+    pack_stage = await session.get(RouteStage, pack_task.route_stage_id)
+    assert pack_stage is not None
+    pack_stage.is_final = False
+    await session.commit()
+
+    # Пила раскраивает 100×2700 в 50×900 + 50×1350; материал явными передачами
+    # уходит в ручную PACKING по фактическим габаритам выходов.
+    await _complete_saw(session, saw_task=saw_task, user=user)
+    for length_mm in (900, 1350):
+        await transfer_send(
+            session,
+            from_task_id=saw_task.id,
+            to_task_id=pack_task.id,
+            quantity=Decimal(50),
+            actor_id=user.id,
+            dimensions={"length_mm": length_mm},
+        )
+    await session.commit()
+
+    await complete_task(
+        session,
+        task_id=pack_task.id,
+        good_quantity=Decimal(100),
+        defect_quantity=Decimal(0),
+        actor_id=user.id,
+        auto_transfer_next=True,
+        idempotency_key="t13-plain-auto",
+    )
+    await session.commit()
+
+    transfers = (
+        await session.execute(
+            select(Transfer)
+            .where(Transfer.from_task_id == pack_task.id)
+            .order_by(Transfer.id)
+        )
+    ).scalars().all()
+    assert len(transfers) == 2
+    by_length = {
+        (transfer.dimensions or {}).get("length_mm"): transfer.sent_quantity
+        for transfer in transfers
+    }
+    assert by_length == {900: Decimal(50), 1350: Decimal(50)}
+    assert 2700 not in by_length
+    await assert_no_invariants_violations(session, context="t13-plain-post-transform")
+
+
 # ─── Seam 7 (#95): доска несёт transferred_quantity по выходу; журнал/входящие — dimensions ─
 
 
@@ -1414,3 +1698,61 @@ async def test_ready_final_transform_rows_are_final_with_releasable_per_size(cli
     assert by_len[1800]["transferable_quantity"] == "100"
     await assert_no_invariants_violations(session, context="final-transform-ready")
     await assert_no_invariants_violations(session, context="history-dimensions")
+
+
+async def test_complete_final_stage_does_not_auto_transfer_stock_away(client, session) -> None:
+    """ADR-0092: с финального этапа материал остаётся под «Отправить».
+
+    Авто-передача после завершения увозила остаток на следующий склад раньше
+    оператора: финальная строка «Готово к передаче» показывала 0 к отправке,
+    а `final_release` падал на недостатке. Финальный выпуск — отдельное действие.
+    """
+    from app.models.transfer import Transfer
+    from app.services.shopfloor.operations_tasks import complete_task, final_release
+
+    user = await _make_user(session, "final-auto@test.local")
+    fx = await _make_transform_route_fixture(
+        session,
+        sku="FINALAUTO",
+        qty=Decimal(100),
+        input_quantity=Decimal(100),
+        input_dimensions={"length_mm": 2700},
+        outputs=[
+            {"row_number": 1, "quantity": "100", "dimensions": {"length_mm": 900}},
+        ],
+        final_transform=True,
+    )
+    await _release_via_take_to_work(client, fx["position"].id)
+    saw_task = (await _tasks_for_position(session, fx["position"].id))[0]
+    await _seed_transform_input(
+        session, task=saw_task, quantity=Decimal(100), length_mm=2700, user=user
+    )
+
+    await complete_task(
+        session,
+        task_id=saw_task.id,
+        good_quantity=Decimal(100),
+        defect_quantity=Decimal(0),
+        actor_id=user.id,
+        auto_transfer_next=True,
+        idempotency_key="final-stage-no-autotransfer",
+    )
+    await session.commit()
+
+    transfers = (
+        await session.scalars(
+            select(Transfer).where(Transfer.from_task_id == saw_task.id)
+        )
+    ).all()
+    assert transfers == [], "финальный этап не должен уезжать авто-передачей"
+
+    result = await final_release(
+        session,
+        task_id=saw_task.id,
+        quantity=Decimal(100),
+        actor_id=user.id,
+        dimensions={"length_mm": 900},
+    )
+    await session.commit()
+    assert result["task_id"] == saw_task.id
+    await assert_no_invariants_violations(session, context="final-no-autotransfer")

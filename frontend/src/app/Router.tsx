@@ -1,5 +1,6 @@
 import { Navigate, createBrowserRouter } from "react-router-dom"
-import { Layout, DashboardPage } from "./Layout"
+import { Layout } from "./Layout"
+import { OverviewPage } from "../features/overview/pages/OverviewPage"
 import { RouteBoundary, lazyPage } from "./lazyRoute"
 import { RouteError } from "./routeError"
 import { ProtectedRoute } from "../features/auth/components/ProtectedRoute"
@@ -59,7 +60,7 @@ export const router = createBrowserRouter([
     element: <ProtectedRoute><Layout /></ProtectedRoute>,
     errorElement: routeErrorElement,
     children: [
-      { index: true, element: <DashboardPage />, errorElement: routeErrorElement },
+      { index: true, element: <OverviewPage />, errorElement: routeErrorElement },
       {
         path: "references",
         element: <ReferencesPage />,

@@ -86,8 +86,11 @@ const product = (overrides: Partial<Product> = {}): Product => ({
   cross_section: null,
   photo_thumb: null,
   photo_full: null,
+  drawing_full: null,
+  visual_origin: null,
   photo_thumb_version: null,
   photo_full_version: null,
+  drawing_full_version: null,
   source: null,
   is_catalog_item: false,
   is_paired_profile: false,
@@ -108,6 +111,7 @@ beforeEach(() => {
     canForceDeleteImport: false,
     canRollbackImport: false,
     canEditPlan: false,
+    canResolveImportRow: false,
     canSkipStage: false,
     canCreatePlanImport: false,
     canManagePlanImport: false,
@@ -221,6 +225,7 @@ describe("RawMaterialsPage: меню «Операции»", () => {
       canForceDeleteImport: false,
       canRollbackImport: false,
       canEditPlan: false,
+    canResolveImportRow: false,
       canSkipStage: false,
       canCreatePlanImport: false,
       canManagePlanImport: false,
@@ -275,7 +280,7 @@ describe("RawMaterialsPage: реестр длин и расчёт подвесо
     }));
   });
 
-  it("в расчёте подвесов даёт подстроку на каждую длину со своим N", async () => {
+  it("в расчёте подвесов печатает основную длину, остальные — по раскрытию", async () => {
     const current = product({
       hanger_mode: "auto",
       lengths: [
@@ -297,12 +302,18 @@ describe("RawMaterialsPage: реестр длин и расчёт подвесо
     const row = await screen.findByRole("button", { name: "RAW-2700" });
     const hangerRow = row.closest("tr");
     expect(hangerRow).not.toBeNull();
-    // Подстрока на каждую длину реестра; сырьё в подписи печатается, только
-    // когда оно отличается от нормальной (ADR-0050).
+    // В покое видна одна подстрока — основная длина; сырьё в подписи
+    // печатается, только когда оно отличается от нормальной (ADR-0050).
     expect(hangerRow!.textContent).toContain("2700 / сырьё 2750");
-    expect(hangerRow!.textContent).toContain("3000");
-    // Разбивка у каждой подстроки своя, а не одна на строку.
+    expect(hangerRow!.textContent).not.toContain("3000");
+    expect(hangerRow!.textContent).toContain("ещё 1 длина");
+    // Разбивка в свёрнутой строке — только у основной длины.
     expect(hangerRow!.textContent).toContain("50");
+    expect(hangerRow!.textContent).not.toContain("55");
+
+    // Раскрытие добавляет вторую длину со своим N (ADR-0050, поправка #532).
+    fireEvent.click(screen.getByRole("button", { name: /ещё 1 длина/ }));
+    await waitFor(() => expect(hangerRow!.textContent).toContain("3000"));
     expect(hangerRow!.textContent).toContain("55");
   });
 

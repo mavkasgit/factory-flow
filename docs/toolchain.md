@@ -29,6 +29,7 @@
 | `action-upload-artifact` | actions/upload-artifact (actions/upload-artifact) | `.github/workflows` | `@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2` | ci | нет | 2026-11-18 |
 | `ajv` | Ajv (ajv-validator/ajv) | `package.json` | `^8.20.0` | gate, ci | да | 2026-11-03 |
 | `alembic` | Alembic (sqlalchemy-org/alembic) | `backend/requirements.txt` | `>=1.13.0` | ci, manual | да | 2026-11-03 |
+| `commitlint` | commitlint (conventional-changelog/commitlint) | `mise.toml` | `21.2.4` | commit | да | 2026-11-20 |
 | `concurrently` | concurrently (open-cli-tools/concurrently) | `package.json` | `^10.0.7` | manual | нет | 2026-11-09 |
 | `coverage` | coverage.py (coveragepy/coveragepy) | `backend/requirements-dev.txt` | `7.17.2` | ci | да | 2026-11-09 |
 | `eslint` | ESLint (eslint/eslint) | `frontend/package.json` | `^9.39.5` | gate, ci | да | 2026-11-03 |
@@ -45,8 +46,10 @@
 | `pytest-testmon` | pytest-testmon (tarpas/pytest-testmon) | `backend/requirements-dev.txt` | `2.3.0` | manual | нет | 2026-11-09 |
 | `pytest-xdist` | pytest-xdist (pytest-dev/pytest-xdist) | `backend/requirements-dev.txt` | `3.8.0` | gate, ci | да | 2026-11-03 |
 | `python` | Python (python/cpython) | `mise.toml` | `3.14.10` | gate, ci | да | 2026-11-09 |
-| `ruff` | Ruff (astral-sh/ruff) | `backend/requirements-dev.txt` | `0.16.9` | gate, ci | да | 2026-11-03 |
+| `ruff` | Ruff (astral-sh/ruff) | `backend/requirements-dev.txt` | `0.17.4` | gate, ci | да | 2026-11-19 |
+| `rumdl` | rumdl (rvben/rumdl) | `mise.toml` | `0.3.2` | gate | да | 2026-11-20 |
 | `typescript` | TypeScript (microsoft/TypeScript) | `frontend/package.json` | `^5.9.3` | commit, gate, ci | да | 2026-11-09 |
+| `typos` | typos (crate-ci/typos) | `mise.toml` | `1.52.0` | gate | да | 2026-12-01 |
 | `vitest` | Vitest (vitest-dev/vitest) | `frontend/package.json` | `^5.1.0` | gate, ci | да | 2026-11-09 |
 | `vitest-coverage-v8` | @vitest/coverage-v8 (vitest-dev/vitest) | `frontend/package.json` | `^5.1.0` | ci | нет | 2026-11-09 |
 <!-- tools:end -->

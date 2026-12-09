@@ -295,6 +295,19 @@ export async function apiGetSections() {
   return unwrapItems(await res.json());
 }
 
+/** Сводка дневных планов участка: id для `data-testid` карточки и признак закрытия. */
+export async function apiGetDailyPlans(
+  sectionId: number,
+): Promise<{ id: number; plan_date: string; is_closed: boolean }[]> {
+  const res = await fetch(`${BACKEND_URL}/api/daily-plans/sections/${sectionId}`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(`Get daily plans failed: ${res.statusText} (${res.status})`);
+  }
+  return await res.json();
+}
+
 export async function apiGetActiveTemplate() {
   const res = await fetch(`${BACKEND_URL}/api/import-templates`);
   if (!res.ok) {
@@ -339,6 +352,12 @@ export async function apiSimulatePlanImport(
     productionPlanId?: number;
     mode?: "create_plan" | "append_to_plan";
     sheetName?: string;
+    /**
+     * Округлять ли количества под норму подвеса (дефолт сервера — да).
+     * `false` нужен сценариям, где точное количество строки входит в
+     * проверку (например, разбивка упаковки на печати).
+     */
+    normalizeHangerQuantity?: boolean;
   } = {},
 ) {
   const res = await fetch(`${BACKEND_URL}/api/imports/excel/simulate`, {
@@ -350,6 +369,9 @@ export async function apiSimulatePlanImport(
       production_plan_id: opts.productionPlanId ?? null,
       mode: opts.mode ?? "create_plan",
       sheet_name: opts.sheetName ?? "totalplan",
+      // `undefined` отбрасывается: без явного значения серверный дефолт
+      // (округление включено) остаётся прежним.
+      normalize_hanger_quantity: opts.normalizeHangerQuantity,
     }),
   });
   if (!res.ok) {
@@ -372,6 +394,19 @@ export async function apiEnsureCatalogProduct(spec: {
   perimeterMm?: number;
   mountWidthMm?: number;
   quantityPerHanger?: number;
+  /**
+   * Режим нормы подвеса (#127): `manual` — норма из `quantityPerHanger`,
+   * `auto` (дефолт) — расчёт по периметру/габариту. Без явного `manual`
+   * per-length значения в авто-режиме не используются.
+   */
+  hangerMode?: "auto" | "manual";
+  /**
+   * Флаг «не проходит дробеструй» (`skip_shot_blast`). Снимает из маршрута
+   * `SHOT_BLAST` и `PREP_STOCK` (правила `product_skip_shot` и
+   * `prep_stock_no_prep_path`) — сценариям, которые начинают с анодирования,
+   * не нужны подготовительные участки.
+   */
+  skipShotBlast?: boolean;
   type?: string;
   /**
    * Эквивалентные артикулы (ADR-0073). Передаются в PATCH/POST как есть:
@@ -385,7 +420,13 @@ export async function apiEnsureCatalogProduct(spec: {
   const hanger =
     spec.quantityPerHanger !== undefined
       ? Object.fromEntries(
-          spec.lengthsMm.map((l) => [String(l), { auto: spec.quantityPerHanger, manual: null }]),
+          spec.lengthsMm.map((l) => [
+            String(l),
+            {
+              auto: spec.quantityPerHanger,
+              manual: spec.hangerMode === "manual" ? spec.quantityPerHanger : null,
+            },
+          ]),
         )
       : null;
   const fields = {
@@ -400,6 +441,10 @@ export async function apiEnsureCatalogProduct(spec: {
     perimeter_mm: spec.perimeterMm ?? null,
     mount_width_mm: spec.mountWidthMm ?? null,
     quantity_per_hanger: hanger,
+    hanger_mode: spec.hangerMode,
+    // `undefined` JSON.stringify отбрасывает: без явного флага существующий
+    // продукт не трогаем (PATCH не сбрасывает дробеструй).
+    skip_shot_blast: spec.skipShotBlast,
     // `undefined` JSON.stringify отбрасывает: без явного aliases PATCH не
     // трогает существующий список эквивалентов.
     aliases: spec.aliases,
@@ -443,6 +488,23 @@ export async function apiApplyChangeSet(planId: number, changeSetId: number) {
     throw new Error(`Apply change set failed: ${res.statusText} (${res.status}) - ${errText}`);
   }
   return res.json();
+}
+
+/** Пары артикула из справочника (одна запись на пару, с обеих сторон). */
+export async function apiGetProductPairs(productId: number) {
+  const res = await fetch(`${BACKEND_URL}/api/products/${productId}/pairs`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(`Get product pairs failed: ${res.statusText} (${res.status})`);
+  }
+  return (await res.json()) as Array<{
+    id: number;
+    product_a_id: number;
+    product_b_id: number;
+    lengths: number[];
+    quantity_per_hanger?: Record<string, { auto?: number | null; manual?: number | null }>;
+  }>;
 }
 
 /**
@@ -512,19 +574,298 @@ export async function apiGetPlanPositions(planId: number) {
 }
 
 /**
+ * Строка `GET /api/production-plans/all-positions` (`PlanPositionOut`).
+ *
+ * Поля объявлены только нужные e2e-сценариям; сервер отдаёт больше. Форма —
+ * из контракта backend, а не `any`: `res.json()` без типа скрывал опечатки
+ * вроде `source_sku` → `sku`.
+ */
+export type PlanPositionRow = {
+  id: number;
+  production_plan_id: number;
+  source_sku: string;
+  source_name: string | null;
+  quantity: string;
+  status: string;
+  validation_status: string;
+  errors: unknown[];
+  validation_warnings: unknown[];
+  source_row_number: number | null;
+  source_row_numbers: number[] | null;
+  product_id: number | null;
+  route_id: number | null;
+  route_name: string | null;
+  quantity_per_hanger: number | null;
+};
+
+export type AllPlanPositionsResponse = {
+  positions: PlanPositionRow[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+/**
  * @ui — все позиции плана БЕЗ фильтра по статусу (ADR-0056): снимок для
  * проверок «действие ничего не сдвинуло». Ответ `/{id}/all-positions`
  * отсекает `approved`/`released`, и смена статуса позиции выглядела бы там как
  * «позиция исчезла из обоих снимков» — то есть как «ничего не изменилось».
  */
-export async function apiGetAllPlanPositions() {
+export async function apiGetAllPlanPositions(): Promise<AllPlanPositionsResponse> {
   const res = await fetch(`${BACKEND_URL}/api/production-plans/all-positions?limit=500`, {
     headers: await authHeaders(),
   });
   if (!res.ok) {
     throw new Error(`Get all plan positions failed: ${res.statusText} (${res.status})`);
   }
-  return res.json();
+  return (await res.json()) as AllPlanPositionsResponse;
+}
+
+/**
+ * Задача из `GET /api/production-planning/overview` (`WorkTaskOut`).
+ * Поля — ровно контракт backend (`production_planning.py`).
+ */
+export type OverviewWorkTask = {
+  id: number;
+  route_stage_id: number;
+  operation_name: string | null;
+  operation_code: string | null;
+  status: string;
+  planned_quantity: number;
+  completed_quantity: number;
+  sequence: number;
+};
+
+/** Позиция из overview (`PositionOut`). */
+export type OverviewPosition = {
+  plan_position_id: number;
+  production_plan_id: number;
+  source_row_number: number | null;
+  source_sku: string;
+  source_name: string | null;
+  quantity: number;
+  route_id: number | null;
+  route_name: string | null;
+  route_source: string | null;
+  status: string;
+  progress: { total_steps: number; completed_steps: number; percent: number };
+  work_tasks: OverviewWorkTask[];
+};
+
+/** Секция overview (`SectionOut`). */
+export type OverviewSection = {
+  section_id: number;
+  section_code: string;
+  section_name: string;
+  section_type: string;
+  positions_count: number;
+  ready_count: number;
+  in_progress_count: number;
+  completed_count: number;
+  positions: OverviewPosition[];
+};
+
+/** Ответ `GET /api/production-planning/overview` (`ProductionPlanningOverview`). */
+export type ProductionPlanningOverview = { sections: OverviewSection[] };
+
+/**
+ * @ui — снимок overview: утверждённые/запущенные позиции с их задачами,
+ * сгруппированные по секциям. Черновиков здесь нет вовсе (ручка отдаёт
+ * только `approved`/`released`).
+ */
+export async function apiGetProductionPlanningOverview(): Promise<ProductionPlanningOverview> {
+  const res = await fetch(`${BACKEND_URL}/api/production-planning/overview`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(`Get production-planning overview failed: ${res.statusText} (${res.status})`);
+  }
+  return (await res.json()) as ProductionPlanningOverview;
+}
+
+/**
+ * Реальные задачи позиции из overview: синтетические `id = 0` не считаем —
+ * их overview дорисовывает утверждённой позиции без задач ради очереди на
+ * участке, и «задач нет» через них было бы непроверяемо. Дубли одного `id`
+ * между секциями схлопываются (та же задача может значится в двух ветках).
+ */
+export function realOverviewTasks(
+  overview: ProductionPlanningOverview,
+  positionId: number,
+): OverviewWorkTask[] {
+  const byId = new Map<number, OverviewWorkTask>();
+  for (const section of overview.sections) {
+    for (const position of section.positions) {
+      if (position.plan_position_id !== positionId) continue;
+      for (const task of position.work_tasks) {
+        if (task.id > 0) byId.set(task.id, task);
+      }
+    }
+  }
+  return [...byId.values()];
+}
+
+/**
+ * Детали строки плана (`PlanningRowDetailOut`): объявлены только поля,
+ * нужные e2e-сценариям; сервер отдаёт больше (`stages`, `route_snapshot`, …).
+ */
+export type PlanningRowDetail = {
+  plan_position_id: number;
+  position_status: string;
+  has_tasks: boolean;
+  is_released: boolean;
+};
+
+/** @ui — детали конкретной позиции плана по её id. */
+export async function apiGetPlanningRowDetail(positionId: number): Promise<PlanningRowDetail> {
+  const res = await fetch(`${BACKEND_URL}/api/production-planning/rows/${positionId}`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(`Get planning row ${positionId} failed: ${res.statusText} (${res.status})`);
+  }
+  return (await res.json()) as PlanningRowDetail;
+}
+
+/** Итог выдачи запуска (`IssueSummary`): номер, собрано/дефицит, передачи и пропущенные этапы. */
+export type TakeToWorkIssueSummary = {
+  issue_no: string | null;
+  required: string | null;
+  collected: string | null;
+  deficit: string | null;
+  transfers: Array<{
+    transfer_id: number;
+    transfer_no: string;
+    from_location_name: string | null;
+    to_location_name: string | null;
+    target_sequence: number | null;
+    quantity: string;
+  }>;
+  skipped_stages: Array<{ task_id: number; sequence: number; stage_name: string | null }>;
+};
+
+/** Результат запуска одной позиции (`TakeToWorkResult`). */
+export type TakeToWorkResult = {
+  position_id: number;
+  /** `"success" | "already_started" | "failed"` — серверная строка, не enum. */
+  status: string;
+  reason: string | null;
+  release_batch_id: number | null;
+  internal_plan_id: number | null;
+  tasks_created: number | null;
+  issue: TakeToWorkIssueSummary | null;
+};
+
+/** Ответ `POST /api/production-planning/rows/take-to-work` (`TakeToWorkResponse`). */
+export type TakeToWorkResponse = {
+  results: TakeToWorkResult[];
+  issue_summary: TakeToWorkIssueSummary | null;
+};
+
+/**
+ * @ui — запуск позиций в работу напрямую по API (без UI и его диалогов
+ * автоподбора): повторный вызов по уже запущенным обязан вернуть
+ * `already_started` по каждой и не плодить задач.
+ */
+export async function apiTakeToWork(
+  positionIds: number[],
+  opts: {
+    /**
+     * Автоподбор источника выдачи (`issue.auto`). Без него API только создаёт
+     * задания и оставляет материал на складе: задания ждут «Сырьё ещё не
+     * поступило». Для нескольких позиций сервер разрешает только `auto`.
+     */
+    autoIssue?: boolean;
+  } = {},
+): Promise<TakeToWorkResponse> {
+  const res = await fetch(`${BACKEND_URL}/api/production-planning/rows/take-to-work`, {
+    method: "POST",
+    headers: await authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      position_ids: positionIds,
+      ...(opts.autoIssue ? { issue: { auto: true } } : {}),
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Take to work failed: ${res.statusText} (${res.status}) - ${await res.text()}`);
+  }
+  return (await res.json()) as TakeToWorkResponse;
+}
+
+/**
+ * @ui — завершить задачу участка напрямую по API.
+ *
+ * `autoTransferNext` по умолчанию выключен: завершение без авто-передачи
+ * оставляет материал на участке, и остаток/группу операций можно проверить
+ * до того, как его сдвинет передача. Включённый флаг повторяет массовый путь
+ * доски (сразу тянет материал дальше по маршруту).
+ */
+export async function apiCompleteTask(
+  taskId: number,
+  goodQuantity: number,
+  opts: { autoTransferNext?: boolean; defectQuantity?: number } = {},
+) {
+  const res = await fetch(`${BACKEND_URL}/api/shopfloor/tasks/${taskId}/complete`, {
+    method: "POST",
+    headers: await authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      good_quantity: goodQuantity,
+      defect_quantity: opts.defectQuantity ?? 0,
+      auto_transfer_next: opts.autoTransferNext ?? false,
+      idempotency_key: `e2e-complete-${taskId}-${Date.now()}`,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Complete task ${taskId} failed: ${res.statusText} (${res.status}) - ${await res.text()}`);
+  }
+  return res.json() as Promise<{
+    task_id: number;
+    status: string;
+    /** Decimal-строка на выводе («300.000»), как у остальных количеств API. */
+    completed_quantity: string | number;
+  }>;
+}
+
+/** Этап `GET /api/routes/{id}` (`StepOut`): участок + операция маршрута. */
+export type RouteStepOut = {
+  id: number;
+  route_id: number;
+  sequence: number;
+  section_id: number | null;
+  section_code: string | null;
+  section_name: string | null;
+  // `StepOut.section_type` (backend `routes.py`): тип участка этапа —
+  // по нему `pending-lifecycle` считает производственные этапы маршрута.
+  section_type: string | null;
+  operation_code: string | null;
+  operation_name: string;
+  is_final: boolean;
+  stage_kind: string;
+  storage_section_id: number | null;
+};
+
+/** Ответ `GET /api/routes/{id}` (`RouteDetailOut`). */
+export type RouteDetailOut = {
+  id: number;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  steps: RouteStepOut[];
+};
+
+/**
+ * @ui — карточка маршрута этапами. Нужна там, где проверяется не имя, а состав
+ * и порядок: превью плана показывает только строку имени, а `section_code` /
+ * `operation_code` каждого шага отдаёт этот ответ.
+ */
+export async function apiGetRouteDetail(routeId: number): Promise<RouteDetailOut> {
+  const res = await fetch(`${BACKEND_URL}/api/routes/${routeId}`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(`Get route ${routeId} failed: ${res.statusText} (${res.status})`);
+  }
+  return (await res.json()) as RouteDetailOut;
 }
 
 /**
@@ -567,9 +908,10 @@ export async function apiGetStockBalances(productId: number): Promise<StockBalan
  * Строка списка `GET /api/stock/balance` — группа эквивалентов на осях
  * `(участок, качество, размер, операции)` (спека §8, ADR-0073).
  *
- * `balance_qty` — сумма группы, `items` — её фактические SKU-строки. Форма
- * повторяет `backend/app/stock/api.py::StockBalanceGroupOut`; SKU-уровень
- * остаётся у `apiGetStockBalances` (`by-product`).
+ * `balance_qty` — сумма группы, `items` — её фактические SKU-строки. С
+ * `group_by=article` верхний уровень — артикул (сумма по всем осям), а его
+ * складские строки лежат в `rows`. SKU-уровень остаётся у
+ * `apiGetStockBalances` (`by-product`).
  */
 export type StockBalanceGroupRow = StockBalanceRow & {
   alias_group_key: number;
@@ -580,16 +922,51 @@ export type StockBalanceGroupRow = StockBalanceRow & {
     sku: string | null;
     quantity: string;
   }>;
+  rows?: StockBalanceGroupRow[] | null;
+};
+
+/**
+ * Верхний уровень `group_by=article`: артикул остатков (группа эквивалентов
+ * плюс качество). Полей складской строки и `items` у него нет — только сумма
+ * и раскрытие в `rows`.
+ */
+export type StockBalanceArticleRow = {
+  id: number;
+  product_id: number;
+  quality_state: string;
+  balance_qty: string;
+  alias_group_key: number;
+  alias_group_skus: string[];
+  rows: StockBalanceGroupRow[];
 };
 
 /** Группы остатков с серверной суммой и раскрытием до SKU. */
+export function apiGetStockBalanceGroups(
+  params: { groupBy: "article"; search?: string; productId?: number; locationId?: number; limit?: number; offset?: number },
+): Promise<{ balances: StockBalanceArticleRow[]; total: number; limit: number; offset: number }>;
+export function apiGetStockBalanceGroups(
+  params?: { search?: string; productId?: number; locationId?: number; limit?: number; offset?: number; groupBy?: "row" },
+): Promise<{ balances: StockBalanceGroupRow[]; total: number; limit: number; offset: number }>;
 export async function apiGetStockBalanceGroups(
-  params: { search?: string; productId?: number; locationId?: number; limit?: number; offset?: number } = {},
-): Promise<{ balances: StockBalanceGroupRow[]; total: number; limit: number; offset: number }> {
+  params: {
+    search?: string;
+    productId?: number;
+    locationId?: number;
+    limit?: number;
+    offset?: number;
+    groupBy?: "row" | "article";
+  } = {},
+): Promise<{
+  balances: Array<StockBalanceGroupRow | StockBalanceArticleRow>;
+  total: number;
+  limit: number;
+  offset: number;
+}> {
   const query = new URLSearchParams();
   if (params.search) query.set("search", params.search);
   if (params.productId !== undefined) query.set("product_id", String(params.productId));
   if (params.locationId !== undefined) query.set("location_id", String(params.locationId));
+  if (params.groupBy) query.set("group_by", params.groupBy);
   query.set("limit", String(params.limit ?? 500));
   query.set("offset", String(params.offset ?? 0));
   const res = await fetch(`${BACKEND_URL}/api/stock/balance?${query.toString()}`, {
@@ -599,7 +976,7 @@ export async function apiGetStockBalanceGroups(
     throw new Error(`Get stock balance groups failed: ${res.statusText} (${res.status})`);
   }
   return res.json() as Promise<{
-    balances: StockBalanceGroupRow[];
+    balances: Array<StockBalanceGroupRow | StockBalanceArticleRow>;
     total: number;
     limit: number;
     offset: number;
@@ -645,8 +1022,18 @@ export type TransferHistoryRow = {
   product_sku: string;
   sent_quantity: string;
   comment: string | null;
+  from_section_code: string | null;
   from_section_name: string;
+  to_section_code: string | null;
   to_section_name: string;
+  /**
+   * Позиция плана стороны отправки (или приёмки у выдачи со склада) —
+   * единственный признак, по которому передачи двух позиций одного артикула
+   * различимы (#560).
+   */
+  plan_position_id: number | null;
+  /** Габарит переданного (колонка «Размер»). */
+  dimensions: Record<string, unknown> | null;
 };
 
 /**

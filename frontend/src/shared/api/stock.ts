@@ -1,5 +1,7 @@
 import { apiClient } from "./client";
+import type { ColumnValuesResponse } from "./columnValues";
 import { qualityStateLabels, stockReasonLabels } from "@/shared/lib/generated-labels";
+import { formatSkuGroupLabel } from "@/shared/lib/skuGroupLabel";
 
 export type QualityState = "GOOD" | "SCRAP" | "REWORK" | "FINAL_SCRAP";
 
@@ -54,26 +56,64 @@ export type StockBalanceEntry = {
   /** SKU группы по возрастанию `product_id` (как отдал сервер). */
   alias_group_skus?: string[];
   items?: StockBalanceItem[];
+  /**
+   * Верхний уровень группировки `?group_by=article`: у строки-артикула здесь
+   * лежат её складские строки (участок, размер, операции), а `balance_qty` —
+   * сумма по всем осям. У складской строки поле `null`.
+   */
+  rows?: StockBalanceEntry[] | null;
+};
+
+/**
+ * Верхний уровень `?group_by=article`: артикул остатков (группа эквивалентов
+ * плюс качество) с суммой по всем складам, размерам и операциям.
+ *
+ * Полей складской строки (участок, размер, операции) у него нет — внутри
+ * артикула они разные; раскрытие лежит в `rows`.
+ */
+export type StockBalanceArticleEntry = {
+  id: number;
+  product_id: number;
+  quality_state: StockBalanceEntry["quality_state"];
+  balance_qty: string;
+  alias_group_key: number;
+  alias_group_skus: string[];
+  rows: StockBalanceEntry[];
+};
+
+export type StockBalanceListEntry = StockBalanceEntry | StockBalanceArticleEntry;
+
+/** Артикул остатков — тот, у кого есть раскрытие `rows`. */
+export function isStockBalanceArticle(
+  entry: StockBalanceListEntry,
+): entry is StockBalanceArticleEntry {
+  return Array.isArray(entry.rows);
+}
+
+/** Минимум, нужный подписи группы: есть и у складской строки, и у артикула. */
+type StockBalanceAlias = {
+  product_id: number;
+  product_sku?: string | null;
+  alias_group_skus?: string[];
 };
 
 /** SKU группы: подпись сервера, а для ответа SKU-уровня — сам артикул. */
-export function balanceGroupSkus(balance: StockBalanceEntry): string[] {
+export function balanceGroupSkus(balance: StockBalanceAlias): string[] {
   if (balance.alias_group_skus?.length) return balance.alias_group_skus;
   return balance.product_sku ? [balance.product_sku] : [];
 }
 
 /**
- * Подпись группы эквивалентов: «A, B (эквиваленты)».
+ * Подпись группы эквивалентов: «A, B» — просто перечисление артикулов.
  *
  * Список SKU — серверный и по возрастанию `product_id`: канонического
- * артикула нет, и клиент не выбирает «главный». Один SKU подписи-пометки не
- * получает — это обычная строка артикула.
+ * артикула нет, и клиент не выбирает «главный». Отдельной пометки «эквиваленты»
+ * нет: группа и так видна по числу артикулов и раскрытию.
  */
-export function formatBalanceGroupLabel(balance: StockBalanceEntry): string {
+export function formatBalanceGroupLabel(balance: StockBalanceAlias): string {
   const skus = balanceGroupSkus(balance);
   if (skus.length === 0) return `#${balance.product_id}`;
-  if (skus.length === 1) return skus[0];
-  return `${skus.join(", ")} (эквиваленты)`;
+  return formatSkuGroupLabel(skus);
 }
 
 export function formatQualityStateLabel(state: string): string {
@@ -283,6 +323,8 @@ export type StockBalancesParams = {
   quality?: string;
   location?: string;
   operations?: string;
+  /** Уровень группировки: строка по осям или артикул с суммой (панель). */
+  group_by?: "row" | "article";
   /** Строка сортировки `field:order,field:order` (см. `buildSortParam`). */
   sort?: string;
   limit?: number;
@@ -290,7 +332,7 @@ export type StockBalancesParams = {
 };
 
 export type StockBalancesListResponse = {
-  balances: StockBalanceEntry[];
+  balances: StockBalanceListEntry[];
   total: number;
   limit: number;
   offset: number;
@@ -323,33 +365,6 @@ export type StockTransactionsListResponse = {
   offset: number;
 };
 
-/**
- * Занятость одного склада в штуках (#350).
- *
- * `in_work + free === total`: «всего» — физический годный остаток склада,
- * «ёмкости» в модели нет (формула — `app/services/warehouse_occupancy.py`).
- * Строка — склад, а не продукт: занятость не агрегируется по артикулу.
- */
-export type WarehouseOccupancyRow = {
-  warehouse_id: number;
-  warehouse: string;
-  warehouse_code: string;
-  in_work: number;
-  free: number;
-  total: number;
-};
-
-export type WarehouseOccupancyResponse = {
-  warehouses: WarehouseOccupancyRow[];
-  totals: Pick<WarehouseOccupancyRow, "in_work" | "free" | "total">;
-};
-
-/** Занятость по каждому складу и общий итог (#350). */
-export async function getWarehouseOccupancy(): Promise<WarehouseOccupancyResponse> {
-  const { data } = await apiClient.get<WarehouseOccupancyResponse>("/stock/occupancy");
-  return data;
-}
-
 export async function getStockBalances(
   params?: StockBalancesParams,
 ): Promise<StockBalancesListResponse> {
@@ -368,12 +383,106 @@ export async function getStockBalances(
   if (params?.quality) search.set("quality", params.quality);
   if (params?.location) search.set("location", params.location);
   if (params?.operations) search.set("operations", params.operations);
+  if (params?.group_by) search.set("group_by", params.group_by);
   if (params?.sort) search.set("sort", params.sort);
   if (params?.limit !== undefined) search.set("limit", String(params.limit));
   if (params?.offset !== undefined) search.set("offset", String(params.offset));
   const qs = search.toString();
   const { data } = await apiClient.get<StockBalancesListResponse>(
     `/stock/balance${qs ? `?${qs}` : ""}`,
+  );
+  return data;
+}
+
+/** Поля колонок остатков, для которых сервер отдаёт справочник (#539). */
+export type StockBalanceColumnValueField =
+  | "sku"
+  | "quantity"
+  | "operations"
+  | "quality"
+  | "location";
+
+/** Поля колонок ленты движений с серверным справочником (#539). */
+export type StockTransactionColumnValueField =
+  | "reason"
+  | "from_location"
+  | "to_location"
+  | "quality_state"
+  | "comment";
+
+/**
+ * Параметры справочника значений: фильтры списка без пагинации и сортировки —
+ * они меняют страницу, а не домен.
+ */
+export type StockBalanceColumnValuesParams = Omit<
+  StockBalancesParams,
+  "sort" | "limit" | "offset"
+> & {
+  column: StockBalanceColumnValueField;
+  limit?: number;
+};
+
+export type StockTransactionColumnValuesParams = Omit<
+  StockTransactionsParams,
+  "sort" | "limit" | "offset"
+> & {
+  column: StockTransactionColumnValueField;
+  limit?: number;
+};
+
+export async function getStockBalanceColumnValues(
+  params: StockBalanceColumnValuesParams,
+): Promise<ColumnValuesResponse> {
+  const search = new URLSearchParams();
+  search.set("column", params.column);
+  if (params.product_id !== undefined) search.set("product_id", String(params.product_id));
+  if (params.location_id !== undefined) search.set("location_id", String(params.location_id));
+  if (params.location_ids?.length) {
+    for (const id of params.location_ids) {
+      search.append("location_ids", String(id));
+    }
+  }
+  if (params.quality_state) search.set("quality_state", toApiQualityState(params.quality_state));
+  if (params.search) search.set("search", params.search);
+  if (params.sku) search.set("sku", params.sku);
+  if (params.quantity) search.set("quantity", params.quantity);
+  if (params.quality) search.set("quality", params.quality);
+  if (params.location) search.set("location", params.location);
+  if (params.operations) search.set("operations", params.operations);
+  if (params.group_by) search.set("group_by", params.group_by);
+  if (params.limit !== undefined) search.set("limit", String(params.limit));
+  const { data } = await apiClient.get<ColumnValuesResponse>(
+    `/stock/balance/column-values?${search.toString()}`,
+  );
+  return data;
+}
+
+export async function getStockTransactionColumnValues(
+  params: StockTransactionColumnValuesParams,
+): Promise<ColumnValuesResponse> {
+  const search = new URLSearchParams();
+  search.set("column", params.column);
+  if (params.product_id !== undefined) search.set("product_id", String(params.product_id));
+  if (params.transfer_id !== undefined) search.set("transfer_id", String(params.transfer_id));
+  if (params.task_id !== undefined) search.set("task_id", String(params.task_id));
+  if (params.reason) {
+    search.set(
+      "reason",
+      typeof params.reason === "string" ? params.reason : toApiStockReason(params.reason),
+    );
+  }
+  if (params.from_location) search.set("from_location", params.from_location);
+  if (params.to_location) search.set("to_location", params.to_location);
+  if (params.quality_state) search.set("quality_state", params.quality_state);
+  if (params.comment) search.set("comment", params.comment);
+  if (params.location_id !== undefined) search.set("location_id", String(params.location_id));
+  if (params.compensating !== undefined) search.set("compensating", String(params.compensating));
+  if (params.search) search.set("search", params.search);
+  if (params.date_from) search.set("date_from", params.date_from);
+  if (params.date_to) search.set("date_to", params.date_to);
+  if (params.limit !== undefined) search.set("limit", String(params.limit));
+  const { data } = await apiClient.get<ColumnValuesResponse>(
+    `/stock/transactions/column-values?${search.toString()}`,
   );
   return data;
 }
@@ -448,7 +557,43 @@ export async function getRemainderImportOperations(): Promise<ImportOperationSte
   return data;
 }
 
+/**
+ * Листы файла остатков и их тип (#458, спека §5.1).
+ *
+ * Читается один раз при выборе файла: строки не разбираются, поэтому вкладки
+ * диалога получают имя, тип и участок ОСВ-листа дешевле предпросмотра.
+ */
+export async function getRemainderSheets(file: File): Promise<RemainderSheet[]> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const { data } = await apiClient.post<RemainderSheetsResponse>(
+    "/stock/import/remainders/sheets",
+    formData,
+    { headers: { "Content-Type": "multipart/form-data" } },
+  );
+  return data.sheets;
+}
+
 // ─── Extended Remainder Types ──────────────────────────────────────────
+
+/**
+ * Тип листа файла остатков (спека §5.1):
+ * `1c_osv` — выгрузка ОСВ 1С, `manual_template` — ручной шаблон,
+ * `unknown` — ни то ни другое.
+ */
+export type RemainderSheetKind = "1c_osv" | "manual_template" | "unknown";
+
+export type RemainderSheet = {
+  index: number;
+  name: string;
+  kind: RemainderSheetKind;
+  detected_section_id: number | null;
+  detected_section_name: string | null;
+};
+
+type RemainderSheetsResponse = {
+  sheets: RemainderSheet[];
+};
 
 export type RemainderImportItem = {
   source_row_number: number;
@@ -456,8 +601,17 @@ export type RemainderImportItem = {
   product_id: number | null;
   product_name: string | null;
   quantity: number | null;
+  /** Код номенклатуры 1С — только у ОСВ-листов, у ручного шаблона `null`. */
+  source_code: string | null;
+  /** Наименование из 1С: для сверки, в колонку не печатается (спека §10.1). */
+  source_name: string | null;
+  /** Единица измерения в файле («м», «шт»); ручной шаблон её не несёт. */
+  source_unit: string | null;
+  /** Метры из «Конечное сальдо / Количество»; `quantity` остаётся штуками. */
+  source_quantity_m: number | null;
   comment: string | null;
-  status: "valid" | "invalid";
+  /** `skipped` — строка разобрана реестром исключений и в импорт не идёт. */
+  status: "valid" | "invalid" | "skipped";
   errors: string[];
   /** Полный SKU, найденный в исходной строке, если это было частичное совпадение. */
   matched_sku: string | null;
@@ -476,6 +630,19 @@ export type RemainderImportItem = {
   dimensions: Record<string, number> | null;
   /** Подпись габарита для предпросмотра («2,7 м» / «—»). */
   dimensions_label: string;
+  /**
+   * Позиция строки ОСВ (#495): `0` — целые штуки (или единственная короткая
+   * штука), `1` — короткий остаток метров. Ключ строки — `${source_row_number}:${part}`.
+   */
+  part: number;
+  /** `true` — короткая позиция из остатка метров; пометка «остаток» в таблице. */
+  residue: boolean;
+  /** Реестр исключений: код причины пропуска — `not_mes`, `no_catalog`, … */
+  skip_reason?: string | null;
+  /** Подпись пропуска для оператора: «нет совпадения» / «есть в исключениях». */
+  skip_reason_label?: string | null;
+  /** Уточнение сервера (единица, заметка реестра); в таблице не печатается. */
+  skip_note?: string | null;
 };
 
 export const IMPORT_QUALITY_OPTIONS: { value: QualityState; label: string }[] = [
@@ -498,18 +665,30 @@ export type RemainderImportSummary = {
   total: number;
   valid: number;
   invalid: number;
+  /** Разобраны реестром исключений — не ошибка и не импорт. */
+  skipped: number;
   quantity_total: number;
 };
 
 export type RemainderSectionMeta = {
   source_row_number: number;
-  status: "valid" | "invalid";
+  status: "valid" | "invalid" | "skipped";
   target_section_id: number | null;
   target_section_name: string | null;
 };
 
 export type RemainderPreviewResponse = {
   sheet_name: string;
+  /** Режим листа, определённый сервером (спека §5.2). */
+  source_kind: RemainderSheetKind;
+  /**
+   * Токен загруженного источника: следующие запросы предпросмотра идут с ним,
+   * без повторной отправки файла (#472).
+   */
+  source_token: string;
+  /** Участок, определённый по шапке ОСВ; `null` — автоопределения нет. */
+  detected_section_id: number | null;
+  detected_section_name: string | null;
   total_rows: number;
   summary: RemainderImportSummary;
   section_meta: RemainderSectionMeta[];
@@ -528,7 +707,7 @@ export type RemainderImportResponse = {
 
 export type RemainderPreviewQueryParams = {
   search?: string;
-  filter_status?: "all" | "invalid";
+  filter_status?: "all" | "invalid" | "skipped";
   /** Строка сортировки `field:order,field:order` (см. `buildSortParam`). */
   sort?: string;
   limit?: number;
@@ -547,6 +726,8 @@ export type RemainderImportOptions = RemainderPreviewQueryParams & {
   location_id?: number;
   sheet_index?: number;
   row_selection?: string;
+  /** Токен источника предпросмотра: файл повторно не отправляется (#472). */
+  source_token?: string;
   quality_state?: QualityState;
   skip_invalid?: boolean;
   clear_existing?: boolean;
@@ -567,11 +748,19 @@ function appendRemainderImportSource(formData: FormData, source: RemainderImport
 }
 
 export async function previewRemaindersExcel(
-  source: RemainderImportSource,
+  source: RemainderImportSource | null,
   opts: RemainderImportOptions = {},
 ): Promise<RemainderPreviewResponse> {
   const formData = new FormData();
-  appendRemainderImportSource(formData, source);
+  if (opts.source_token) {
+    // Источник уже на сервере: повторная отправка файла — лишние байты и
+    // повторный разбор листа на каждую смену фильтра (#472).
+    formData.append("source_token", opts.source_token);
+  } else if (source) {
+    appendRemainderImportSource(formData, source);
+  } else {
+    throw new Error("Нет источника предпросмотра: укажите файл, буфер или source_token");
+  }
   if (opts.location_id != null) {
     formData.append("location_id", String(opts.location_id));
   }

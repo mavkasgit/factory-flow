@@ -29,6 +29,11 @@ services:
     build:
       context: ../../backend
       dockerfile: Dockerfile
+      args:
+        # Ревизию считает `scripts/prod-up.mjs` (`npm run prod:up`): метка
+        # `org.opencontainers.image.revision` отвечает на вопрос «на каком
+        # коммите собран прод» без археологии по датам образов.
+        GIT_REVISION: ${GIT_REVISION:-unknown}
     container_name: ktm2000-backend-prod
     logging:
       driver: json-file
@@ -89,6 +94,8 @@ services:
     build:
       context: ../../frontend
       dockerfile: Dockerfile
+      args:
+        GIT_REVISION: ${GIT_REVISION:-unknown}
     container_name: ktm2000-frontend-prod
     logging:
       driver: json-file

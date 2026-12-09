@@ -30,7 +30,6 @@ import {
   type FiltersPanelField,
   type StickyCellTone,
 } from "@/shared/ui";
-import type { ColumnSortDef } from "@/shared/hooks/useTableQueryEngine";
 import type { PageLimitOption } from "@/shared/hooks/usePaginatedTableQuery";
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable";
 import {
@@ -43,7 +42,7 @@ import { getAriaSort } from "@/shared/lib/multiSort";
 import { isFirstRowsLoad } from "@/shared/lib/tableQueryPlaceholder";
 import {
   buildBoardServerQueryParams,
-  isServerSortField,
+  type BoardQtyApiParam,
   type TaskSortField,
 } from "../lib/boardQueryParams";
 import { toggleSelectionOnRowKey } from "../lib/boardRowKeydown";
@@ -366,8 +365,8 @@ function groupChevron(
       type="button"
       className={
         tone === "mobile"
-          ? "p-0.5 hover:bg-muted/50 rounded transition-colors cursor-pointer"
-          : "p-0.5 hover:bg-slate-200 rounded transition-colors text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+          ? "p-0.5 hover:bg-muted/50 rounded-sm transition-colors cursor-pointer"
+          : "p-0.5 hover:bg-slate-200 rounded-sm transition-colors text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
       }
       onClick={(event) => {
         event.stopPropagation();
@@ -900,6 +899,11 @@ type SectionTasksBoardProps = {
    * нет — иначе «Нет значений» означало бы «нет на этой странице».
    */
   filterValueOptions?: Partial<Record<TaskSortField, string[]>>;
+  /**
+   * Размер полного домена серверной колонки. Больше числа в `filterValueOptions`
+   * — попапер печатает «показаны первые N из M» (D1).
+   */
+  filterValueTotals?: Partial<Record<TaskSortField, number>>;
   page: number;
   setPage: (page: number) => void;
   limit: PageLimitOption;
@@ -907,7 +911,10 @@ type SectionTasksBoardProps = {
   totalPages: number;
   rangeLabel: string;
   onServerQueryChange: (
-    query: Pick<SectionBoardQueryParams, "search" | "product_sku" | "sort">,
+    query: Pick<
+      SectionBoardQueryParams,
+      "search" | "product_sku" | "dimensions" | BoardQtyApiParam | "sort"
+    >,
   ) => void;
 };
 
@@ -979,6 +986,7 @@ export function SectionTasksBoard({
   hasPackaging,
   toolbar,
   filterValueOptions,
+  filterValueTotals,
   page,
   setPage,
   limit,
@@ -1069,28 +1077,6 @@ export function SectionTasksBoard({
     return result;
   }, [tasks, mode, clientFilterPredicate]);
 
-  const sortDefs: ColumnSortDef<SectionBoardTask, TaskSortField>[] = useMemo(() => [
-    { field: "sequence", getSortValue: (t) => t.sequence },
-    { field: "productSku", getSortValue: (t) => t.product_sku },
-    { field: "status", getSortValue: (t) => t.status },
-    { field: "plannedQty", getSortValue: (t) => parseFloat(t.planned_quantity) || 0 },
-    { field: "issuedQty", getSortValue: (t) => parseFloat(t.cache.issued_quantity) || 0 },
-    { field: "completedQty", getSortValue: (t) => parseFloat(t.cache.completed_quantity) || 0 },
-    { field: "transferredQty", getSortValue: (t) => parseFloat(t.cache.transferred_quantity) || 0 },
-    { field: "rejectedQty", getSortValue: (t) => parseFloat(t.cache.rejected_quantity) || 0 },
-    { field: "remainingQty", getSortValue: (t) => parseFloat(t.cache.remaining_quantity) || 0 },
-  ], []);
-
-  // Поиск колонки по полю для клиентской сортировки: таблица статична.
-  const sortDefsByField = useMemo(
-    () =>
-      Object.fromEntries(sortDefs.map((def) => [def.field, def])) as Record<
-        TaskSortField,
-        ColumnSortDef<SectionBoardTask, TaskSortField> | undefined
-      >,
-    [sortDefs],
-  );
-
   // Список значений попапера — из описания колонок: читатель значения у
   // попапера и у клиентского предиката один и тот же (`cellValue`).
   const uniqueValues = useMemo(
@@ -1098,41 +1084,17 @@ export function SectionTasksBoard({
     [visibleTasks],
   );
 
-  // Порядок строк доски. Колонки серверной сортировки (sequence/productSku/
-  // status/dimensions) уже пришли в нужном порядке с сервера, остальные
-  // клиент упорядочивает здесь, поверх ответа и до группировки. Без сортировки
-  // действует дефолт «остаток убыв.» (GLOSSARY.md, раздел «Сортировка строк
-  // по остатку»).
+  // Порядок строк доски. Сортировку по любой колонке со стрелкой считает
+  // сервер (`buildBoardServerQueryParams` → `?sort=`): числовые колонки — по
+  // кэшу строки плана, поэтому пришедший порядок не переставляется здесь.
+  // Без выбранной сортировки действует дефолт «остаток убыв.» (GLOSSARY.md,
+  // раздел «Сортировка строк по остатку»).
   const hasActiveSort = sortConfigs.length > 0;
-  const clientSortConfigs = useMemo(
-    () => sortConfigs.filter((config) => !isServerSortField(config.field)),
-    [sortConfigs],
-  );
-  const sortedTasks = useMemo(() => {
-    // Приоритеты сравниваются по очереди, от старшего к младшему: сортировка
-    // устойчива, поэтому при равенстве по клиентским колонкам сохраняется
-    // порядок сервера (за серверные колонки отвечает он).
-    const clientSorts = clientSortConfigs.flatMap((config) => {
-      const def = sortDefsByField[config.field];
-      return def ? [{ def, order: config.order }] : [];
-    });
-    if (clientSorts.length === 0) return visibleTasks;
-    return visibleTasks.toSorted((a, b) => {
-      for (const { def, order } of clientSorts) {
-        const left = def.getSortValue(a);
-        const right = def.getSortValue(b);
-        if (left === right) continue;
-        const cmp = left < right ? -1 : 1;
-        return order === "asc" ? cmp : -cmp;
-      }
-      return 0;
-    });
-  }, [visibleTasks, clientSortConfigs, sortDefsByField]);
 
   const groups = useMemo(() => {
     // groupTasksByProfile сохраняет порядок первого появления, поэтому
-    // сортировка (серверная или клиентская) доходит до строк таблицы.
-    const grouped = groupTasksByProfile(sortedTasks, profile);
+    // серверная сортировка доходит до строк таблицы.
+    const grouped = groupTasksByProfile(visibleTasks, profile);
     if (hasActiveSort) return grouped;
 
     const ordered = clusterByArticle(sortGroupsByRemaining(grouped), {
@@ -1151,7 +1113,7 @@ export function SectionTasksBoard({
     }
 
     return ordered;
-  }, [sortedTasks, profile, hasActiveSort]);
+  }, [visibleTasks, profile, hasActiveSort]);
 
   // Порядок доски: активные задания → разделитель «В ожидании» → ожидающие →
   // завершённые группы. Сортировка и группировка по профилю внутри каждого
@@ -1343,7 +1305,7 @@ export function SectionTasksBoard({
         placeholder: "Поиск",
         layoutSpan: "min-w-[250px]",
       },
-      ...(toolbar ? [{ kind: "custom" as const, key: "toolbar", node: toolbar, layoutSpan: "flex-shrink-0" }] : []),
+      ...(toolbar ? [{ kind: "custom" as const, key: "toolbar", node: toolbar, layoutSpan: "shrink-0" }] : []),
       ...(readOnly ? [] : [{
         kind: "bulk" as const,
         key: "bulk-mode",
@@ -1597,6 +1559,8 @@ export function SectionTasksBoard({
           onSelectAllVisible(selectableTaskIds);
         } : undefined}
         totalRowCount={selectableTaskIds.length}
+        allSelected={bulkSelection != null && bulkSelection.isAllSelected(selectableTaskIds)}
+        onClearSelection={() => bulkSelection?.clear()}
         actions={
           revokeSelection && revokeSelection.selectedCount > 0 ? (
             <div className="flex items-center gap-2">
@@ -1671,6 +1635,9 @@ export function SectionTasksBoard({
                               ? filterValueOptions?.[column.filterField] ?? uniqueValues[column.filterField]
                               : undefined
                           }
+                          valuesTotal={
+                            column.filterField ? filterValueTotals?.[column.filterField] : undefined
+                          }
                           currentSorts={sortConfigs}
                           onSortChange={handleSortChange}
                         />
@@ -1689,7 +1656,7 @@ export function SectionTasksBoard({
                   )}
                 </tr>
               </thead>
-              {sortedTasks.length === 0 ? (
+              {visibleTasks.length === 0 ? (
                 <tbody>
                   <tr>
                     <td colSpan={boardColspan} className="p-8 text-center text-sm text-muted-foreground">

@@ -52,3 +52,20 @@ def test_dead_lock_helper_removed() -> None:
     from app.api import deps
 
     assert not hasattr(deps, "_ensure_transfer_target_lock")
+
+
+def test_transfer_no_format_and_unique_index() -> None:
+    """P7: номер передачи — UTC-метка до микросекунд, уникальность держит индекс.
+
+    Формат суффикса — продуктовое решение владельца (NIGHT_REPORT.md §7),
+    поэтому проверяется только текущий контракт и индекс миграции 007.
+    """
+    import re
+
+    from app.models.transfer import Transfer
+    from app.services.shopfloor.common import _transfer_no
+
+    assert re.fullmatch(r"TR-\d{20}", _transfer_no())
+    # create_all в тестах строит схему без alembic — модель обязана нести
+    # ту же гарантию, что миграция 007 (uq_transfers_transfer_no).
+    assert Transfer.__table__.c.transfer_no.unique is True

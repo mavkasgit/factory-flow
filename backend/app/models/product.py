@@ -1,5 +1,6 @@
 import enum
 import re
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -7,6 +8,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    DateTime,
     Enum,
     Float,
     ForeignKey,
@@ -14,7 +16,9 @@ from sqlalchemy import (
     Index,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
+    func,
     or_,
     select,
     text,
@@ -122,6 +126,12 @@ class Product(Base):
     anod_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     photo_thumb: Mapped[str | None] = mapped_column(String(500), nullable=True)
     photo_full: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Чертёж (ADR-0078): отдельный слот, в полном просмотре открывается первым.
+    # Пустой слот показывает photo_full (плакат/фото) как запасной вариант.
+    drawing_full: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Происхождение показанного изображения: own — снято для этого артикула,
+    # alias — взято у эквивалента (бейдж «чертёж алиаса», ADR-0078).
+    visual_origin: Mapped[str | None] = mapped_column(String(16), nullable=True)
     source: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     is_catalog_item: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"), default=False)
     dimension_state: Mapped[DimensionState] = mapped_column(
@@ -459,6 +469,62 @@ class Product(Base):
         cascade="all, delete-orphan",
         foreign_keys="ProductComposition.product_id",
         order_by="ProductComposition.id",
+    )
+
+
+class Product1CCode(Base):
+    """Код номенклатуры 1С для артикула (#455, спека ОСВ §4.1).
+
+    Код 1С не заменяет ``Product.code``: это отдельный справочник, потому что
+    у одного артикула бывает несколько кодов (``20933``, ``22069``, ``10926``).
+    Код уникален между артикулами — один код 1С не может указывать на два
+    артикула; удаление артикула уносит его коды каскадом.
+    """
+
+    __tablename__ = "product_1c_codes"
+    __table_args__ = (UniqueConstraint("code", name="uq_product_1c_codes_code"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    code: Mapped[str] = mapped_column(String(64), nullable=False)
+    source: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default=text("'1c_osv'"), default="1c_osv"
+    )
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ProductSourceName(Base):
+    """Внешнее наименование 1С для артикула (#523, ADR-0089).
+
+    Реестр «как позицию называет источник → артикул»: ``name_norm`` — ключ
+    привязки, уникальный глобально, поэтому одно написание не может молча
+    указывать на два артикула. ``aliases`` остаются эквивалентностью пула
+    (ADR-0073) и этой роли больше не несут. Удаление артикула уносит его
+    наименования каскадом — реестр производный от карточки.
+    """
+
+    __tablename__ = "product_source_names"
+    __table_args__ = (
+        UniqueConstraint("name_norm", name="uq_product_source_names_name_norm"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    product_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name_raw: Mapped[str] = mapped_column(Text, nullable=False)
+    name_norm: Mapped[str] = mapped_column(String(500), nullable=False)
+    source: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default=text("'manual'"), default="manual"
+    )
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 

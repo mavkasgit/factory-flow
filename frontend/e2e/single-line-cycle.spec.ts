@@ -44,6 +44,8 @@ import {
 const NORMAL_LENGTH_MM = 3000;
 /** Сырьевая длина — только параметр расчёта количества на подвесе (ADR-0028). */
 const RAW_LENGTH_MM = 3050;
+/** Штук к отгрузке по позиции плана (ШАГ 3); ожидание — из плана спеки. */
+const PLAN_QTY = 300;
 test.describe("@ui Одна строка плана: сквозной маршрут передачами и участками", () => {
   test.beforeEach(async ({ page, loginAsAdmin }) => {
     await loginAsAdmin();
@@ -92,12 +94,12 @@ test.describe("@ui Одна строка плана: сквозной маршр
           name: "Уголок 15*15",
           raw_stock: 400,
           color: "серебро",
-          qty_per_27: 300,
+          qty_per_27: PLAN_QTY,
           length_m: 3,
           packaging: "смотка спанбондом поштучно в пачке 10 штук",
           output_length_m: 3,
-          output_qty: 300,
-          west: 300,
+          output_qty: PLAN_QTY,
+          west: PLAN_QTY,
           east: 0,
           kind: "П/ф",
         },
@@ -166,7 +168,7 @@ test.describe("@ui Одна строка плана: сквозной маршр
     // ── ШАГ 7. Материал доехал до «Отправлено» ─────────────────────────────
     // Проверка привязана к позиции этого прогона — в общей БД стенда строки
     // прошлых прогонов иначе давали бы ложный зелёный.
-    await expectShippedViaUI(page, E2E_SKU, [position!.id]);
+    await expectShippedViaUI(page, E2E_SKU, [{ positionId: position!.id, quantity: PLAN_QTY }]);
     console.log("[step7] отгрузка подтверждена");
   });
 });

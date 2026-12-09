@@ -8,12 +8,56 @@ import { describe, expect, it } from "vitest";
 import { buildColumnApiParams } from "@/shared/lib/columnSpecs";
 import type { RemainderPreviewSortField } from "@/shared/lib/stockSortParams";
 
-import { remainderPreviewColumns } from "./remainderPreviewColumns";
+import {
+  remainderPreviewColumns,
+  REMAINDER_PREVIEW_CHEVRON_COLUMN_WIDTH,
+  REMAINDER_PREVIEW_RESET_COLUMN_WIDTH,
+} from "./remainderPreviewColumns";
 
 const build = (
   columnFilters: Partial<Record<RemainderPreviewSortField, Set<string>>>,
   columnSearchQueries: Partial<Record<RemainderPreviewSortField, string>> = {},
 ) => buildColumnApiParams(columnFilters, columnSearchQueries, remainderPreviewColumns);
+
+describe("колонки предпросмотра остатков", () => {
+  it("идут в порядке спеки §10.1", () => {
+    expect(remainderPreviewColumns.map((column) => column.label)).toEqual([
+      "#",
+      "Код 1С",
+      "Артикул",
+      "Наименование",
+      "Кол-во, шт",
+      "Метры",
+      "Длина",
+      "Операции",
+      "Качество",
+      "Участок",
+      "Ошибки",
+    ]);
+  });
+
+  it("источник (код 1С, наименование, метры) — без фильтра и сортировки", () => {
+    // Сервер фильтрует `source_code` только общим поиском, а колонок
+    // «наименование» и «метры» в контракте предпросмотра нет вовсе:
+    // объявленный фильтр отправил бы параметр, которого никто не читает
+    // (спека §5.2, ADR-0038 §4).
+    for (const id of ["source_code", "source_name", "meters"]) {
+      const column = remainderPreviewColumns.find((candidate) => candidate.id === id);
+      expect(column, `колонка ${id}`).toBeDefined();
+      expect(column?.filterField).toBeUndefined();
+      expect(column?.sortField).toBeUndefined();
+    }
+  });
+
+  it("ширины складываются в 100%: иначе table-fixed перераспределит остаток", () => {
+    // Таблица предпросмотра виртуализирована, поэтому раскладка фиксированная:
+    // ширины не должны зависеть от смонтированных строк. Служебные колонки
+    // (шеврон и сброс) объявлены рядом, а не в диалоге.
+    const total = [...remainderPreviewColumns.map((column) => column.width), REMAINDER_PREVIEW_CHEVRON_COLUMN_WIDTH, REMAINDER_PREVIEW_RESET_COLUMN_WIDTH]
+      .reduce((sum, width) => sum + Number.parseFloat(width), 0);
+    expect(total).toBeCloseTo(100, 5);
+  });
+});
 
 describe("параметры предпросмотра остатков", () => {
   it("значения колонок уезжают под своими именами", () => {

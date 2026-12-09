@@ -71,7 +71,7 @@ function renderBoard(
       onSelectAllVisible={onSelectAllVisible}
       page={1}
       setPage={vi.fn()}
-      limit={50 as PageLimitOption}
+      limit={200 as PageLimitOption}
       setLimit={vi.fn()}
       totalPages={1}
       rangeLabel=""
@@ -175,9 +175,9 @@ describe("SectionTasksBoard: колонка «Операция» несёт ра
     makeTask({
       product_sku: "SKU-SAW",
       operation_code: "SAW",
-      operation_name: "Резка на пиле",
+      operation_name: "Торцовка",
       operation_codes: ["SAW"],
-      operation_names: ["Резка на пиле"],
+      operation_names: ["Торцовка"],
       ...overrides,
     });
 
@@ -188,7 +188,7 @@ describe("SectionTasksBoard: колонка «Операция» несёт ра
     const table = html.slice(html.indexOf("<table"), html.indexOf("</table>"));
 
     expect(table.split("2,5 м").length - 1).toBe(1);
-    expect(table).not.toContain("Резка на пиле");
+    expect(table).not.toContain("Торцовка");
   });
 
   it("с реальной резкой показывает вход, выходы и их количество", () => {
@@ -203,7 +203,7 @@ describe("SectionTasksBoard: колонка «Операция» несёт ра
     expect(table).toContain("2,75 →");
     expect(table).toContain("0,9×50");
     expect(table).toContain("1,35×100");
-    expect(table).not.toContain("Резка на пиле");
+    expect(table).not.toContain("Торцовка");
   });
 
   it("нетрансформирующее задание несёт операции участка, а не размер", () => {
@@ -262,6 +262,6 @@ describe("SectionTasksBoard: колонка «Операция» несёт ра
 
     // Группы по умолчанию свёрнуты: видна только шапка — и несёт тот же размер.
     expect(table.split("2,5 м").length - 1).toBe(1);
-    expect(table).not.toContain("Резка на пиле");
+    expect(table).not.toContain("Торцовка");
   });
 });

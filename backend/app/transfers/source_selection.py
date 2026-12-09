@@ -121,7 +121,7 @@ class IssuePlan:
     #: ключ группы эквивалентов (``min(product_id)``); для неразрешённой
     #: группы — сам артикул задания (поведение группы из одного)
     group_key: int | None = None
-    #: SKU группы по возрастанию id — подпись «A, B (эквиваленты)»
+    #: SKU группы по возрастанию id — подпись-перечисление «A, B»
     group_skus: tuple[str, ...] = ()
     candidates: Sequence[IssueCandidate] = field(default_factory=tuple)
     hints: Sequence[IssueHint] = field(default_factory=tuple)

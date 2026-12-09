@@ -90,9 +90,10 @@ async def test_balances_default_limit_returns_total(client, session: AsyncSessio
     resp = await client.get(f"/api/stock/balance?location_id={location.id}")
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert len(body["balances"]) == 50
+    # Дефолт страницы — 200 (#552): 65 остатков приезжают целиком.
+    assert len(body["balances"]) == 65
     assert body["total"] == 65
-    assert body["limit"] == 50
+    assert body["limit"] == 200
     assert body["offset"] == 0
 
 

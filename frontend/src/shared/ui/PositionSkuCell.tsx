@@ -69,7 +69,7 @@ export function PositionSkuCell({
   const skuElement = onClick ? (
     <button
       type="button"
-      className="font-mono text-left text-blue-700 hover:underline focus:outline-none shrink-0"
+      className="font-mono text-left text-blue-700 hover:underline focus:outline-hidden shrink-0"
       onClick={(e) => {
         e.stopPropagation();
         onClick(sku);
@@ -85,7 +85,11 @@ export function PositionSkuCell({
   );
 
   return (
-    <div className="flex items-center gap-1.5 min-w-0">
+    // `relative` удерживает скрытую расшифровку ниже (`sr-only` —
+    // `position: absolute`) внутри ячейки. Без него её containing block —
+    // ближайший позиционированный предок (`.app-shell`), и строка, ушедшая
+    // за низ прокручиваемой таблицы, растягивает документ пустотой.
+    <div className="relative flex items-center gap-1.5 min-w-0">
       {skuElement}
       {showQuantity && (
         <>

@@ -121,6 +121,9 @@ async def _get_state(
 
 @router.get("", response_model=NotificationListOut)
 async def list_internal_notifications(
+    # Исключение из минимального размера страницы 200 (#552): это колокольчик
+    # в шапке, а не пагинированный экран — своей страницы и выбора размера у
+    # него нет, модуль просит фиксированные 50.
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     only_unclosed: bool = Query(True),

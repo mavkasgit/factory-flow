@@ -47,7 +47,11 @@ from app.services.route_storage_classifier import (
     accepts_ordinary_transfer,
     is_stock_section,
 )
-from app.services.shopfloor.common import _get_transfer, _to_decimal
+from app.services.shopfloor.common import (
+    _get_transfer,
+    _to_decimal,
+    format_quantity_json,
+)
 from app.transfers.budget import (
     sendable_qty_sql,
     transferable_qty_sql,
@@ -61,24 +65,14 @@ from app.transfers.transferable import (
 
 
 def _fmt_qty(value: Decimal | None) -> str:
-    """Format a quantity Decimal for JSON: ``Decimal("100.000")`` -> ``"100"``.
+    """Format a quantity Decimal for JSON — общий канон API-строк.
 
-    Strips trailing zeros while preserving precision for fractional
-    values (``Decimal("0.500")`` -> ``"0.5"``).
+    Делегирует в :func:`app.services.shopfloor.common.format_quantity_json`:
+    ``Decimal("100.000")`` -> ``"100"``, ``Decimal("0.500")`` -> ``"0.5"``,
+    ``None`` -> ``"0"``. Форматтер живёт в одном месте, чтобы доска, обзор и
+    передачи не расходились в представлении количества.
     """
-    if value is None:
-        return "0"
-    d = _to_decimal(value)
-    if d == d.to_integral_value():
-        return str(d.to_integral_value())
-    s = format(d, "f")
-    # Strip trailing zeros after the decimal point, but keep the dot
-    # if there's at least one significant fractional digit.
-    if "." in s:
-        s = s.rstrip("0").rstrip(".")
-        if not s or s == "-":
-            s = "0"
-    return s
+    return format_quantity_json(value)
 
 
 async def get_transfer_details(db: AsyncSession, transfer_id: int) -> dict:
@@ -345,6 +339,34 @@ def _ready_dimensions_fields(dims: dict | None) -> dict:
     }
 
 
+def _position_output_dimensions(position) -> list[tuple[dict, Decimal]]:
+    """Уникальные выходные размеры трансформирующей позиции и их количества.
+
+    Мультивыходная позиция (раскрой, ADR-0002) лежит на складе несколькими
+    размерными кучами. Складская ready-строка обязана быть по каждой куче:
+    ``position_dimensions_for_task`` для трансформирующей позиции отдаёт
+    габарит ВХОДА, и бюджет по нему видел только входную длину — остальные
+    выходы после финального выпуска застревали на складе (#561).
+    """
+    from app.domain.dimensions import canonicalize_dimensions
+
+    grouped: dict[tuple, tuple[dict, Decimal]] = {}
+    for entry in position.outputs or []:
+        if not isinstance(entry, dict):
+            continue
+        dims = canonicalize_dimensions(entry.get("dimensions"))
+        if dims is None:
+            continue
+        key = tuple(sorted(dims.items()))
+        qty = Decimal(str(entry.get("quantity") or 0))
+        if key in grouped:
+            known_dims, known_qty = grouped[key]
+            grouped[key] = (known_dims, known_qty + qty)
+        else:
+            grouped[key] = (dims, qty)
+    return list(grouped.values())
+
+
 def _ready_row_common(row) -> dict:
     """Общие поля ready-строки (без количеств и габарита) — основа для
     обычной строки и строк выходов трансформирующей задачи (тикет #91)."""
@@ -413,7 +435,8 @@ def _hydrate_production_ready_row(
     bulk-словаря ``task_transferable_lines_bulk`` (follow-up #131: один
     bulk-проход на всю страницу вместо запроса на задачу).
 
-    Обычная задача — одна строка ``dimensions = task.dimensions``.
+    Обычная задача — строка на каждый фактический габарит COMPLETE (#556;
+    историческая NULL-группа читается как ``task.dimensions``).
     Трансформирующая (резка, тикет #91) — строка на каждый выход
     спецификации. Строки с бюджетом <= 0 (и выходы с планом <= 0)
     отбрасываются.
@@ -615,6 +638,11 @@ def _build_production_ready_query(
     # агрегатам: выходы трансформации живут в JSON и в SQL не
     # разворачиваются. Точные бюджеты готовых строк считает модуль
     # app.transfers.transferable при гидрации — формулы тут не копируются.
+    # (#556) Предфильтр остаётся верным и для per-dimension plain-бюджетов:
+    # guard держит net переданного ≤ произведённого по каждому габариту,
+    # поэтому положительный бюджет хотя бы одной строки даёт положительный
+    # суммарный остаток. Историческая NULL-группа COMPLETE читается фолбэком
+    # как task.dimensions в обоих местах.
     completed_col = func.coalesce(completed_sq.c.completed_qty, 0)
     transferable_expr = transferable_qty_sql(
         completed_col,
@@ -827,12 +855,17 @@ class _StockReadyCandidate:
 
     section: Section
     spl: SectionPlanLine
+    next_line: SectionPlanLine
     own_stage: RouteStage | None
     next_stage: RouteStage
     next_section: Section
     task: WorkTask
     is_new_task: bool
     planned_qty: Decimal
+    # Явный размер складской строки. ``None`` — прежняя семантика
+    # «габарит задания» (``task.dimensions``); для мультивыходной позиции
+    # строка создаётся на каждый выход и несёт свой размер (#561).
+    dims: dict | None = None
 
 
 async def _fetch_stock_ready_items(
@@ -997,11 +1030,36 @@ async def _fetch_stock_ready_items(
     # делал `db.get(PlanPosition)`, который попадал в identity-map и не стоил
     # ничего; отдельный bulk-запрос был бы лишним, поэтому берём готовые
     # объекты (#299).
+    plan_positions = {row[1] for row in line_rows if row[1] is not None}
     dimensions_by_position: dict[int, dict | None] = {
         plan_pos.id: position_dimensions_for_task(plan_pos)
-        for plan_pos in {row[1] for row in line_rows}
-        if plan_pos is not None
+        for plan_pos in plan_positions
     }
+    output_dims_by_position: dict[int, list[tuple[dict, Decimal]]] = {
+        plan_pos.id: _position_output_dimensions(plan_pos)
+        for plan_pos in plan_positions
+    }
+    # До первого трансформирующего этапа материал лежит во входной длине,
+    # после — в размерах выходов. Расширяем складские строки по выходам
+    # только после трансформа: иначе на «Складе сырья» бюджет 150 заготовок
+    # считался бы по 50 штук выхода 2,7 м и на пилу доехала бы часть входа.
+    route_ids = {
+        spl.route_id for spl, *_rest in line_rows if spl.route_id is not None
+    }
+    first_transform_by_route: dict[int, int] = {}
+    if route_ids:
+        first_transform_by_route = dict(
+            (
+                await db.execute(
+                    select(RouteStage.route_id, func.min(RouteStage.sequence))
+                    .where(
+                        RouteStage.route_id.in_(route_ids),
+                        RouteStage.transforms_dimensions.is_(True),
+                    )
+                    .group_by(RouteStage.route_id)
+                )
+            ).all()
+        )
 
     prepared: list[_StockReadyCandidate] = []
     for spl, plan_pos, next_l, own_stg, next_stg, next_s, next_spg in line_rows:
@@ -1035,12 +1093,12 @@ async def _fetch_stock_ready_items(
         if next_task is None and not destination_accepts_transfer:
             continue
 
-        fake_task = next(iter(tasks_by_line.get(spl.id, ())), None)
+        existing_task = next(iter(tasks_by_line.get(spl.id, ())), None)
         planned_qty = spl.planned_quantity or Decimal(0)
         if planned_qty <= 0:
             planned_qty = plan_pos.quantity if plan_pos else Decimal(0)
 
-        is_new_task = fake_task is None
+        is_new_task = existing_task is None
         if is_new_task:
             if next_task is not None:
                 product_id = next_task.product_id
@@ -1050,29 +1108,54 @@ async def _fetch_stock_ready_items(
                     product_id = plan_pos.product_id if plan_pos else None
                 if product_id is None:
                     continue
-            fake_task = WorkTask(
-                section_plan_line_id=spl.id,
-                section_id=sec.id,
-                product_id=product_id,
-                route_stage_id=spl.route_stage_id,
-                planned_quantity=planned_qty,
-                status=WorkTaskStatus.ready,
-                due_date=spl.due_date,
-                dimensions=dimensions_by_position.get(spl.plan_position_id),
-            )
 
-        prepared.append(
-            _StockReadyCandidate(
-                section=sec,
-                spl=spl,
-                own_stage=own_stg,
-                next_stage=next_stg,
-                next_section=next_s,
-                task=fake_task,
-                is_new_task=is_new_task,
-                planned_qty=planned_qty,
-            )
+        # Мультивыходная позиция (раскрой) лежит на складе несколькими
+        # размерными кучами. Строка на каждую кучу — иначе бюджет считается
+        # только по габариту входа и остальные длины после финального
+        # выпуска не попадают в «Готово к передаче» (#561).
+        output_dims = (
+            output_dims_by_position.get(plan_pos.id, []) if plan_pos is not None else []
         )
+        first_transform = first_transform_by_route.get(spl.route_id)
+        after_transform = (
+            first_transform is not None and spl.sequence > first_transform
+        )
+        dims_variants: list[tuple[dict | None, Decimal]] = (
+            list(output_dims)
+            if after_transform and output_dims
+            else [(None, planned_qty)]
+        )
+
+        for variant_dims, variant_planned in dims_variants:
+            if is_new_task:
+                candidate_task = WorkTask(
+                    section_plan_line_id=spl.id,
+                    section_id=sec.id,
+                    product_id=product_id,
+                    route_stage_id=spl.route_stage_id,
+                    planned_quantity=variant_planned,
+                    status=WorkTaskStatus.ready,
+                    due_date=spl.due_date,
+                    dimensions=variant_dims
+                    or dimensions_by_position.get(spl.plan_position_id),
+                )
+            else:
+                candidate_task = existing_task
+
+            prepared.append(
+                _StockReadyCandidate(
+                    section=sec,
+                    spl=spl,
+                    next_line=next_l,
+                    own_stage=own_stg,
+                    next_stage=next_stg,
+                    next_section=next_s,
+                    task=candidate_task,
+                    is_new_task=is_new_task,
+                    planned_qty=variant_planned,
+                    dims=variant_dims,
+                )
+            )
 
     if not prepared:
         return []
@@ -1149,10 +1232,12 @@ async def _fetch_stock_ready_items(
                 task=row.task,
                 section=row.section,
                 planned_qty=row.planned_qty,
+                dims=row.dims,
             )
             for row in prepared
         ],
         lines={row.spl.id: row.spl for row in prepared},
+        next_lines={row.spl.id: row.next_line for row in prepared},
         stages={
             row.spl.route_stage_id: row.own_stage
             for row in prepared
@@ -1201,7 +1286,7 @@ async def _fetch_stock_ready_items(
             "next_step_sequence": row.next_stage.sequence,
             "next_step_is_final": bool(row.next_stage.is_final),
             "is_final": False,
-            **_ready_dimensions_fields(row.task.dimensions),
+            **_ready_dimensions_fields(row.dims or row.task.dimensions),
         }
         if search and search.strip():
             search_lower = search.strip().lower()

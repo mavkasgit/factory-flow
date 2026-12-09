@@ -9,7 +9,7 @@
  * бы правки сборщика.
  */
 import type { ColumnSpec } from "@/shared/lib/columnSpecs";
-import type { AuditLogEntry } from "@/shared/api/auditLogs";
+import type { AuditLogColumnValueField, AuditLogEntry } from "@/shared/api/auditLogs";
 
 export type AuditFilterField =
   | "createdAt"
@@ -81,6 +81,21 @@ const entityTypeOnly = (value: string) => {
 const filterable = "p-0 text-left";
 
 /**
+ * Поле колонки → колонка справочника значений (#540). «Дата и время» здесь
+ * отсутствует: журнал фильтрует её диапазоном из панели, а не значением, и
+ * попапера у колонки нет.
+ */
+export const AUDIT_COLUMN_VALUE_FIELD: Partial<
+  Record<AuditFilterField, AuditLogColumnValueField>
+> = {
+  status: "status",
+  sectionName: "section_name",
+  productSku: "product_sku",
+  action: "action",
+  entityType: "entity_type",
+};
+
+/**
  * Порядок колонок совпадает с порядком в шапке и в теле таблицы. Служебные
  * колонки объявлены здесь же, иначе `map` по описанию их потерял бы.
  */
@@ -150,8 +165,13 @@ export const auditColumns: AuditColumn[] = [
     filterField: "entityType",
     sortField: "entityType",
     apiParam: "entity_type",
+    // Значение колонки — код типа (`work_task`), по нему журнал и фильтрует;
+    // подпись «Задание» рисует `valueLabel`. В ячейке печатается
+    // `entityLabel` с номером («Задание #42»), но фильтр — по виду сущности,
+    // а не по конкретной записи: номера в домене значений быть не может.
+    valueLabel: (value) => ENTITY_TYPE_LABELS[value] ?? value,
     mapValue: entityTypeOnly,
-    cellValue: (entry) => entityLabel(entry.entity_type, entry.entity_id),
+    cellValue: (entry) => entry.entity_type || "—",
     sortValues: (a, b) => a.localeCompare(b, "ru"),
   },
   { id: "details", label: "Подробности", headerClassName: "w-[12%]" },

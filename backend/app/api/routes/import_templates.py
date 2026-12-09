@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import REFERENCES_WRITER_ROLES, require_role
+from app.api.pagination import page_limit
 from app.core.database import get_db
 from app.models.import_template import ImportTemplate
 
@@ -47,7 +48,7 @@ class ImportTemplatesListResponse(BaseModel):
 
 @router.get("", response_model=ImportTemplatesListResponse)
 async def list_templates(
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ) -> ImportTemplatesListResponse:

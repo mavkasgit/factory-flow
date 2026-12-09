@@ -182,6 +182,8 @@ async def seed_routes(
             groups.append(current)
 
         stage_seq = 1
+        # Финальный этап — последняя производственная секция (ADR-0092).
+        last_production_stage: RouteStage | None = None
         for group in groups:
             primary_step_def, primary_section, primary_is_sig = group[0]
 
@@ -224,10 +226,11 @@ async def seed_routes(
                     norm_time_minutes=primary_step_def.get("norm_time_minutes"),
                     requires_acceptance=True,
                     allow_parallel=False,
-                    is_final=any(bool(s[0].get("is_final", False)) for s in group),
+                    is_final=False,
                 )
                 db.add(stage)
                 await db.flush()
+                last_production_stage = stage
 
                 for op_idx, (step_def, _, _) in enumerate(group, start=1):
                     op = RouteOperation(
@@ -239,6 +242,10 @@ async def seed_routes(
                     db.add(op)
 
             stage_seq += 1
+
+        if last_production_stage is not None:
+            last_production_stage.is_final = True
+            await db.flush()
 
         # Сигнатура маршрута (#214) — по этапам, которые сид только что записал.
         await refresh_route_signature(db, route)
@@ -307,6 +314,8 @@ async def seed_production_routes_from_profiles(
 
         # Build ONE stage per section (operations resolved at runtime)
         sequence = 0
+        # Финальный этап — последняя производственная секция (ADR-0092).
+        last_production_stage: RouteStage | None = None
         for section_code in route_section_codes:
             section = sections_by_code.get(section_code)
             if not section:
@@ -338,12 +347,13 @@ async def seed_production_routes_from_profiles(
                     transforms_dimensions=await resolve_stage_transforms_dimensions(
                         db, section_id=section.id
                     ),
-                    is_final=(section_code == "SHIPPED"),
+                    is_final=False,
                     requires_acceptance=True,
                     allow_parallel=False,
                 )
                 db.add(stage)
                 await db.flush()
+                last_production_stage = stage
 
                 op = RouteOperation(
                     route_stage_id=stage.id,
@@ -352,6 +362,10 @@ async def seed_production_routes_from_profiles(
                     operation_name=section.name,
                 )
                 db.add(op)
+
+        if last_production_stage is not None:
+            last_production_stage.is_final = True
+            await db.flush()
 
         # Сигнатура маршрута (#214) — по этапам, записанным выше.
         await refresh_route_signature(db, route)

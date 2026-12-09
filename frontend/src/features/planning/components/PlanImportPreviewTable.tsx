@@ -10,6 +10,7 @@ import {
 } from "@/shared/ui/import-utils";
 
 import { errorLabels as PLAN_IMPORT_ERROR_LABELS, warningLabels } from "@/shared/lib/generated-labels";
+import { translatePlanImportError } from "../lib/plan-labels";
 import type { ImportPreviewSortConfig, ImportPreviewSortKey } from "../lib/importPreviewSort";
 import { planPreviewMessageLayout } from "../lib/planPreviewMessageLayout";
 
@@ -57,6 +58,9 @@ function translateLabelList(
         }
       }
     }
+    if (code === "normal_length_not_found") {
+      return translatePlanImportError(String(c), labels);
+    }
     const label = labels[code] ?? code;
     const [, ...rest] = String(c).split(":");
     return rest.length > 0 ? `${label}: ${rest.join(":")}` : label;
@@ -71,13 +75,15 @@ function MessageCell({
   labels,
   colSpan,
   className,
+  testId,
 }: {
   labels: string[];
   colSpan: number;
   className: string;
+  testId: string;
 }) {
   return (
-    <td colSpan={colSpan} className={`p-2 align-top ${className}`}>
+    <td colSpan={colSpan} className={`p-2 align-top ${className}`} data-testid={testId}>
       <div className="line-clamp-2" title={labels.join(" · ")}>
         {labels.map((label, idx) => (
           <div key={idx}>{label}</div>
@@ -231,6 +237,8 @@ export function PlanImportPreviewTable({
             <Fragment key={idx}>
               <tr
                 className="border-b cursor-pointer"
+                data-testid="plan-preview-row"
+                data-status={status}
                 style={{
                   background:
                     status === "invalid" ? "#fef2f2" : status === "warning" ? "#fffbeb" : undefined,
@@ -248,12 +256,12 @@ export function PlanImportPreviewTable({
                 <td className="p-2 font-semibold whitespace-nowrap">{rowNumDisplay}</td>
                 <td className="p-2">
                   {hangerTone ? (
-                    <span className={`inline-block rounded border px-1 font-semibold ${hangerTone}`}>{displaySku}</span>
+                    <span className={`inline-block rounded-sm border px-1 font-semibold ${hangerTone}`}>{displaySku}</span>
                   ) : (
                     displaySku
                   )}
                 </td>
-                <td className="p-2">
+                <td className="p-2" data-testid="plan-preview-quantity">
                   <QuantityRangeCell
                     quantity={quantity}
                     inputQuantity={inputQuantity}
@@ -264,7 +272,11 @@ export function PlanImportPreviewTable({
                 <td className="p-2 max-w-[350px] truncate whitespace-nowrap" title={displayName}>
                   {displayName}
                 </td>
-                <td className="p-2 text-xs whitespace-nowrap" colSpan={layout.routeColSpan}>
+                <td
+                  className="p-2 text-xs whitespace-nowrap"
+                  colSpan={layout.routeColSpan}
+                  data-testid="plan-preview-route"
+                >
                   {displayRouteName ? (
                     <div className="truncate" title={displayRouteName}>
                       <span className="font-medium">{displayRouteName}</span>
@@ -276,13 +288,19 @@ export function PlanImportPreviewTable({
                   )}
                 </td>
                 {layout.hasErrors ? (
-                  <MessageCell labels={errorLabels} colSpan={layout.errorsColSpan} className="text-red-600" />
+                  <MessageCell
+                    labels={errorLabels}
+                    colSpan={layout.errorsColSpan}
+                    className="text-red-600"
+                    testId="plan-preview-errors"
+                  />
                 ) : null}
                 {layout.hasWarnings ? (
                   <MessageCell
                     labels={warningLabelsList}
                     colSpan={layout.warningsColSpan}
                     className="text-amber-600"
+                    testId="plan-preview-warnings"
                   />
                 ) : null}
                 <TableCornerResetCell />

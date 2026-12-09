@@ -3,7 +3,7 @@
 - **Категория:** продукт (импорт справочника сырья)
 - **Статус:** DONE
 - **Дата:** 2026-10-03, ночная смена, срез D
-- **Тикет:** [#87](https://github.com/mavkasgit/ktm-2000/issues/87)
+- **Тикет:** [#87](https://github.com/mavkasgit/ktm2000/issues/87)
 - **Файлы:** `backend/app/services/catalog_excel_import.py`,
   `backend/app/api/routes/catalog_import.py`,
   `backend/app/services/dimension_state.py` (новый),

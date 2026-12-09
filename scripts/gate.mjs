@@ -11,22 +11,35 @@
 // В CI тот же вызов обязан идти с `--strict`: недоступный шаг красный.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildStepCommand } from "./gate-command-core.js";
+import { checkProofCoverage, summarize } from "./proof-coverage-core.mjs";
+import { resolvePython } from "./python-core.js";
+import { isInside } from "./worktree-deps-core.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+/**
+ * Шаги `pins`, `seeds-validate`, `profile-settings-manifest` и `compose-audit`
+ * зовут `python`. В смешанной сессии первым в PATH оказывается интерпретатор
+ * соседнего проекта, и гейт краснел на зелёном дереве (T-384) — поэтому здесь
+ * один раз резолвится `backend/.venv` проекта, а PATH остаётся запасным путём.
+ */
+const PYTHON = resolvePython({ root: ROOT });
 const GATES_SHEET = "docs/quality/gates.md";
 const PROVEN_SHEET = "docs/quality/proven-checks.json";
 const GATES_BLOCK = /<!-- gates-steps:start -->([\s\S]*?)<!-- gates-steps:end -->/;
 
-/** Поле `ci` — workflow, в котором шаг уже есть; `null` — нет ни в CI, ни локально. */
+/** Поле `ci` — workflow, в котором шаг уже есть; `null` — в CI шага нет, причина записана комментарием рядом со шагом. */
 const STEPS = [
   {
     name: "pins",
     tier: "fast",
     check: checkPins,
+    // `ci: null`: в CI версия ставится из тех же pin-файлов (`node-version-file`
+    // из `.nvmrc`, `.python-version`), поэтому шаг сравнивал бы файл с самим
+    // собой. Смысл — поймать локальную машину, где PATH разошёлся с пином.
     ci: null,
     what: " фактические версии языков против pin-файлов",
   },
@@ -34,7 +47,7 @@ const STEPS = [
     name: "registry",
     tier: "fast",
     command: "node scripts/check-registry.mjs",
-    ci: null,
+    ci: "ci-lint.yml",
     what: " реестр инструментов против схем и закреплений",
   },
   {
@@ -44,14 +57,6 @@ const STEPS = [
     honorsStrict: true,
     ci: "freshness.yml",
     what: " как давно смотрели в пины реестра (локально; версии апстрима — только с --online)",
-  },
-  {
-    name: "codegraph-age",
-    tier: "fast",
-    command: "node scripts/codegraph-age.mjs",
-    honorsStrict: true,
-    ci: null,
-    what: " возраст codegraph-индекса против HEAD",
   },
   {
     name: "docs-links",
@@ -66,6 +71,54 @@ const STEPS = [
     command: "npm run check:adr",
     ci: "docs.yml",
     what: " номера ADR уникальны, у каждого — Дата и Статус",
+  },
+  {
+    name: "docs-lint",
+    tier: "fast",
+    // Скан всего дерева, а не staged-файлов: прогон 58 мс (2026-11-20), поэтому
+    // дешевле проверять корпус целиком, чем зависеть от того, что попало в индекс.
+    // `ci: null` честно: rumdl ставится через mise, а CI пока не переведён на mise
+    // (шаг 3 плана #391) — шаг живёт в локальном гейте и pre-push.
+    command: "rumdl check .",
+    tool: "rumdl",
+    ci: null,
+    what: " структурные дефекты Markdown (fences без языка, списки, заголовки) и битые относительные ссылки",
+  },
+  {
+    name: "catalog-register",
+    tier: "fast",
+    // `ci: null` — источник прод-БД и storage есть только на dev-машине
+    // (ADR-0078); без контейнера шаг говорит «не проверено» и не притворяется
+    // защитой, которой здесь нет.
+    check: () =>
+      catalogCheck("python scripts/build-profile-register.py --check", "реестр профилей"),
+    ci: null,
+    what: " реестр профилей не отстал от прод-БД (отпечаток БД и review.json)",
+  },
+  {
+    name: "catalog-reviews",
+    tier: "fast",
+    // Та же причина `ci: null`, что у `catalog-register`: прод-БД и storage
+    // локальные. Проверка рендера ловит кнопку фильтра, которая обещает
+    // карточки, но не находит их по тегам (поймано вручную 2026-12-02).
+    check: () =>
+      catalogCheck("python scripts/build-catalog-reviews.py --check", "обзоры каталога"),
+    ci: null,
+    what: " обзоры каталога: разметка ↔ карточка ↔ storage, кнопки фильтров ↔ теги",
+  },
+  {
+    name: "typos",
+    tier: "fast",
+    // Скан всего дерева: 0,3 с (2026-12-01), поэтому дешевле проверять корпус
+    // целиком, чем зависеть от того, что попало в индекс. Проверяется только
+    // латиница (словарь typos английский); allowlist доменных слов и
+    // транслитераций — `_typos.toml`, с причиной на каждую запись.
+    // `ci: null` честно: typos ставится через mise, а CI пока не переведён на
+    // mise (шаг 3 плана #391) — шаг живёт в локальном гейте и pre-push.
+    command: "typos",
+    tool: "typos",
+    ci: null,
+    what: " латинские опечатки во всём дереве (_typos.toml — allowlist с причиной)",
   },
   {
     name: "scripts-tests",
@@ -104,6 +157,8 @@ const STEPS = [
     tier: "fast",
     command: "python backend/scripts/audit_compose.py --strict",
     tool: "python",
+    // `ci: null`: compose — локальный стенд; e2e в CI поднимается сервис-контейнерами
+    // GitHub, поэтому этих файлов там никто не запускает.
     ci: null,
     what: " потолки логов, healthcheck и restart-политика во всех compose-файлах",
   },
@@ -177,6 +232,8 @@ const STEPS = [
     name: "modern-web",
     tier: "full",
     command: "node scripts/modern-web.mjs",
+    // `ci: null`: baseline-ратчет живёт в pre-push (фронтовый скоуп) и локальном
+    // гейте; CI совещательный (harness rules §1), прогон в PR ничего не блокирует.
     ci: null,
     what: " новые legacy-паттерны веб-платформы сверх базлайна docs/quality/modern-web-baseline.json",
   },
@@ -184,6 +241,8 @@ const STEPS = [
     name: "reactuse-diff",
     tier: "fast",
     command: "node scripts/reactuse-diff.mjs",
+    // `ci: null`: ловит новые примитивы в диффе ветки, пока агент ещё может всё
+    // поправить, — это шаг pre-push; в совещательном CI он ничего не останавливает.
     ci: null,
     what: " новые ручные примитивы (matchMedia, clipboard, observers) вместо @siberiacancode/reactuse",
   },
@@ -264,6 +323,7 @@ const E2E_STEP = {
 const INFRA = {
   "test-postgres": { container: "ktm2000-postgres-test", hint: "npm run test:db:up" },
   "dev-postgres": { container: "ktm2000-postgres", hint: "docker compose --env-file .env.dev -f infra/compose/docker-compose.dev.yml up -d" },
+  "prod-postgres": { container: "ktm2000-postgres-prod", hint: "docker compose --env-file .env.prod -f infra/compose/docker-compose.prod.yml up -d (прод-БД и storage живут только на dev-машине)" },
 };
 
 const TIER_ORDER = { fast: 0, full: 1, e2e: 2 };
@@ -295,6 +355,26 @@ function shell(command, cwd, env) {
   return { code: result.status ?? 1, out, error: result.error };
 }
 
+/** Путь в командной строке: кавычки только там, где в пути есть пробел. */
+function quotePath(path) {
+  return /\s/.test(path) ? `"${path}"` : path;
+}
+
+/**
+ * Команда шага, начинающаяся с `python`, идёт через интерпретатор проекта.
+ * Подстановка префиксная: `npm run …` и `node …` шаги не затрагиваются, а для
+ * шагов, где python зовётся внутри npm-скрипта, он резолвится там же, где
+ * объявлен (например, `backend-test-count` — в `scripts/test-count.js`).
+ */
+function withProjectPython(command) {
+  return command.replace(/^python(?=\s|$)/, quotePath(PYTHON.exe));
+}
+
+/** Чем гейт запускает python — видно в шапке, а не догадкой о PATH. */
+function pythonLabel() {
+  return PYTHON.source === "venv" ? "backend/.venv" : `${PYTHON.exe} (PATH)`;
+}
+
 function tail(text, lines = 15) {
   const all = text.split(/\r?\n/).filter((l) => l.trim() !== "");
   return all.slice(-lines).join("\n");
@@ -317,14 +397,35 @@ function probeInfra() {
 
 function probeTool(step) {
   if (!step.tool) return true;
-  return shell(`${step.tool} --version`, ".", {}).code === 0;
+  const tool = step.tool === "python" ? quotePath(PYTHON.exe) : step.tool;
+  return shell(`${tool} --version`, ".", {}).code === 0;
 }
 
 /** Версия языка живёт в pin-файле; `engines` в package.json обязан с ним совпадать. */
 const PINNED = [
   { label: "node", file: ".nvmrc", command: "node -v" },
-  { label: "python", file: ".python-version", command: "python -V" },
+  { label: "python", file: ".python-version", command: `${quotePath(PYTHON.exe)} -V` },
 ];
+
+/**
+ * Реестр профилей и обзоры каталога собираются из прод-БД и storage: их нет ни
+ * в CI, ни в чистом клоне (ADR-0078). На dev-машине шаг обязателен — там, где
+ * контейнера нет, он пишет «не проверено», а не притворяется зелёным: иначе
+ * шаг выглядел бы защитой, которой на этой машине не было.
+ */
+function catalogCheck(command, label) {
+  if (!probeInfra()("prod-postgres")) {
+    return {
+      ok: true,
+      detail: "не проверено: нет ktm2000-postgres-prod (прод-БД и storage живут на dev-машине)",
+    };
+  }
+  const { code, out, error } = shell(withProjectPython(command), ".", {});
+  if (error) return { ok: false, detail: String(error.message) };
+  return code === 0
+    ? { ok: true, detail: `${label}: совпадает с прод-БД` }
+    : { ok: false, detail: `${label}: код ${code}\n${tail(out)}` };
+}
 
 function checkPins() {
   const seen = [];
@@ -395,9 +496,14 @@ function reconcile(names) {
 /**
  * У каждого локального шага обязан быть доказанный красный ход (#357): проверка,
  * которую никогда не видели падающей, может молчать годами и выглядеть защитой.
- * Покрытие ведёт `npm run prove-checks` в docs/quality/proven-checks.json; шаги, которые локально
- * не запускаются или намеренно report-only, — там же в `exempt` с причиной.
- * Вне `--strict` строка информационная: локальному гейту нечем ответить за CI.
+ * Покрытие ведёт `npm run prove-checks` в docs/quality/proven-checks.json; шаги,
+ * которые локально не запускаются или намеренно report-only, — там же в `exempt`
+ * с причиной, датой обзора и сроком.
+ *
+ * Исключение без срока — это «нет проверки», только записанное словами: поэтому
+ * у каждой записи `reviewed`/`expires`, и просроченный `expires` краснеет при
+ * любом флаге (не только в strict). Возраст обзора — warn: запись не становится
+ * ложью от того, что её год не перечитывали.
  */
 function proofCoverage(names, strict) {
   const path = join(ROOT, PROVEN_SHEET);
@@ -407,19 +513,37 @@ function proofCoverage(names, strict) {
       detail: `${PROVEN_SHEET} не найден — красным не доказан ни один шаг; прогнать npm run prove-checks`,
     };
   }
-  const rec = JSON.parse(readFileSync(path, "utf8"));
-  const uncovered = names.filter((n) => !rec.steps?.[n] && !rec.exempt?.[n]);
-  const exemptCount = Object.keys(rec.exempt || {}).length;
-  if (uncovered.length) {
-    return {
-      status: strict ? "fail" : "warn",
-      detail: `${uncovered.length} шагов ни разу не были красными: ${uncovered.join(", ")}`,
-    };
+  const record = JSON.parse(readFileSync(path, "utf8"));
+  const result = checkProofCoverage(record, { steps: names });
+  const lines = [...result.problems, ...result.warnings.map((w) => `warn: ${w}`)];
+  const detail = [summarize(result), ...(result.uncovered.length ? [`нет доказательства и нет исключения: ${result.uncovered.join(", ")}`] : []), ...lines].join("; ");
+
+  // Сломанный журнал (формат даты, истёкший срок, исключение без причины или
+  // без условия) — красное, потому что иначе бессрочное исключение снова
+  // станет невидимым. Отсутствие покрытия — по флагу, как и раньше.
+  if (result.problems.length) return { status: "fail", detail };
+  if (result.uncovered.length) return { status: strict ? "fail" : "warn", detail };
+  if (result.warnings.length) return { status: "warn", detail };
+  return { status: "ok", detail };
+}
+
+/**
+ * Падение шага, у которого `cwd` смотрит на общий node_modules (junction на
+ * основное дерево), — чаще всего установка в соседнем worktree, а не дифф: на
+ * время установки из `.bin` пропадает `tsc`. Подсказка живёт в причине падения,
+ * где её прочтут, а не в шапке гейта (#530).
+ */
+function sharedDepsHint(step) {
+  if (!step.cwd) return "";
+  try {
+    const target = realpathSync(join(ROOT, step.cwd, "node_modules"));
+    if (!isInside(realpathSync(ROOT), target)) {
+      return `; node_modules общие с ${target} — идёт установка в соседнем worktree; свои: node scripts/worktree-setup.mjs`;
+    }
+  } catch {
+    /* node_modules нет — это не про общие зависимости */
   }
-  return {
-    status: "ok",
-    detail: `${names.length - exemptCount}/${names.length} шагов с доказанным красным ходом, ${exemptCount} в исключениях`,
-  };
+  return "";
 }
 
 function runStep(step, infraUp, strict) {  if (step.check) {
@@ -444,13 +568,13 @@ function runStep(step, infraUp, strict) {  if (step.check) {
     return { status: "missing", seconds: 0, reason: `${step.tool} не установлен локально` };
   }
   const started = Date.now();
-  const command = buildStepCommand(step, strict);
+  const command = withProjectPython(buildStepCommand(step, strict));
   const { code, out, error } = shell(command, step.cwd, step.env || {});
   const seconds = (Date.now() - started) / 1000;
   if (error) return { status: "fail", seconds, reason: String(error.message), output: tail(out) };
   return code === 0
     ? { status: "ok", seconds }
-    : { status: "fail", seconds, reason: `код ${code}`, output: tail(out) };
+    : { status: "fail", seconds, reason: `код ${code}${sharedDepsHint(step)}`, output: tail(out) };
 }
 
 function ciPresence(step) {
@@ -534,7 +658,9 @@ function main() {
       ),
     );
   } else {
-    console.log(`gate — ярус ${tier} — ${git("rev-parse", "--short", "HEAD")} — node ${process.version}`);
+    console.log(
+      `gate — ярус ${tier} — ${git("rev-parse", "--short", "HEAD")} — node ${process.version} — python ${pythonLabel()}`,
+    );
     for (const r of results) {
       const line = `${r.name.padEnd(28)} ${(r.seconds ?? 0).toFixed(1).padStart(6)}  ${r.status}`;
       console.log(r.reason ? `${line} — ${r.reason}` : line);

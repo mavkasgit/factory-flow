@@ -14,6 +14,8 @@ from app.models.route import ProductionRoute, RouteOperation, RouteStage
 from app.models.section import Section
 from app.services.plan_validation import validate_plan_position
 
+from tests.helpers.routes import ensure_anodizing_route
+
 
 async def _make_ready_product(session, sku: str = "FG-1") -> tuple[Product, list[Section], ProductionRoute]:
     product = Product(sku=sku, name=f"Finished {sku}", type=ProductType.finished_good, unit="pcs")
@@ -284,12 +286,14 @@ def _paired_payload(*, with_snapshot: bool = False) -> dict:
 
 
 async def _make_paired_position(session, sku: str, payload: dict) -> tuple[ProductionPlan, PlanPosition]:
+    route = await ensure_anodizing_route(session, name="Pair anodizing")
     plan = ProductionPlan(plan_no=f"PLAN-{sku}", name=f"Plan {sku}")
     session.add(plan)
     await session.flush()
     position = PlanPosition(
         production_plan_id=plan.id,
         product_id=None,
+        route_id=route.id,
         source_type=PlanSourceType.excel_import,
         source_sku=sku,
         source_name=None,

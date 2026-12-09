@@ -1,4 +1,5 @@
 import type { DailyPlanSummary } from "@/shared/api/shopfloor";
+import { formatDateRu } from "@/shared/ui";
 
 /**
  * Список дневных планов в панели участка.
@@ -33,6 +34,8 @@ export type DailyPlanListEntry = {
   plan: DailyPlanSummary;
   /** Номер плана среди планов той же даты, в порядке создания. */
   number: number;
+  /** Сколько планов у этой даты в панели: 1 — номер ничего не различает. */
+  plansOnDate: number;
 };
 
 export type DailyPlanList = {
@@ -40,6 +43,12 @@ export type DailyPlanList = {
   visible: DailyPlanListEntry[];
   /** Сколько совпадений скрыто под кнопкой «Показать ещё». */
   hiddenCount: number;
+  /**
+   * Запрос есть (не пустая строка и не одни разделители): совпадения ищутся
+   * по всем планам, включая закрытые. `false` — панель показывает обычный
+   * список открытых.
+   */
+  hasQuery: boolean;
 };
 
 /**
@@ -78,7 +87,24 @@ export function buildPlanEntries(plans: DailyPlanSummary[]): DailyPlanListEntry[
     countersByDate.set(plan.plan_date, next);
     numbersById.set(plan.id, next);
   }
-  return plans.map((plan) => ({ plan, number: numbersById.get(plan.id) ?? 1 }));
+  return plans.map((plan) => ({
+    plan,
+    number: numbersById.get(plan.id) ?? 1,
+    plansOnDate: countersByDate.get(plan.plan_date) ?? 1,
+  }));
+}
+
+/**
+ * Подпись плана в карточке и ярлыке «Выбрано».
+ *
+ * Номер печатается, только когда планов на дату больше одного: у
+ * одиночного плана он всегда 1 и ничего не различает, поэтому подпись —
+ * просто дата. Счёт берётся по полному списку даты, а не по видимому
+ * срезу: иначе «Показать ещё» прятал бы номер у первого плана.
+ */
+export function formatPlanLabel(entry: DailyPlanListEntry): string {
+  const date = formatDateRu(entry.plan.plan_date);
+  return entry.plansOnDate > 1 ? `План №${entry.number} · ${date}` : date;
 }
 
 /**
@@ -110,5 +136,5 @@ export function buildPlanList(
   const matching = entries.filter((entry) => planMatchesQuery(entry, query));
   const limit = (hasQuery ? SEARCH_PLAN_LIMIT : DEFAULT_PLAN_LIMIT) + extraVisible;
   const visible = matching.slice(0, limit);
-  return { visible, hiddenCount: matching.length - visible.length };
+  return { visible, hiddenCount: matching.length - visible.length, hasQuery };
 }

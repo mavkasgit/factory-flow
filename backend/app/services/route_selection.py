@@ -46,6 +46,10 @@ class RouteSelectionResult:
     ctx_snapshot: dict[str, Any] = field(default_factory=dict)
     route_select_matched_rule_ids: list[int] = field(default_factory=list)
     resolved_operations: dict[tuple[str, str], str] = field(default_factory=dict)  # (section_code, group_code) -> operation_code
+    #: Диагностика строгого матчинга ``set_operation_by_mapping`` (#501):
+    #: статус exact/partial/ambiguous/missing, совпавшие ключевые слова и
+    #: операции. Пусто у профилей без ``match_mode="strict"``.
+    operation_mapping_diagnostics: list[dict[str, Any]] = field(default_factory=list)
 @dataclass(slots=True)
 class RouteSelectionBatchCache:
     """Межстрочный кэш подбора маршрута (спека §4.1, #163).
@@ -83,6 +87,163 @@ def build_route_rule_context(source_payload: dict[str, Any] | None, product: Pro
         "product": _product_context(product),
         "ctx": {},  # mutable context for normalize phase
     }
+
+
+#: Режимы действия ``set_operation_by_mapping``.
+#: ``contains`` — историческое «первое подстрочное совпадение» (другие
+#: профили). ``strict`` — таблица цветов ламинации (#501, спека §7.2):
+#: «самый длинный матч побеждает», неоднозначность и промах видны.
+MAPPING_MATCH_MODE_STRICT = "strict"
+
+MAPPING_STATUS_LEGACY = "legacy"
+MAPPING_STATUS_EXACT = "exact"
+MAPPING_STATUS_PARTIAL = "partial"
+MAPPING_STATUS_AMBIGUOUS = "ambiguous"
+MAPPING_STATUS_MISSING = "missing"
+
+#: Статусы строгого матчинга (``legacy`` сюда не входит: его диагностики нет).
+STRICT_MAPPING_STATUSES = frozenset(
+    {
+        MAPPING_STATUS_EXACT,
+        MAPPING_STATUS_PARTIAL,
+        MAPPING_STATUS_AMBIGUOUS,
+        MAPPING_STATUS_MISSING,
+    }
+)
+
+
+def normalize_mapping_value(value: Any) -> str:
+    """Нормализация значения для матчинга: lower(), ё→е, пробелы, trim.
+
+    Код цвета, отданный Excel числом, теряет ведущие нули (``017`` → ``17``);
+    значение целиком из 1–2 цифр дополняется до трёхзначного кода.
+    """
+    text = "" if value is None else str(value).lower().replace("ё", "е")
+    normalized = " ".join(text.split())
+    if normalized.isdigit() and len(normalized) <= 2:
+        return normalized.zfill(3)
+    return normalized
+
+
+@dataclass(frozen=True, slots=True)
+class OperationMappingMatch:
+    """Результат подбора операции по ключевым словам маппинга."""
+
+    status: str
+    operation_code: str | None = None
+    matched_keywords: tuple[str, ...] = ()
+    matched_operation_codes: tuple[str, ...] = ()
+    normalized_value: str = ""
+
+    def as_diagnostic(
+        self, *, section_code: str, group_code: str, lookup_field: str
+    ) -> dict[str, Any]:
+        return {
+            "action": "set_operation_by_mapping",
+            "status": self.status,
+            "operation_code": self.operation_code,
+            "matched": list(self.matched_operation_codes),
+            "matched_keywords": list(self.matched_keywords),
+            "section_code": section_code,
+            "group_code": group_code,
+            "lookup_field": lookup_field,
+            "normalized_value": self.normalized_value,
+        }
+
+
+def match_operation_by_mapping(
+    value: Any,
+    mapping: list[Any] | None,
+    *,
+    match_mode: str | None = None,
+) -> OperationMappingMatch:
+    """Подобрать операцию по маппингу значения — один движок для обоих путей.
+
+    ``match_mode="strict"`` (спека §7.2): ищем все ключевые слова внутри
+    нормализованного значения, отбрасываем те, что являются подстрокой
+    другого найденного («дуб» ⊂ «дуб натуральный»), и собираем операции:
+
+    * ``missing`` — ничего не найдено (код операции не возвращается);
+    * ``exact`` — значение целиком равно ключевому слову;
+    * ``partial`` — ровно один цвет, но в значении есть лишний текст;
+    * ``ambiguous`` — найденные слова указывают на разные операции.
+
+    Любой другой режим — прежнее «первое подстрочное совпадение»: поведение
+    других профилей не меняется.
+    """
+    normalized = normalize_mapping_value(value)
+
+    if str(match_mode or "") != MAPPING_MATCH_MODE_STRICT:
+        if not isinstance(value, str):
+            return OperationMappingMatch(
+                status=MAPPING_STATUS_LEGACY, normalized_value=normalized
+            )
+        actual_lower = value.lower()
+        for entry in mapping or []:
+            if not isinstance(entry, dict):
+                continue
+            keyword = str(entry.get("keyword") or "").lower()
+            if keyword and keyword in actual_lower:
+                operation_code = str(entry.get("operation_code") or "")
+                if operation_code:
+                    return OperationMappingMatch(
+                        status=MAPPING_STATUS_LEGACY,
+                        operation_code=operation_code,
+                        matched_keywords=(keyword,),
+                        matched_operation_codes=(operation_code,),
+                        normalized_value=normalized,
+                    )
+        return OperationMappingMatch(
+            status=MAPPING_STATUS_LEGACY, normalized_value=normalized
+        )
+
+    # Строгая ветка: нормализованные ключевые слова нужны только ей, legacy
+    # работает по сырому значению — лишней работы там нет.
+    entries: list[tuple[str, str]] = []
+    for entry in mapping or []:
+        if not isinstance(entry, dict):
+            continue
+        keyword = normalize_mapping_value(entry.get("keyword"))
+        operation_code = str(entry.get("operation_code") or "")
+        if keyword and operation_code:
+            entries.append((keyword, operation_code))
+
+    found = [(keyword, code) for keyword, code in entries if keyword in normalized]
+    found_keywords = {keyword for keyword, _code in found}
+    # «Самый длинный матч побеждает»: короткое слово, входящее в другое
+    # найденное, — часть названия, а не отдельный цвет.
+    survivors = [
+        (keyword, code)
+        for keyword, code in found
+        if not any(keyword != other and keyword in other for other in found_keywords)
+    ]
+    matched_keywords = tuple(dict.fromkeys(keyword for keyword, _code in survivors))
+    matched_operations = tuple(dict.fromkeys(code for _keyword, code in survivors))
+
+    if not matched_operations:
+        return OperationMappingMatch(
+            status=MAPPING_STATUS_MISSING,
+            matched_keywords=matched_keywords,
+            normalized_value=normalized,
+        )
+    if len(matched_operations) > 1:
+        return OperationMappingMatch(
+            status=MAPPING_STATUS_AMBIGUOUS,
+            matched_keywords=matched_keywords,
+            matched_operation_codes=matched_operations,
+            normalized_value=normalized,
+        )
+    return OperationMappingMatch(
+        status=(
+            MAPPING_STATUS_EXACT
+            if normalized in matched_keywords
+            else MAPPING_STATUS_PARTIAL
+        ),
+        operation_code=matched_operations[0],
+        matched_keywords=matched_keywords,
+        matched_operation_codes=matched_operations,
+        normalized_value=normalized,
+    )
 
 
 def _normalize_template_mapping(mapping: dict[str, Any] | None) -> dict[str, str]:
@@ -340,6 +501,7 @@ async def select_route_for_payload(
     # Phase 3: resolve_operations — determine specific operation codes per group
     resolve_rules = _load_rules_by_phase(all_rules, "resolve_operations")
     resolved_operations: dict[tuple[str, str], str] = {}
+    operation_mapping_diagnostics: list[dict[str, Any]] = []
     resolve_required_codes: set[str] = set()
     resolve_excluded_codes: set[str] = set()
     for rule in resolve_rules:
@@ -370,16 +532,19 @@ async def select_route_for_payload(
                 if section_code and group_code and mapping:
                     # Get the actual value from payload
                     actual_value = context.get("payload", {}).get(lookup_field) or ""
-                    if isinstance(actual_value, str):
-                        actual_lower = actual_value.lower()
-                        # Find first matching keyword in mapping
-                        for entry in mapping:
-                            keyword = str(entry.get("keyword") or "").lower()
-                            if keyword and keyword in actual_lower:
-                                op_code = str(entry.get("operation_code") or "")
-                                if op_code:
-                                    resolved_operations[(section_code, group_code)] = op_code
-                                    break
+                    match = match_operation_by_mapping(
+                        actual_value, mapping, match_mode=action.get("match_mode")
+                    )
+                    if match.status in STRICT_MAPPING_STATUSES:
+                        operation_mapping_diagnostics.append(
+                            match.as_diagnostic(
+                                section_code=section_code,
+                                group_code=group_code,
+                                lookup_field=lookup_field,
+                            )
+                        )
+                    if match.operation_code:
+                        resolved_operations[(section_code, group_code)] = match.operation_code
             elif action_kind == "require_section":
                 sc = str(action.get("section_code") or "")
                 if sc:
@@ -422,6 +587,7 @@ async def select_route_for_payload(
             ctx_snapshot=dict(ctx),
             route_select_matched_rule_ids=route_select_matched_rule_ids,
             resolved_operations=resolved_operations,
+            operation_mapping_diagnostics=operation_mapping_diagnostics,
         )
 
     if cache is not None:
@@ -472,6 +638,7 @@ async def select_route_for_payload(
             ctx_snapshot=dict(ctx),
             route_select_matched_rule_ids=route_select_matched_rule_ids,
             resolved_operations=resolved_operations,
+            operation_mapping_diagnostics=operation_mapping_diagnostics,
         )
 
     extra_count, _sort_order, _route_id, selected, _diagnostic = min(candidates, key=lambda item: (item[0], item[1], item[2]))
@@ -491,6 +658,7 @@ async def select_route_for_payload(
         ctx_snapshot=dict(ctx),
         route_select_matched_rule_ids=route_select_matched_rule_ids,
         resolved_operations=resolved_operations,
+        operation_mapping_diagnostics=operation_mapping_diagnostics,
     )
 
 
@@ -540,17 +708,32 @@ async def _section_id_by_code(
     return section.id if section else None
 
 
+def _route_order_key(route: ProductionRoute) -> tuple[int, int]:
+    """Порядок маршрутов подбора — тот же, что раньше давал SQL ORDER BY."""
+    return (route.sort_order, route.id)
+
+
 async def load_route_selection_batch_cache(
-    db: AsyncSession, profile_id: int | None
+    db: AsyncSession,
+    profile_id: int | None,
+    *,
+    routes: list[ProductionRoute] | None = None,
 ) -> RouteSelectionBatchCache:
     """Однократная загрузка снимка подбора на батч (спека §4.1, #163):
     правила, активные маршруты, join этапов, все участки. 4 запроса вместо
-    ~4 на каждую из N строк.
+    ~4 на каждую из N строк (3, когда маршруты уже переданы вызывающим).
+
+    ``routes`` — уже прочитанный вызывающим снимок маршрутов (в том числе
+    неактивных, как в ``load_position_route_batch_cache``); ``None`` —
+    загрузить все маршруты одним запросом. Отбор ``is_active`` и порядок
+    ``sort_order, id`` задаются здесь один раз для обоих путей.
     """
     rules = await load_selection_rules_for_profile(db, profile_id=profile_id)
-    routes = (
-        await db.execute(select(ProductionRoute).where(ProductionRoute.is_active.is_(True)).order_by(ProductionRoute.sort_order, ProductionRoute.id))
-    ).scalars().all()
+    if routes is None:
+        routes = (await db.execute(select(ProductionRoute))).scalars().all()
+    routes = sorted(
+        (route for route in routes if route.is_active), key=_route_order_key
+    )
     route_sections = await load_route_sections(db, [route.id for route in routes])
     sections_by_id = await load_section_refs(db)
     controlled = {
@@ -932,6 +1115,37 @@ def _product_is_paired(product: Product) -> bool:
     from sqlalchemy import inspect as sa_inspect
 
     return bool(sa_inspect(product).dict.get("is_paired_profile", False))
+
+
+#: Откуда берётся каждое поле ``product`` в контексте правил подбора: ключ
+#: контекста → поле карточки (или выведенный флаг). Контракт с точками
+#: инвалидации материализованного маршрута (#548): правка карточки пересчитывает
+#: «Маршрут» только по этим полям (`api/routes/products.py`), поэтому новый
+#: ключ контекста обязан попасть и сюда, и в `ROUTING_PRODUCT_FIELDS` — иначе
+#: правило прочитает поле, которого точки инвалидации не знают.
+PRODUCT_CONTEXT_FIELD_SOURCES: dict[str, str] = {
+    "id": "id",
+    "sku": "sku",
+    "name": "name",
+    "type": "type",
+    "is_active": "is_active",
+    "profile_type": "profile_type",
+    "alloy": "alloy",
+    "color": "color",
+    "anod_type": "anod_type",
+    "skip_shot_blast": "processing_flag_codes",
+    "is_laminated": "processing_flag_codes",
+    "is_catalog_item": "is_catalog_item",
+    # Выведенный флаг пар (ADR-0023): в правку карточки не входит, меняется
+    # через `product_pairs` — оттуда же и пересчёт.
+    "is_paired_profile": "is_paired_profile",
+}
+
+#: Поля карточки, которые читает резолв маршрута. Живёт здесь, рядом с
+#: контекстом правил, а не в ручке: список выводится из
+#: `PRODUCT_CONTEXT_FIELD_SOURCES`, и сторож в тестах падает, если резолвер
+#: прочитал поле, которого в наборе нет.
+ROUTING_PRODUCT_FIELDS = frozenset(PRODUCT_CONTEXT_FIELD_SOURCES.values())
 
 
 def _product_context(product: Product | None) -> dict[str, Any]:

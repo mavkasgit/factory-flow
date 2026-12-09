@@ -52,6 +52,7 @@ function renderToggleField(field: Extract<FiltersPanelField, { kind: "toggle" }>
       className={cn("h-9 text-xs whitespace-nowrap", field.checked ? tone.checked : tone.unchecked, field.disabled && "cursor-not-allowed opacity-50")}
       onClick={() => field.onChange(!field.checked)}
       disabled={field.disabled}
+      aria-pressed={field.checked}
     >
       {!field.hideIcon &&
         (field.checked ? (
@@ -92,7 +93,12 @@ function renderBulkWithSelectAll(
   field: Extract<FiltersPanelField, { kind: "bulk" }>,
   onSelectAll?: (activateBulk: boolean) => void,
   totalRowCount?: number,
+  allSelected?: boolean,
+  onClearSelection?: () => void,
 ) {
+  // Переключаемся только когда очистку действительно дали: без обработчика
+  // кнопка осталась бы «Снять выделение», которая ничего не снимает.
+  const clearing = allSelected === true && onClearSelection != null;
   return (
     <div className="flex items-center gap-1.5">
       <Button
@@ -109,11 +115,13 @@ function renderBulkWithSelectAll(
           variant="outline"
           size="sm"
           className="h-9 text-xs whitespace-nowrap"
-          onClick={() => onSelectAll(true)}
+          onClick={() => (clearing ? onClearSelection() : onSelectAll(true))}
           disabled={totalRowCount === 0}
           title={totalRowCount === 0 ? "Нет заданий для выбора" : undefined}
         >
-          Выделить все{totalRowCount != null && totalRowCount > 0 ? ` (${totalRowCount})` : ""}
+          {clearing
+            ? "Снять выделение"
+            : `Выделить все${totalRowCount != null && totalRowCount > 0 ? ` (${totalRowCount})` : ""}`}
         </Button>
       )}
     </div>
@@ -191,8 +199,16 @@ export interface FiltersPanelProps {
   compact?: boolean;
   /** When provided, renders a "Выделить все" button next to bulk toggle. Callback receives true to activate bulk mode. */
   onSelectAll?: (activateBulk: boolean) => void;
-  /** Total number of rows available for selection — shown in "Выделить все ({count})" button. */
+  /**
+   * Размер набора, который выделяет кнопка (страница/нарисованные строки), —
+   * печатается как «Выделить все (N)». Не серверный итог: выделяется ровно то,
+   * что клик действительно берёт.
+   */
   totalRowCount?: number;
+  /** Выделен весь набор: кнопка переключается в «Снять выделение». */
+  allSelected?: boolean;
+  /** Очистка выделения; без неё кнопка не переключается. */
+  onClearSelection?: () => void;
 }
 
 export function FiltersPanel({
@@ -205,6 +221,8 @@ export function FiltersPanel({
   compact,
   onSelectAll,
   totalRowCount,
+  allSelected,
+  onClearSelection,
 }: FiltersPanelProps) {
   const summaryCount = activeSummary?.count ?? 0;
   const summaryLabels = activeSummary?.labels ?? [];
@@ -215,13 +233,15 @@ export function FiltersPanel({
       {compact ? (
         <div className="flex items-center gap-2 flex-wrap">
           {fields.map((field) => (
-            <div key={field.key} className={field.layoutSpan ?? "min-w-[160px] flex-shrink-0"}>
+            <div key={field.key} className={field.layoutSpan ?? "min-w-[160px] shrink-0"}>
               {field.kind === "custom" ? (
                 field.node
               ) : field.kind === "toggle" ? (
                 renderToggleField(field)
               ) : field.kind === "bulk" ? (
-                onSelectAll ? renderBulkWithSelectAll(field, onSelectAll, totalRowCount) : renderBulkField(field)
+                onSelectAll
+                  ? renderBulkWithSelectAll(field, onSelectAll, totalRowCount, allSelected, onClearSelection)
+                  : renderBulkField(field)
               ) : field.kind === "search" ? (
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -253,7 +273,7 @@ export function FiltersPanel({
             <Button
               variant={hasActiveFilters ? "default" : "ghost"}
               size="sm"
-              className="h-8 text-sm flex-shrink-0"
+              className="h-8 text-sm shrink-0"
               onClick={onReset}
             >
               <X className="mr-1 h-3.5 w-3.5" />
@@ -266,11 +286,11 @@ export function FiltersPanel({
           </div>
 
           {summaryCount > 0 && (
-            <div className="flex items-center gap-1.5 flex-nowrap flex-shrink-0">
+            <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
               <span className="text-sm text-muted-foreground whitespace-nowrap">Активных фильтров: {summaryCount}</span>
               {summaryLabels.length > 0 &&
                 summaryLabels.map((label, i) => (
-                  <span key={i} className="px-2 py-0.5 bg-background border rounded text-xs whitespace-nowrap">
+                  <span key={i} className="px-2 py-0.5 bg-background border rounded-sm text-xs whitespace-nowrap">
                     {label}
                   </span>
                 ))}
@@ -287,7 +307,9 @@ export function FiltersPanel({
                 ) : field.kind === "toggle" ? (
                   renderToggleField(field)
                 ) : field.kind === "bulk" ? (
-                  onSelectAll ? renderBulkWithSelectAll(field, onSelectAll, totalRowCount) : renderBulkField(field)
+                  onSelectAll
+                    ? renderBulkWithSelectAll(field, onSelectAll, totalRowCount, allSelected, onClearSelection)
+                    : renderBulkField(field)
                 ) : field.kind === "search" ? (
                   <div className="relative">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -325,7 +347,7 @@ export function FiltersPanel({
                   {summaryLabels.length > 0 && (
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {summaryLabels.map((label, i) => (
-                        <span key={i} className="px-2 py-0.5 bg-background border rounded text-xs">
+                        <span key={i} className="px-2 py-0.5 bg-background border rounded-sm text-xs">
                           {label}
                         </span>
                       ))}

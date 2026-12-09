@@ -105,14 +105,14 @@ function QuantityPerHangerCell({ product }: { product: Product }) {
     if (eff.value == null) return <span className="text-muted-foreground">—</span>;
     return (
       <span
-        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium ring-1 ring-primary/40 bg-primary/10 text-secondary-foreground"
+        className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium ring-1 ring-primary/40 bg-primary/10 text-secondary-foreground"
         title={`${fmtQtyPrecise(eff.value)} шт (${eff.source === "auto" ? "авто" : "ручное"})`}
       >
         {fmtQtyPrecise(eff.value)} шт
         {eff.source === "auto" ? (
-          <span className="rounded bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-800">авто</span>
+          <span className="rounded-sm bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-800">авто</span>
         ) : (
-          <span className="rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">ручное</span>
+          <span className="rounded-sm bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">ручное</span>
         )}
       </span>
     );
@@ -146,14 +146,14 @@ function QuantityPerHangerCell({ product }: { product: Product }) {
 
   return (
     <span
-      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium ring-1 ring-primary/40 bg-primary/10 text-secondary-foreground"
+      className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-medium ring-1 ring-primary/40 bg-primary/10 text-secondary-foreground"
       title={[describe(primaryLengthMm, primary), ...others.map(({ lengthMm, eff }) => describe(lengthMm, eff))].join("\n")}
     >
       {fmtQtyPrecise(primary.value)} шт при {primaryLengthMm} мм
       {primary.source === "auto" ? (
-        <span className="rounded bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-800">авто</span>
+        <span className="rounded-sm bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-800">авто</span>
       ) : (
-        <span className="rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">ручное</span>
+        <span className="rounded-sm bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">ручное</span>
       )}
     </span>
   );
@@ -697,13 +697,21 @@ export function RawMaterialsPage() {
                     <div className="flex flex-col gap-1">
                       <div className="flex items-center gap-1.5">
                         <PositionSkuCell sku={product.sku} onClick={setStatsSku} />
+                        {product.third_party && (
+                          <Badge variant="secondary" className="text-xs bg-amber-100 text-amber-900">
+                            Сторонний
+                          </Badge>
+                        )}
+                        {product.third_party && product.customer && (
+                          <span className="text-xs text-amber-700">{product.customer}</span>
+                        )}
                       </div>
                       {product.aliases?.length > 0 && (
                         <div className="flex flex-wrap gap-1">
                           {product.aliases.map((alias, i) => (
                             <span
                               key={i}
-                              className="inline-flex px-1.5 py-0.5 rounded border border-transparent text-xs cursor-pointer transition-colors hover:border-primary hover:bg-secondary"
+                              className="inline-flex px-1.5 py-0.5 rounded-sm border border-transparent text-xs cursor-pointer transition-colors hover:border-primary hover:bg-secondary"
                               onClick={(e) => { e.stopPropagation(); void navigateToAlias(alias); }}
                               title="Перейти к профилю"
                             >
@@ -767,7 +775,7 @@ export function RawMaterialsPage() {
         }
         setDialogOpen(open);
       }}>
-        <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="w-full max-w-6xl max-h-[90vh] overflow-y-auto">
           <CatalogForm
             key={`${dialogMode}-${selectedProduct?.id ?? "new"}`}
             ref={formRef}

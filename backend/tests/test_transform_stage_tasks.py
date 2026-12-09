@@ -199,7 +199,16 @@ async def test_transforming_stage_task_carries_input_and_multiple_outputs(client
     await _release(client, plan, position, "300")
 
     tasks = await _tasks_by_sequence(session, position)
-    assert len(tasks) == 6
+    # #555: задачи предсоздаются только по трансформирующий этап включительно;
+    # строки плана остаются на весь маршрут, приёмников после пилы заводит
+    # первая передача с фактическим габаритом.
+    assert len(tasks) == 3
+    lines = (
+        await session.execute(
+            select(SectionPlanLine).where(SectionPlanLine.plan_position_id == position.id)
+        )
+    ).scalars().all()
+    assert len(lines) == 6, "строки плана остаются на все этапы"
 
     transform_task = tasks[2]
     assert transform_task.route_stage_id == stages[2].id
@@ -208,7 +217,7 @@ async def test_transforming_stage_task_carries_input_and_multiple_outputs(client
     assert transform_task.outputs == MULTI_OUTPUTS
 
     # На нетрансформирующих этапах задания не изменились.
-    for task in tasks[:2] + tasks[3:]:
+    for task in tasks[:2]:
         assert task.input_quantity is None
         assert task.input_dimensions is None
         assert task.outputs == []
@@ -299,7 +308,9 @@ async def test_stages_before_transform_planned_in_raw_input_units(client, sessio
     await _release(client, plan, position, "300")
 
     tasks = await _tasks_by_sequence(session, position)
-    assert len(tasks) == 6
+    # #555: только этапы по пилу включительно. Строки плана после пилы есть,
+    # но задания на них заводит передача с габаритом выхода.
+    assert len(tasks) == 3
 
     transform_stage = next(stage for stage in stages if stage.transforms_dimensions)
     pre_stage_ids = {stage.id for stage in stages if stage.sequence < transform_stage.sequence}
@@ -318,10 +329,7 @@ async def test_stages_before_transform_planned_in_raw_input_units(client, sessio
     post_tasks = [
         task for task in tasks if task.route_stage_id not in (pre_stage_ids | {transform_stage.id})
     ]
-    assert len(post_tasks) == 3, "этапы после пилы получают задания"
-    for task in post_tasks:
-        # Пила и далее — штуки позиции (выходы).
-        assert task.planned_quantity == Decimal(300)
+    assert post_tasks == [], "этапы после пилы не получают предсозданных заданий"
 
 
 @pytest.mark.asyncio

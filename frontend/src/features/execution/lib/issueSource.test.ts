@@ -164,7 +164,7 @@ describe("issueSource: строка группы эквивалентов на �
     // Внутри строки кандидаты идут по `order`, а не по порядку массива.
     expect(groups[0].candidates.map((row) => row.order)).toEqual([0, 3]);
     expect(groups[0].balanceIds).toEqual([2, 1]);
-    expect(groups[0].skuLabel).toBe("A, B (эквиваленты)");
+    expect(groups[0].skuLabel).toBe("A, B");
     expect(groups[0].hasTaskProduct).toBe(true);
     expect(groups[1].skuLabel).toBe("A");
   });

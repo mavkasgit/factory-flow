@@ -31,10 +31,13 @@ from openpyxl import Workbook
 from pydantic import BaseModel
 
 from app.api.deps import require_role
+from app.api.pagination import page_limit
 from app.core.config import settings
 from app.core.database import engine
 from app.core.sorting import SortClause, parse_sort, sort_items
 from app.models.user import UserRole
+from app.schemas.column_values import ColumnValuesOut
+from app.services import column_values
 
 logger = logging.getLogger("app.backups")
 
@@ -102,6 +105,27 @@ _SORT_NULLS_LAST_FIELDS: tuple[str, ...] = ()
 
 # Порядок по умолчанию — тот же, что давал sort_by=created_at&sort_order=desc.
 _SORT_DEFAULT = SortClause("created_at", "desc")
+
+# ─── Справочник значений колонки (#540) ────────────────────────────────
+# Бэкапы — файлы на диске, поэтому домен считается в Python по тем же
+# элементам, из которых строятся строки. Значение — ровно то, что печатает
+# `ColumnSpec.cellValue` (`features/settings/lib/backupColumns.ts`): «Размер» —
+# число строкой, пустой комментарий — «—», тип по умолчанию — `manual`.
+_COLUMN_VALUES: dict[str, Callable[[dict], str]] = {
+    "filename": lambda item: str(item.get("filename") or ""),
+    "db_name": lambda item: str(item.get("db_name") or ""),
+    "backup_type": lambda item: str(item.get("backup_type") or "manual"),
+    "size": lambda item: str(int(item.get("size") or 0)),
+    "created_at": lambda item: str(item.get("created_at") or ""),
+    "comment": lambda item: str(item.get("comment") or "—"),
+}
+
+#: Колонки, для которых сервер отдаёт справочник значений. Выводится из
+#: таблицы выше: объявить колонку и не резолвить её нельзя. Список совпадает с
+#: `VALID_SORT_FIELDS` не случайно: у каждой колонки бэкапов есть и попапер
+#: фильтра, и сортировка, а имя параметра фильтра совпадает с полем колонки.
+BACKUP_COLUMN_VALUE_FIELDS = frozenset(_COLUMN_VALUES)
+
 
 
 def _get_db_name() -> str:
@@ -500,6 +524,46 @@ def _list_backups_paginated(
     total = len(items)
     page = items[offset : offset + limit]
     return page, total
+
+
+def _backup_column_values(
+    *,
+    column: str,
+    limit: int,
+    search: str | None = None,
+    filename: str | None = None,
+    db_name: str | None = None,
+    comment: str | None = None,
+    backup_type: str | None = None,
+    size: int | None = None,
+    created_at: str | None = None,
+) -> dict:
+    """Справочник значений колонки списка бэкапов под фильтрами списка.
+
+    Источник тот же, что у строк (`_collect_backup_items`), но без пагинации
+    и сортировки: они меняют страницу, а не домен. Фильтр самой колонки
+    снимается — имя параметра совпадает с полем колонки.
+    """
+    getter = _COLUMN_VALUES[column]
+    filters = {
+        "search": search,
+        "filename": filename,
+        "db_name": db_name,
+        "comment": comment,
+        "backup_type": backup_type,
+        "size": size,
+        "created_at": created_at,
+    }
+    filters[column] = None
+    values = [
+        getter(item)
+        for item in _collect_backup_items()
+        if _backup_matches_filters(item, **filters)
+    ]
+    # «Размер» в поповере сортируется как число, а печатается строкой.
+    return column_values.rendered_values_payload(
+        values, limit, numeric=column == "size"
+    )
 
 
 class BackupsListResponse(BaseModel):
@@ -1117,7 +1181,7 @@ async def update_backup_config(payload: BackupConfigUpdate) -> dict:
 
 @router.get("", response_model=BackupsListResponse)
 async def list_backups(
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     search: str | None = Query(default=None),
     sort: str | None = Query(
@@ -1145,6 +1209,49 @@ async def list_backups(
         created_at=created_at,
     )
     return BackupsListResponse(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.get("/column-values", response_model=ColumnValuesOut)
+async def list_backup_column_values(
+    column: str = Query(
+        description=(
+            "Column field: filename | db_name | backup_type | size | created_at | comment"
+        )
+    ),
+    search: str | None = Query(default=None),
+    filename: str | None = Query(default=None),
+    db_name: str | None = Query(default=None),
+    comment: str | None = Query(default=None),
+    backup_type: str | None = Query(default=None),
+    size: int | None = Query(default=None),
+    created_at: str | None = Query(default=None),
+    limit: int = Query(default=1000, ge=1, le=1000),
+) -> ColumnValuesOut:
+    """Значения колонки попапера по всему списку бэкапов, а не по странице.
+
+    Источник тот же, что у строк: файлы на диске. Пагинация и сортировка
+    списка не принимаются — они меняют страницу, а не домен; фильтр самой
+    колонки снимается, чтобы список не схлопывался к выбранному значению.
+    """
+    if column not in BACKUP_COLUMN_VALUE_FIELDS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"колонка {column!r} не отдаёт справочник значений",
+        )
+    return ColumnValuesOut(
+        **_backup_column_values(
+            column=column,
+            limit=limit,
+            search=search,
+            filename=filename,
+            db_name=db_name,
+            comment=comment,
+            backup_type=backup_type,
+            size=size,
+            created_at=created_at,
+        )
+    )
+
 
 
 @router.get("/{filename}/download")

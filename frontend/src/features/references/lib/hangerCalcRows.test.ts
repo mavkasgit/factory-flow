@@ -17,6 +17,7 @@ import {
   rowSearchValues,
   rowSku,
   sortHangerCalcRows,
+  visibleLengthLines,
   type CalcMap,
   type HangerCalcRow,
   type PairedCalcMap,
@@ -1034,5 +1035,45 @@ describe("sortHangerCalcRows — «Лимитер» и пустая сортир
   it("без сортировки порядок строк не меняется", () => {
     const rows = [singleRow(1, "ЮП-B", 10), pairedRow(7, "ЮП-P", "ЮП-Q", 99), singleRow(2, "ЮП-A", 10)];
     expect(skus(sortHangerCalcRows(rows, []))).toEqual(["ЮП-B", "ЮП-P + ЮП-Q", "ЮП-A"]);
+  });
+});
+
+describe("visibleLengthLines — видимость подстрок по длинам (#532)", () => {
+  const linesOf = (product: Product) =>
+    buildHangerCalcRows([product], new Map(), new Map())[0].lines;
+
+  /** Реестр по возрастанию, основная — в середине: так её «своё место» видно. */
+  const threeLengths = () =>
+    linesOf(
+      makeProduct({
+        lengths: [productLength(900), productLength(2700, null, true), productLength(3000)],
+      }),
+    );
+
+  it("свёрнутая строка печатает только основную длину", () => {
+    const shown = visibleLengthLines(threeLengths(), false);
+    expect(shown.lines.map((line) => line.lengthMm)).toEqual([2700]);
+    expect(shown.hidden).toBe(2);
+  });
+
+  it("раскрытая строка печатает основную первой, остальные — по возрастанию", () => {
+    // Основная 2700 стоит первой, хотя в реестре она вторая: иначе раскрытие
+    // сдвигало бы вниз подпись и переключатель.
+    const shown = visibleLengthLines(threeLengths(), true);
+    expect(shown.lines.map((line) => line.lengthMm)).toEqual([2700, 900, 3000]);
+    expect(shown.hidden).toBe(2);
+  });
+
+  it("строка с одной длиной ничего не прячет", () => {
+    const shown = visibleLengthLines(linesOf(makeProduct({ lengths: [productLength(2700, null, true)] })), false);
+    expect(shown.lines).toHaveLength(1);
+    expect(shown.hidden).toBe(0);
+  });
+
+  it("строка без длин — одна подстрока «—», прятать нечего", () => {
+    const shown = visibleLengthLines(linesOf(makeProduct({ lengths: [] })), false);
+    expect(shown.lines).toHaveLength(1);
+    expect(shown.lines[0]?.lengthMm).toBeNull();
+    expect(shown.hidden).toBe(0);
   });
 });

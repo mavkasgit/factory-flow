@@ -2,16 +2,28 @@ import React, { useEffect, useImperativeHandle, useState, forwardRef, useCallbac
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Image, Maximize2, Camera, Trash2, Plus, ChevronDown, ChevronUp } from "lucide-react";
+import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Checkbox } from "@/shared/ui/checkbox";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/shared/ui/alert-dialog";
 import { FullscreenPhoto } from "./FullscreenPhoto";
 import { ImageUploadModal } from "./ImageUploadModal";
 import { ProductSearchMulti } from "./ProductSearchMulti";
 import { ProductDimensionsSection, type ProductDimensionsSectionHandle } from "./ProductDimensionsSection";
 import { ProductPairsSection } from "./ProductPairsSection";
+import { ProductSourceNamesSection } from "./ProductSourceNamesSection";
 import { productPhotoUrl } from "./productPhotoUrl";
-import { uploadProductPhoto, getErrorMessage } from "@/shared/api/products";
+import { deleteProductPhoto, uploadProductPhoto, getErrorMessage } from "@/shared/api/products";
 import { listDimensionTypes } from "../api";
 import { queryKeys } from "@/shared/api/queryKeys";
 import { calcHanger, type HangerCalcResult } from "@/shared/api/hangerCalc";
@@ -20,7 +32,10 @@ import { parseNumericInput } from "@/shared/lib/parseNumericInput";
 import { isLengthState } from "@/shared/lib/dimensionState";
 import { RadioGroup, RadioGroupItem } from "@/shared/ui/radio-group";
 import { cn } from "@/shared/utils/cn";
-import type { Product, ProductLength, CreateProductInput, PatchProductInput, QuantityPerHangerDict, DimensionState, HangerMode } from "@/shared/api/products";
+import type { Product, ProductLength, CreateProductInput, PatchProductInput, QuantityPerHangerDict, DimensionState, HangerMode, ThirdPartyPack } from "@/shared/api/products";
+
+/** Ключ ручной нормы объёмного артикула без длины (ADR-0075). */
+const DEFAULT_HANGER_KEY = "default";
 
 export type DialogMode = "create" | "edit";
 
@@ -68,8 +83,9 @@ function manualChangeTexts(
     .sort((a, b) => Number(a) - Number(b));
   const changed = keys.filter((k) => (productManuals[k] ?? null) !== (merged[k] ?? null));
   if (changed.length === 0) return null;
+  const keyLabel = (key: string) => (key === DEFAULT_HANGER_KEY ? "по умолчанию" : `${key} мм`);
   const fmt = (m: Record<string, number | null>) =>
-    changed.map((k) => `${k} мм: ${m[k] ?? "—"}`).join("; ");
+    changed.map((k) => `${keyLabel(k)}: ${m[k] ?? "—"}`).join("; ");
   return { from: fmt(productManuals), to: fmt(merged) };
 }
 
@@ -148,7 +164,22 @@ function buildInitialForm(product: Product | null, mode: DialogMode): CreateProd
     aliases: product?.aliases ?? [],
     lengths: lengthsFromProduct(product),
     is_laminated: product?.is_laminated ?? false,
+    third_party: product?.third_party ?? false,
+    customer: product?.customer ?? null,
+    pack: product?.pack ?? null,
   };
+}
+
+/** Норма комплекта: 4 × 2 = 8 шт; null, если числа неположительные. */
+function packNorm(pack: ThirdPartyPack | null | undefined): number | null {
+  if (!pack || pack.sets_per_hanger <= 0 || pack.pieces_per_set <= 0) return null;
+  return pack.sets_per_hanger * pack.pieces_per_set;
+}
+
+/** Комплект для списка изменений: «4 × 2 = 8 шт». */
+function packText(pack: ThirdPartyPack | null | undefined): string {
+  if (!pack) return "—";
+  return `${pack.sets_per_hanger} × ${pack.pieces_per_set} = ${pack.sets_per_hanger * pack.pieces_per_set} шт`;
 }
 
 function getChanges(form: CreateProductInput, product: Product | null, isCreate: boolean): FieldChange[] {
@@ -197,6 +228,9 @@ function getChanges(form: CreateProductInput, product: Product | null, isCreate:
   }
   if (!eq(form.is_laminated ?? false, product.is_laminated)) changes.push({ field: "is_laminated", label: "Ламинируется", from: product.is_laminated ? "Да" : "Нет", to: form.is_laminated ? "Да" : "Нет" });
   if (!eq(form.dimension_state ?? "length", product.dimension_state ?? "length")) changes.push({ field: "dimension_state", label: "Размерность", from: product.dimension_state ?? "length", to: form.dimension_state ?? "length" });
+  if (!eq(form.third_party ?? false, product.third_party ?? false)) changes.push({ field: "third_party", label: "Сторонний заказ", from: product.third_party ? "Да" : "Нет", to: form.third_party ? "Да" : "Нет" });
+  if (!eq(form.customer ?? null, product.customer ?? null)) changes.push({ field: "customer", label: "Заказчик", from: product.customer ?? "—", to: form.customer ?? "—" });
+  if (!eq(form.pack ?? null, product.pack ?? null)) changes.push({ field: "pack", label: "Комплект", from: packText(product.pack), to: packText(form.pack) });
   return changes;
 }
 
@@ -216,6 +250,32 @@ type HangerSheetPreviewState =
   | { status: "loading" }
   | { status: "ready"; result: HangerCalcResult | null }
   | { status: "error"; message: string };
+
+/** Слоты изображения артикула (#465): фото, превью для списков, чертёж. */
+type PhotoSlot = "full" | "thumb" | "drawing";
+
+/** Состояние операции одного слота: прогресс и ошибка не общие. */
+type SlotOperation = { busy: "upload" | "delete" | null; error: string | null };
+
+const EMPTY_SLOT_OPERATION: SlotOperation = { busy: null, error: null };
+
+function emptySlotOperations(): Record<PhotoSlot, SlotOperation> {
+  return {
+    full: { ...EMPTY_SLOT_OPERATION },
+    thumb: { ...EMPTY_SLOT_OPERATION },
+    drawing: { ...EMPTY_SLOT_OPERATION },
+  };
+}
+
+/** Форматы, которые принимает любой слот (конвертация PDF — вне карточки). */
+const PHOTO_SLOT_ACCEPT = "image/png,image/jpeg";
+const PHOTO_SLOT_HINT = "PNG или JPEG";
+
+const PHOTO_DELETE_TITLES: Record<PhotoSlot, string> = {
+  full: "Удалить фото?",
+  thumb: "Удалить превью?",
+  drawing: "Удалить чертёж?",
+};
 
 export const CatalogForm = forwardRef<CatalogFormRef, {
   product: Product | null;
@@ -243,11 +303,17 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
   const handleCloseFullscreen = useCallback(() => {
     setFullscreenPhoto(null);
   }, []);
-  const [localPhotoFull, setLocalPhotoFull] = useState<string | null>(null);
-  const [localPhotoThumb, setLocalPhotoThumb] = useState<string | null>(null);
+  // undefined — слот не трогали в этой сессии, null — удалён локально:
+  // так пустой слот честный, а не подставляет соседний файл (#465).
+  const [localPhotoFull, setLocalPhotoFull] = useState<string | null | undefined>(undefined);
+  const [localPhotoThumb, setLocalPhotoThumb] = useState<string | null | undefined>(undefined);
+  const [localPhotoDrawing, setLocalPhotoDrawing] = useState<string | null | undefined>(undefined);
+  const [localVisualOrigin, setLocalVisualOrigin] = useState<"own" | "alias" | null | undefined>(undefined);
+  const [slotOperations, setSlotOperations] = useState<Record<PhotoSlot, SlotOperation>>(emptySlotOperations);
+  const [pendingDelete, setPendingDelete] = useState<PhotoSlot | null>(null);
   const [uploadFullModal, setUploadFullModal] = useState(false);
   const [uploadThumbModal, setUploadThumbModal] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploadDrawingModal, setUploadDrawingModal] = useState(false);
   const [newLength, setNewLength] = useState("");
   const [form, setForm] = useState<CreateProductInput>(() => buildInitialForm(product, mode));
   const [hangerPreview, setHangerPreview] = useState<HangerPreviewState>({ status: "idle" });
@@ -274,8 +340,12 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
 
   useEffect(() => {
     setForm(buildInitialForm(product, mode));
-    setLocalPhotoFull(null);
-    setLocalPhotoThumb(null);
+    setLocalPhotoFull(undefined);
+    setLocalPhotoThumb(undefined);
+    setLocalPhotoDrawing(undefined);
+    setLocalVisualOrigin(undefined);
+    setSlotOperations(emptySlotOperations());
+    setPendingDelete(null);
     setNewLength("");
     setHangerPreview({ status: "idle" });
     setSheetPreview({ status: "idle" });
@@ -298,6 +368,12 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
   const autoMode = (form.hanger_mode ?? "auto") === "auto";
   const sheetMode: HangerMode = form.hanger_mode ?? "auto";
   const isSheet = isSheetState(form.dimension_state);
+  // Сторонний заказ — односторонняя отметка: «Свой» не показываем, это
+  // состояние по умолчанию. Норма объёмного артикула без длины живёт под
+  // ключом `default` (ADR-0075), а не под длиной полотна.
+  const isThirdParty = form.third_party === true;
+  const isThirdPartyVolume = isThirdParty && form.dimension_state === "volume";
+  const defaultManual = form.quantity_per_hanger?.[DEFAULT_HANGER_KEY]?.manual ?? null;
   const canUseAuto = !isLengthState(form.dimension_state) || Boolean(
     typeof form.perimeter_mm === "number" && form.perimeter_mm > 0 &&
     typeof form.mount_width_mm === "number" && form.mount_width_mm > 0
@@ -414,6 +490,50 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
     }));
   };
 
+  /** Ручная норма объёмного артикула без длины — ключ `default` (ADR-0075). */
+  const updateDefaultManual = (value: number | null) => {
+    setForm((f) => ({
+      ...f,
+      quantity_per_hanger: {
+        ...(f.quantity_per_hanger ?? {}),
+        [DEFAULT_HANGER_KEY]: { auto: null, manual: value },
+      },
+    }));
+  };
+
+  /** Комплект меняет норму: 4 × 2 = 8 шт на подвес. */
+  const applyPack = (pack: ThirdPartyPack) => {
+    const norm = packNorm(pack);
+    setForm((f) => ({
+      ...f,
+      pack,
+      quantity_per_hanger: (f.dimension_state ?? "length") === "volume"
+        ? { ...(f.quantity_per_hanger ?? {}), [DEFAULT_HANGER_KEY]: { auto: null, manual: norm } }
+        : f.quantity_per_hanger,
+    }));
+  };
+
+  const toggleThirdParty = (checked: boolean) => {
+    setForm((f) => {
+      if (!checked) {
+        return { ...f, third_party: false, customer: null, pack: null };
+      }
+      const isVolume = (f.dimension_state ?? "length") === "volume";
+      const pack = f.pack ?? { sets_per_hanger: 1, pieces_per_set: 1 };
+      const norm = packNorm(pack);
+      return {
+        ...f,
+        third_party: true,
+        pack,
+        // Ручная норма default допустима только в manual-режиме (ADR-0075).
+        hanger_mode: isVolume ? "manual" : f.hanger_mode,
+        quantity_per_hanger: isVolume
+          ? { ...(f.quantity_per_hanger ?? {}), [DEFAULT_HANGER_KEY]: { auto: null, manual: norm } }
+          : f.quantity_per_hanger,
+      };
+    });
+  };
+
   /** Явная очистка нормы-сироты: null по ключу уходит в PATCH (ADR-0047). */
   const clearOrphanNorm = useCallback((key: string) => {
     setForm((f) => ({
@@ -479,11 +599,21 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
     const merged = mergedManuals(form.quantity_per_hanger ?? null, product.quantity_per_hanger ?? null);
     if (!eq(merged, manualByLength(product.quantity_per_hanger ?? null))) {
       // Лист (#126): ключ словаря — длина полотна из осей, не список длин профиля.
-      const payloadLengths = !isSheet && formLengths.length > 0 ? formLengths : sheetLen != null ? [sheetLen] : [];
+      // Сторонний объёмный заказ нормируется ключом `default`, а не длиной.
+      const payloadLengths = isThirdPartyVolume
+        ? []
+        : !isSheet && formLengths.length > 0
+          ? formLengths
+          : sheetLen != null
+            ? [sheetLen]
+            : [];
       // Ключи вне реестра (норма-сирота, снятая длина) едут в payload иначе:
       // сервер не отличит их снятие от молчаливой правки карточки (ADR-0047).
       const extraKeys = Object.keys(form.quantity_per_hanger ?? {}).filter(
-        (key) => !payloadLengths.some((length) => lengthKey(length) === key),
+        (key) =>
+          !payloadLengths.some((length) => lengthKey(length) === key) &&
+          // `default` — только для объёмного артикула (ADR-0075).
+          (key !== DEFAULT_HANGER_KEY || form.dimension_state === "volume"),
       );
       patch.quantity_per_hanger = buildManualPayloadDict(payloadLengths, merged, extraKeys);
     }
@@ -495,8 +625,11 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
     if (!eq(form.is_laminated ?? false, product.is_laminated)) patch.is_laminated = form.is_laminated;
     if (!eq(form.dimension_state ?? "length", product.dimension_state ?? "length")) patch.dimension_state = form.dimension_state;
     if (!eq(form.hanger_mode ?? "auto", product.hanger_mode ?? "auto")) patch.hanger_mode = form.hanger_mode ?? "auto";
+    if (!eq(form.third_party ?? false, product.third_party ?? false)) patch.third_party = form.third_party ?? false;
+    if (!eq(form.customer ?? null, product.customer ?? null)) patch.customer = form.customer ?? null;
+    if (!eq(form.pack ?? null, product.pack ?? null)) patch.pack = form.pack ?? null;
     return patch;
-  }, [form, product, isSheet, sheetLen]);
+  }, [form, product, isSheet, sheetLen, isThirdPartyVolume]);
 
   const doSave = async () => {
     await dimsRef.current?.flushPending();
@@ -531,50 +664,138 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
       return m != null && !(m > 0);
     });
   // Лист (#126): в ручном режиме значение должно быть положительным.
-  const sheetManual = sheetLen != null ? manualForLength(sheetLen) : null;
+  // У стороннего объёмного заказа норма — `default`, длины полотна может не быть.
+  const sheetManual = isThirdPartyVolume
+    ? defaultManual
+    : sheetLen != null
+      ? manualForLength(sheetLen)
+      : null;
   const sheetManualInvalid = isSheet && sheetMode === "manual" && sheetManual != null && !(sheetManual > 0);
-  const hasValidationErrors = (autoMode && autoUnavailable) || perimeterInvalid || mountWidthInvalid || quantityInvalid || sheetManualInvalid;
+  const defaultInvalid = isThirdPartyVolume && defaultManual != null && !(defaultManual > 0);
+  const packInvalid =
+    isThirdParty &&
+    (form.pack == null ||
+      form.pack.sets_per_hanger <= 0 ||
+      form.pack.pieces_per_set <= 0);
+  const hasValidationErrors =
+    (autoMode && autoUnavailable) ||
+    perimeterInvalid ||
+    mountWidthInvalid ||
+    quantityInvalid ||
+    sheetManualInvalid ||
+    defaultInvalid ||
+    packInvalid ||
+    (isThirdPartyVolume && sheetMode !== "manual");
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
     onChangesChange?.(changes);
   }, [isDirty, onDirtyChange, onChangesChange, changes]);
 
+  const revokeBlob = (url: string | null | undefined) => {
+    if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+  };
+
+  /** Заменить локальный URL одного слота, не трогая соседние (#465). */
+  const replaceLocalSlot = (slot: PhotoSlot, url: string | null) => {
+    if (slot === "full") {
+      revokeBlob(localPhotoFull);
+      setLocalPhotoFull(url);
+    } else if (slot === "drawing") {
+      revokeBlob(localPhotoDrawing);
+      setLocalPhotoDrawing(url);
+    } else {
+      revokeBlob(localPhotoThumb);
+      setLocalPhotoThumb(url);
+    }
+  };
+
+  const updateSlotOperation = (slot: PhotoSlot, patch: Partial<SlotOperation>) => {
+    setSlotOperations((current) => ({
+      ...current,
+      [slot]: { ...current[slot], ...patch },
+    }));
+  };
+
   // Cleanup blob URLs on unmount
   useEffect(() => {
     return () => {
       if (localPhotoFull?.startsWith("blob:")) URL.revokeObjectURL(localPhotoFull);
       if (localPhotoThumb?.startsWith("blob:")) URL.revokeObjectURL(localPhotoThumb);
+      if (localPhotoDrawing?.startsWith("blob:")) URL.revokeObjectURL(localPhotoDrawing);
     };
-  }, [localPhotoFull, localPhotoThumb]);
+  }, [localPhotoFull, localPhotoThumb, localPhotoDrawing]);
 
-  const handlePhotoUpload = async (file: File, target: "full" | "thumb") => {
+  const handlePhotoUpload = async (file: File, slot: PhotoSlot) => {
     if (!product?.id) return;
-    setUploading(true);
+    updateSlotOperation(slot, { busy: "upload", error: null });
     try {
-      const updated = await uploadProductPhoto(product.id, file, target);
-      if (target === "full") {
-        if (localPhotoFull?.startsWith("blob:")) URL.revokeObjectURL(localPhotoFull);
-        setLocalPhotoFull(productPhotoUrl(updated, "full"));
-      } else {
-        if (localPhotoThumb?.startsWith("blob:")) URL.revokeObjectURL(localPhotoThumb);
-        setLocalPhotoThumb(productPhotoUrl(updated, "thumb"));
-      }
-    } catch {
+      const updated = await uploadProductPhoto(product.id, file, slot);
+      // Свой файл слота: фото не подставляется вместо чертежа и наоборот.
+      const stored =
+        slot === "full"
+          ? updated.photo_full
+          : slot === "thumb"
+            ? updated.photo_thumb
+            : updated.drawing_full;
+      replaceLocalSlot(slot, stored ? productPhotoUrl(updated, slot) : null);
+      if (slot === "drawing") setLocalVisualOrigin(updated.visual_origin ?? "own");
+    } catch (error) {
+      // Ошибка одного слота остаётся в своём блоке и не трогает соседний.
+      updateSlotOperation(slot, { error: getErrorMessage(error) });
     } finally {
-      setUploading(false);
+      updateSlotOperation(slot, { busy: null });
     }
   };
 
-  const handlePhotoSelect = (file: File, target: "full" | "thumb") => {
-    if (isCreate) return;
-    handlePhotoUpload(file, target);
+  const handlePhotoDelete = async (slot: PhotoSlot) => {
+    if (!product?.id) return;
+    updateSlotOperation(slot, { busy: "delete", error: null });
+    try {
+      await deleteProductPhoto(product.id, slot);
+      replaceLocalSlot(slot, null);
+      if (slot === "drawing") setLocalVisualOrigin(null);
+    } catch (error) {
+      updateSlotOperation(slot, { error: getErrorMessage(error) });
+    } finally {
+      updateSlotOperation(slot, { busy: null });
+    }
   };
 
-  // #404: версия идёт в URL каждого фото отдельно. Локальная после загрузки
+  const handlePhotoSelect = (file: File, slot: PhotoSlot) => {
+    if (isCreate) return;
+    void handlePhotoUpload(file, slot);
+  };
+
+  // #404: версия идёт в URL каждого слота отдельно. Локальная после загрузки
   // уже содержит `?v=`, сохранённые в товаре — получают свою версию здесь.
-  const fullPhotoUrl = localPhotoFull ?? productPhotoUrl(product, "full");
-  const thumbPhotoUrl = localPhotoThumb ?? productPhotoUrl(product, "thumb");
+  // Слот без своего файла пуст: подстановка соседнего — только в просмотре.
+  const fullPhotoUrl =
+    localPhotoFull === undefined
+      ? product?.photo_full
+        ? productPhotoUrl(product, "full")
+        : null
+      : localPhotoFull;
+  const thumbPhotoUrl =
+    localPhotoThumb === undefined
+      ? product?.photo_thumb
+        ? productPhotoUrl(product, "thumb")
+        : null
+      : localPhotoThumb;
+  const drawingPhotoUrl =
+    localPhotoDrawing === undefined
+      ? product?.drawing_full
+        ? productPhotoUrl(product, "drawing")
+        : null
+      : localPhotoDrawing;
+  const visualOrigin = localVisualOrigin === undefined ? product?.visual_origin : localVisualOrigin;
+  const drawingFromAlias = Boolean(drawingPhotoUrl) && visualOrigin === "alias";
+  // Полный просмотр открывает тот слот, по которому кликнули: у каждого
+  // изображения своя роль, «главной» картинки больше нет (ADR-0078).
+  const openFullscreen = (url: string | null) => {
+    if (url) setFullscreenPhoto(url);
+  };
+  const anySlotBusy = Object.values(slotOperations).some((operation) => operation.busy !== null);
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4 mt-4">
@@ -588,85 +809,343 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
 
       <div className="grid grid-cols-1 md:grid-cols-[320px_1fr] gap-6">
         <div className="flex flex-col gap-3">
-          {/* Main photo */}
-          <div
-            className="relative w-full h-96 md:h-[420px] bg-muted rounded-lg flex items-center justify-center overflow-hidden group/photo cursor-pointer hover:ring-2 ring-primary transition-all"
-            onClick={() => {
-              if (fullPhotoUrl) setFullscreenPhoto(fullPhotoUrl);
-            }}
+          {/* Два независимых слота (#465): «Фото изделия» и «Чертёж».
+              У каждого своё превью, загрузка и удаление, а пустой слот
+              честный — соседний файл в карточке не подставляется. */}
+          <section
+            aria-label="Фото изделия"
+            className="rounded-lg border bg-muted/20 p-3 space-y-3"
           >
-            {fullPhotoUrl ? (
-              <>
-                <img
-                  src={fullPhotoUrl}
-                  alt={product?.name || ""}
-                  className="w-full h-full object-contain pointer-events-none"
-                />
-                <div className="absolute bottom-2 right-2 p-2 bg-black/50 text-white rounded-full pointer-events-none">
-                  <Maximize2 className="w-5 h-5" />
-                </div>
-              </>
-            ) : (
-              <Image className="w-16 h-16 text-muted-foreground" />
-            )}
-          </div>
+            <h3 className="text-sm font-medium">Фото изделия</h3>
 
-          {/* Main photo upload button */}
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            disabled={uploading || isCreate || readOnly}
-            onClick={() => setUploadFullModal(true)}
-          >
-            <Camera className="w-4 h-4 mr-2" />
-            Загрузить основное фото
-          </Button>
-
-          {/* Thumbnail preview + upload */}
-          <div className="flex items-center gap-3">
             <div
-              className="relative w-20 h-20 shrink-0 bg-muted rounded-lg flex items-center justify-center overflow-hidden cursor-pointer hover:ring-2 ring-primary transition-all"
-              onClick={() => {
-                if (thumbPhotoUrl) setFullscreenPhoto(thumbPhotoUrl);
+              className={cn(
+                "relative w-full h-56 bg-muted rounded-lg flex items-center justify-center overflow-hidden transition-all",
+                fullPhotoUrl && "cursor-pointer hover:ring-2 ring-primary",
+              )}
+              role={fullPhotoUrl ? "button" : undefined}
+              tabIndex={fullPhotoUrl ? 0 : undefined}
+              aria-label={fullPhotoUrl ? "Открыть фото полностью" : undefined}
+              onClick={() => openFullscreen(fullPhotoUrl)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  openFullscreen(fullPhotoUrl);
+                }
               }}
             >
-              {thumbPhotoUrl ? (
+              {fullPhotoUrl ? (
                 <>
                   <img
-                    src={thumbPhotoUrl}
-                    alt="Preview"
-                    className="w-full h-full object-contain pointer-events-none"
+                    src={fullPhotoUrl}
+                    alt={`${product?.name || "Артикул"} — фото`}
+                    className="w-full h-full object-contain"
                   />
-                  <div className="absolute bottom-1 right-1 p-1 bg-black/50 text-white rounded-full pointer-events-none">
-                    <Maximize2 className="w-3 h-3" />
+                  <div className="absolute bottom-2 right-2 p-2 bg-black/50 text-white rounded-full pointer-events-none">
+                    <Maximize2 className="w-4 h-4" />
                   </div>
                 </>
               ) : (
-                <Image className="w-6 h-6 text-muted-foreground" />
+                <div className="text-center text-sm text-muted-foreground">
+                  <Image className="w-10 h-10 mx-auto mb-1" />
+                  Фото нет
+                </div>
               )}
             </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              className="flex-1"
-              disabled={uploading || isCreate || readOnly}
-              onClick={() => setUploadThumbModal(true)}
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1"
+                disabled={slotOperations.full.busy !== null || isCreate || readOnly}
+                onClick={() => setUploadFullModal(true)}
+              >
+                <Camera className="w-4 h-4 mr-2" />
+                {slotOperations.full.busy === "upload"
+                  ? "Загрузка…"
+                  : fullPhotoUrl
+                    ? "Заменить фото"
+                    : "Загрузить фото"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label="Удалить фото"
+                disabled={!fullPhotoUrl || slotOperations.full.busy !== null || readOnly}
+                onClick={() => setPendingDelete("full")}
+              >
+                <Trash2 className="w-4 h-4 mr-2" />
+                Удалить
+              </Button>
+            </div>
+            {slotOperations.full.busy === "delete" && (
+              <p className="text-xs text-muted-foreground">Удаление…</p>
+            )}
+            {slotOperations.full.error && (
+              <p role="alert" className="text-xs text-destructive">
+                {slotOperations.full.error}
+              </p>
+            )}
+
+            <div className="flex items-center gap-3 border-t pt-3">
+              <div
+                className={cn(
+                  "relative w-16 h-16 shrink-0 bg-muted rounded-lg flex items-center justify-center overflow-hidden transition-all",
+                  thumbPhotoUrl && "cursor-pointer hover:ring-2 ring-primary",
+                )}
+                role={thumbPhotoUrl ? "button" : undefined}
+                tabIndex={thumbPhotoUrl ? 0 : undefined}
+                aria-label={thumbPhotoUrl ? "Открыть превью полностью" : undefined}
+                onClick={() => openFullscreen(thumbPhotoUrl)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    openFullscreen(thumbPhotoUrl);
+                  }
+                }}
+              >
+                {thumbPhotoUrl ? (
+                  <>
+                    <img
+                      src={thumbPhotoUrl}
+                      alt={`${product?.name || "Артикул"} — превью`}
+                      className="w-full h-full object-contain"
+                    />
+                    <div className="absolute bottom-1 right-1 p-1 bg-black/50 text-white rounded-full pointer-events-none">
+                      <Maximize2 className="w-3 h-3" />
+                    </div>
+                  </>
+                ) : (
+                  <span className="text-[10px] text-muted-foreground text-center px-1">
+                    Превью нет
+                  </span>
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0 space-y-1">
+                <p className="text-xs text-muted-foreground">Превью для списков</p>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-1"
+                    disabled={slotOperations.thumb.busy !== null || isCreate || readOnly}
+                    onClick={() => setUploadThumbModal(true)}
+                  >
+                    <Camera className="w-4 h-4 mr-2" />
+                    {slotOperations.thumb.busy === "upload"
+                      ? "Загрузка…"
+                      : thumbPhotoUrl
+                        ? "Заменить превью"
+                        : "Загрузить превью"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Удалить превью"
+                    disabled={!thumbPhotoUrl || slotOperations.thumb.busy !== null || readOnly}
+                    onClick={() => setPendingDelete("thumb")}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
+                {slotOperations.thumb.error && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {slotOperations.thumb.error}
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <section
+            aria-label="Чертёж"
+            className="rounded-lg border bg-muted/20 p-3 space-y-3"
+          >
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-medium">Чертёж</h3>
+              {drawingFromAlias && (
+                <Badge variant="outline" className="text-[10px]">
+                  Чертёж алиаса
+                </Badge>
+              )}
+            </div>
+
+            <div
+              className={cn(
+                "relative w-full h-56 bg-muted rounded-lg flex items-center justify-center overflow-hidden transition-all",
+                drawingPhotoUrl && "cursor-pointer hover:ring-2 ring-primary",
+              )}
+              role={drawingPhotoUrl ? "button" : undefined}
+              tabIndex={drawingPhotoUrl ? 0 : undefined}
+              aria-label={drawingPhotoUrl ? "Открыть чертёж полностью" : undefined}
+              onClick={() => openFullscreen(drawingPhotoUrl)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  openFullscreen(drawingPhotoUrl);
+                }
+              }}
             >
-              <Camera className="w-4 h-4 mr-2" />
-              Загрузить превью
-            </Button>
-          </div>
+              {drawingPhotoUrl ? (
+                <>
+                  <img
+                    src={drawingPhotoUrl}
+                    alt={`${product?.name || "Артикул"} — чертёж`}
+                    className="w-full h-full object-contain"
+                  />
+                  <div className="absolute bottom-2 right-2 p-2 bg-black/50 text-white rounded-full pointer-events-none">
+                    <Maximize2 className="w-4 h-4" />
+                  </div>
+                </>
+              ) : (
+                <div className="text-center text-sm text-muted-foreground">
+                  <Image className="w-10 h-10 mx-auto mb-1" />
+                  Чертежа нет
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1"
+                disabled={slotOperations.drawing.busy !== null || isCreate || readOnly}
+                onClick={() => setUploadDrawingModal(true)}
+              >
+                <Camera className="w-4 h-4 mr-2" />
+                {slotOperations.drawing.busy === "upload"
+                  ? "Загрузка…"
+                  : drawingPhotoUrl
+                    ? "Заменить чертёж"
+                    : "Загрузить чертёж"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label="Удалить чертёж"
+                disabled={!drawingPhotoUrl || slotOperations.drawing.busy !== null || readOnly}
+                onClick={() => setPendingDelete("drawing")}
+              >
+                <Trash2 className="w-4 h-4 mr-2" />
+                Удалить
+              </Button>
+            </div>
+            {slotOperations.drawing.busy === "delete" && (
+              <p className="text-xs text-muted-foreground">Удаление…</p>
+            )}
+            {slotOperations.drawing.error && (
+              <p role="alert" className="text-xs text-destructive">
+                {slotOperations.drawing.error}
+              </p>
+            )}
+          </section>
 
           {isCreate && (
             <p className="text-xs text-muted-foreground text-center">
-              Фото загружаются после создания товара
+              Фото и чертёж загружаются после создания товара
             </p>
           )}
         </div>
 
         <div className="space-y-3">
+          {/* Сторонний заказ (T-383): отметка односторонняя — «Свой» не
+              показываем, это состояние по умолчанию. Поля заказчика и
+              комплекта живут рядом, норма считается из комплекта. */}
+          <label
+            className={cn(
+              "flex items-start gap-2 rounded-lg border px-3 py-2 cursor-pointer transition-colors",
+              isThirdParty
+                ? "border-amber-300 bg-amber-50"
+                : "border-border bg-muted/20 hover:bg-muted/40",
+              readOnly && "cursor-default",
+            )}
+          >
+            <Checkbox
+              id="third_party"
+              className="mt-0.5"
+              checked={isThirdParty}
+              onCheckedChange={(checked) => toggleThirdParty(checked === true)}
+              disabled={readOnly}
+            />
+            <span className="min-w-0">
+              <span className={cn("block text-sm font-medium", isThirdParty && "text-amber-900")}>
+                Сторонний
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                материал заказчика — завод только обрабатывает. Обычный артикул — состояние по умолчанию.
+              </span>
+            </span>
+          </label>
+
+          {isThirdParty && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-amber-900" htmlFor="third-party-customer">
+                  Заказчик
+                </label>
+                <Input
+                  id="third-party-customer"
+                  value={form.customer ?? ""}
+                  onChange={(e) => update("customer", e.target.value || null)}
+                  placeholder="ГорКомплекс"
+                  disabled={readOnly}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-amber-900" htmlFor="third-party-sets">
+                  Комплектов на подвес
+                </label>
+                <Input
+                  id="third-party-sets"
+                  type="number"
+                  min={1}
+                  className="h-9"
+                  value={form.pack?.sets_per_hanger || ""}
+                  onChange={(e) =>
+                    applyPack({
+                      sets_per_hanger: parseNumericInput(e.target.value) ?? 0,
+                      pieces_per_set: form.pack?.pieces_per_set ?? 0,
+                    })
+                  }
+                  disabled={readOnly}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-amber-900" htmlFor="third-party-pieces">
+                  Предметов в комплекте
+                </label>
+                <Input
+                  id="third-party-pieces"
+                  type="number"
+                  min={1}
+                  className="h-9"
+                  value={form.pack?.pieces_per_set || ""}
+                  onChange={(e) =>
+                    applyPack({
+                      sets_per_hanger: form.pack?.sets_per_hanger ?? 0,
+                      pieces_per_set: parseNumericInput(e.target.value) ?? 0,
+                    })
+                  }
+                  disabled={readOnly}
+                />
+              </div>
+              <p className="sm:col-span-3 text-xs text-amber-800">
+                {packNorm(form.pack) != null
+                  ? `Норма: ${packNorm(form.pack)} шт на подвес (${packText(form.pack)})`
+                  : "Укажите комплекты и предметы — норма посчитается сама."}
+              </p>
+              {packInvalid && (
+                <p className="sm:col-span-3 text-xs text-destructive">
+                  Комплектов и предметов должно быть больше нуля.
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
               <label className="text-sm font-medium">Артикул</label>
@@ -711,7 +1190,7 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
                 <span className="text-sm font-medium leading-none">Парный профиль:</span>
                 <span
                   className={cn(
-                    "text-xs px-1.5 py-0.5 rounded",
+                    "text-xs px-1.5 py-0.5 rounded-sm",
                     (product?.is_paired_profile ?? false)
                       ? "bg-purple-100 text-purple-800 font-medium"
                       : "bg-muted text-muted-foreground",
@@ -1019,8 +1498,17 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
                     className="flex items-center gap-4"
                   >
                     <div className="flex items-center gap-1.5">
-                      <RadioGroupItem value="auto" id="hanger-mode-auto" />
-                      <label htmlFor="hanger-mode-auto" className={cn("text-sm cursor-pointer", sheetMode === "auto" && "font-semibold")}>Авто</label>
+                      <RadioGroupItem value="auto" id="hanger-mode-auto" disabled={isThirdPartyVolume} />
+                      <label
+                        htmlFor="hanger-mode-auto"
+                        className={cn(
+                          "text-sm cursor-pointer",
+                          sheetMode === "auto" && "font-semibold",
+                          isThirdPartyVolume && "text-muted-foreground/60 cursor-not-allowed",
+                        )}
+                      >
+                        Авто
+                      </label>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <RadioGroupItem value="manual" id="hanger-mode-manual" />
@@ -1028,6 +1516,11 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
                     </div>
                   </RadioGroup>
                 </div>
+                {isThirdPartyVolume && (
+                  <p className="text-xs text-muted-foreground">
+                    Для стороннего заказа норма задаётся вручную — из комплекта или числом.
+                  </p>
+                )}
 
                 {sheetMode === "auto" ? (
                   <div className="flex flex-wrap items-center gap-2">
@@ -1038,7 +1531,7 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
                       sheetPreview.result.is_calculable ? (
                         <>
                           <span className="text-sm font-medium">{sheetPreview.result.total} шт</span>
-                          <span className="rounded bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-800">авто</span>
+                          <span className="rounded-sm bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-800">авто</span>
                         </>
                       ) : (
                         <span className="text-xs text-destructive">{sheetPreview.result.reason ?? "Расчёт невозможен"}</span>
@@ -1060,19 +1553,24 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
                         sheetManualInvalid && "border-destructive focus-visible:ring-destructive",
                         !sheetManualInvalid && "bg-amber-50 border-amber-300",
                       )}
-                      value={sheetLen != null ? manualForLength(sheetLen) ?? "" : ""}
+                      value={sheetManual ?? ""}
                       onChange={(e) => {
                         const parsed = parseNumericInput(e.target.value);
-                        if (sheetLen != null) updateManualForLength(sheetLen, parsed == null ? null : Math.trunc(parsed));
+                        const value = parsed == null ? null : Math.trunc(parsed);
+                        if (isThirdPartyVolume) {
+                          updateDefaultManual(value);
+                        } else if (sheetLen != null) {
+                          updateManualForLength(sheetLen, value);
+                        }
                       }}
-                      disabled={readOnly || isCreate || sheetLen == null}
+                      disabled={readOnly || (isCreate && !isThirdPartyVolume) || (!isThirdPartyVolume && sheetLen == null)}
                     />
-                    {isCreate && (
+                    {isCreate && !isThirdPartyVolume && (
                       <span className="text-xs text-muted-foreground">
                         Ручное значение вводится после создания артикула и заведения измерений.
                       </span>
                     )}
-                    {!isCreate && sheetLen == null && (
+                    {!isCreate && !isThirdPartyVolume && sheetLen == null && (
                       <span className="text-xs text-muted-foreground">Сначала укажите длину полотна в измерениях выше.</span>
                     )}
                     {sheetManualInvalid && (
@@ -1091,6 +1589,10 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
             <p className="text-xs text-muted-foreground">
               Пары добавляются после создания артикула — в секции «Пары».
             </p>
+          )}
+
+          {!isCreate && product?.id != null && (
+            <ProductSourceNamesSection productId={product.id} readOnly={readOnly} />
           )}
 
           <div className="space-y-1">
@@ -1146,22 +1648,65 @@ export const CatalogForm = forwardRef<CatalogFormRef, {
           )}
           <Button type="button" variant="outline" onClick={onCancel}>Закрыть</Button>
           {!readOnly && (
-            <Button type="submit" disabled={uploading || hasValidationErrors}>{isCreate ? "Создать" : "Сохранить"}</Button>
+            <Button type="submit" disabled={anySlotBusy || hasValidationErrors}>{isCreate ? "Создать" : "Сохранить"}</Button>
           )}
         </div>
       </div>
+
+      <AlertDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingDelete ? PHOTO_DELETE_TITLES[pendingDelete] : "Удалить изображение?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Файл будет удалён из хранилища, слот останется пустым. Соседний слот
+              не изменится.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button">Отмена</AlertDialogCancel>
+            <AlertDialogAction
+              type="button"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (pendingDelete) void handlePhotoDelete(pendingDelete);
+              }}
+            >
+              Удалить
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <ImageUploadModal
         open={uploadFullModal}
         onOpenChange={setUploadFullModal}
         onFileSelected={(file) => handlePhotoSelect(file, "full")}
-        title="Основное фото"
+        title="Фото изделия"
+        accept={PHOTO_SLOT_ACCEPT}
+        hint={PHOTO_SLOT_HINT}
       />
       <ImageUploadModal
         open={uploadThumbModal}
         onOpenChange={setUploadThumbModal}
         onFileSelected={(file) => handlePhotoSelect(file, "thumb")}
-        title="Фото превью"
+        title="Превью для списков"
+        accept={PHOTO_SLOT_ACCEPT}
+        hint={PHOTO_SLOT_HINT}
+      />
+      <ImageUploadModal
+        open={uploadDrawingModal}
+        onOpenChange={setUploadDrawingModal}
+        onFileSelected={(file) => handlePhotoSelect(file, "drawing")}
+        title="Чертёж"
+        accept={PHOTO_SLOT_ACCEPT}
+        hint={PHOTO_SLOT_HINT}
       />
     </form>
   );

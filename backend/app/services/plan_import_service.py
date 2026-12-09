@@ -61,9 +61,12 @@ from app.services.excel_import import (
 from app.services.hanger_quantity import adjust_quantity_to_hanger
 from app.services.import_normalization import (
     SkuEntry,
+    match_sku_loose,
+    match_sku_numeric,
     match_sku_parts,
     sku_compound_parts,
     sku_entry,
+    sku_loose,
 )
 from app.services.import_normalization import normalize_sku as _normalize_sku
 from app.services.plan_position_hanger import (
@@ -71,7 +74,7 @@ from app.services.plan_position_hanger import (
     position_length_mm,
     resolve_position_hanger,
 )
-from app.services.product_pair_resolver import PairHangerValue, ResolvedPair
+from app.services.route_anodizing import has_anodizing_sections
 from app.services.route_builder import (
     BuiltRoute,
     build_route_from_profile,
@@ -129,6 +132,17 @@ PLAN_IMPORT_ERROR_CODES: frozenset[str] = frozenset(
         "route_sequence_invalid",
         "route_missing_required_step",
         "route_contains_excluded_step",
+#: ── Ламинация (#501) ──────────────────────────────────────────────────────
+#: Строгий матчинг цвета (спека docs/specs/lamination-plan.md §7.2):
+#: пустая колонка «Цвет», ни одного совпадения, два разных цвета.
+        "color_not_set",
+        "unknown_color",
+        "ambiguous_color",
+#: ── Баланс раскроя (#553, ADR-0091) ───────────────────────────────────────
+#: Излишек метров — материал из воздуха; выход другой длины без
+#: трансформирующего этапа в маршруте — резка, которой нет.
+        "plan_cut_balance_overflow",
+        "cut_without_transform_stage",
     }
 )
 #: Точные warning-коды без параметров.
@@ -136,7 +150,13 @@ PLAN_IMPORT_WARNING_CODES: frozenset[str] = frozenset(
     {
         "product_name_missing",
         "input_dimensions_unresolved",
-        "paired_profile_product_unmapped",
+        #: #501: цвет найден, но в значении есть лишний текст — операция
+        #: назначена, строка остаётся валидной.
+        "color_partial_match",
+        #: #501: пустой «Вид конечного продукта» — маршрут трактуется как ГП.
+        "output_kind_not_set",
+        #: #518 (ADR-0085): в маршруте нет анодирования — подвесы не считаются.
+        "hangers_not_counted",
     }
 )
 #: Warning-коды с параметрами после «:» (префикс до первого «:»).
@@ -155,10 +175,16 @@ PLAN_IMPORT_WARNING_PREFIXES: tuple[str, ...] = (
     #: задвоенный артикул; параметр — SKU канонического продукта, который
     #: использован вместо несовпавшей ячейки.
     "sku_matched_by_alias",
-#: Баланс группы вход×длина = Σ(выход×длина) (excel_import._check_group_balances):
-#: фактический row-warning вне списка спеки §3, зафиксирован здесь же,
-#: чтобы сторож ловил действительно новые коды, а не этот известный.
-    "plan_group_balance_mismatch",
+    #: #444: числовой код без ведущих нулей нашёл несколько продуктов
+    #: (``33`` и ``033``). Привязки нет — выбор по порядку справочника был бы
+    #: подменой артикула; параметр — SKU всех кандидатов.
+    "sku_ambiguous_numeric",
+    #: #474: строка нашлась только без учёта дефиса между буквой и цифрой
+    #: (``ALS-1103`` → ``ALS1103``). Параметр — канонический SKU справочника.
+    "sku_dash_variant",
+#: #553 (ADR-0091): вход не покрывает выходы — план теряет материал.
+#: Параметры — метры входа/выхода и недостача.
+    "plan_cut_balance_shortfall",
 )
 
 
@@ -273,6 +299,92 @@ def _operation_value_recognized(
                 if group_key in selection.resolved_operations:
                     return True
     return False
+
+
+#: Профиль, для которого диагностика строгого цвета становится кодами строки.
+LAMINATION_PLAN_PROFILE_CODE = "lamination_plan"
+
+#: Ошибки цвета: строка invalid, и маршрут для неё не собирается (#501/#504).
+#: Иначе группа ламинации без операции взяла бы первую операцию — LAM_013
+#: «Белый», и оператор увидел бы чужой цвет на невалидной строке.
+LAMINATION_COLOR_ERROR_CODES = frozenset(
+    {"color_not_set", "unknown_color", "ambiguous_color"}
+)
+
+
+def _apply_lamination_row_checks(
+    payload: dict,
+    selection: RouteSelectionResult,
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    """Строгий цвет ламинации в коды строки импорта (#501, спека §7.2).
+
+    Правило ``lamination_color_operation`` с ``match_mode="strict"`` не
+    подставляет операцию при промахе — группа молча взяла бы первую операцию
+    («Белый»). Здесь промах и неоднозначность становятся ошибкой строки, а
+    частичное совпадение — видимым предупреждением. Колонка «Цвет» пустая
+    тоже ошибка: условие ``not_empty`` правило не запускает, диагностики нет.
+
+    Проверка — только для профиля ``lamination_plan``: остальные профили
+    продолжают работать без этих кодов.
+    """
+    color_value = payload.get("color")
+    color_missing = not (isinstance(color_value, str) and color_value.strip())
+    if color_missing and "color_not_set" not in errors:
+        errors.append("color_not_set")
+
+    for diagnostic in selection.operation_mapping_diagnostics:
+        if diagnostic.get("lookup_field") != "color":
+            continue
+        status = diagnostic.get("status")
+        if status == "missing" and "unknown_color" not in errors:
+            errors.append("unknown_color")
+        elif status == "ambiguous" and "ambiguous_color" not in errors:
+            errors.append("ambiguous_color")
+        elif status == "partial" and "color_partial_match" not in warnings:
+            warnings.append("color_partial_match")
+
+    output_kind = payload.get("output_kind")
+    output_kind_missing = not (
+        isinstance(output_kind, str) and output_kind.strip()
+    )
+    if output_kind_missing and "output_kind_not_set" not in warnings:
+        warnings.append("output_kind_not_set")
+
+
+def _row_declares_length_change(row: ParsedPlanRow) -> bool:
+    """Выход объявлен другой длины, чем вход (ADR-0091).
+
+    Сравниваются только известные длины: без входного габарита судить нечем,
+    а неразобранный выход — отдельный ``invalid_output_length``.
+    """
+    input_length = (row.input_dimensions or {}).get(LENGTH_MM)
+    if not isinstance(input_length, (int, float)):
+        return False
+    for entry in row.outputs:
+        output_length = (entry.get("dimensions") or {}).get(LENGTH_MM)
+        if isinstance(output_length, (int, float)) and output_length != input_length:
+            return True
+    return False
+
+
+def _apply_cut_transform_check(
+    row: ParsedPlanRow,
+    *,
+    has_transform_stage: bool,
+    errors: list[str],
+) -> None:
+    """Резка без трансформирующего этапа — ошибка строки (#553, ADR-0091).
+
+    У полуфабриката резки нет: выход другой длины без этапа, объявленного
+    трансформирующим (``RouteStage.transforms_dimensions``), — это материал,
+    который «похудел» без операции. Ядро не сравнивает код участка со строкой.
+    """
+    if not _row_declares_length_change(row) or has_transform_stage:
+        return
+    if "cut_without_transform_stage" not in errors:
+        errors.append("cut_without_transform_stage")
 
 
 def _drop_resolved_route(after_data: dict) -> None:
@@ -516,6 +628,7 @@ async def create_excel_import_change_set(
         ).scalars().all()
 
     sku_index = await _load_products_by_sku(db)
+    routes_before = await db.scalar(select(func.count(ProductionRoute.id)))
     item_payloads, route_selection_diagnostics = await _make_change_items(
         db,
         change_set.id,
@@ -531,6 +644,18 @@ async def create_excel_import_change_set(
     for item in item_payloads:
         db.add(item)
     await db.flush()
+
+    # Подготовка импорта могла создать новые маршруты (динамическая сборка).
+    # Новый маршрут — новый кандидат подбора для ВСЕХ позиций, не только строк
+    # этого файла: иначе материализованный «Маршрут» замер бы на старом
+    # значении там, где до #548 ячейка обновлялась резолвом (#548).
+    routes_after = await db.scalar(select(func.count(ProductionRoute.id)))
+    if (routes_after or 0) != (routes_before or 0):
+        from app.services.position_route_snapshot import (
+            refresh_selection_reachable_route_snapshots,
+        )
+
+        await refresh_selection_reachable_route_snapshots(db)
 
     # Update batch with diagnostics
     import_batch.route_selection_diagnostics = route_selection_diagnostics
@@ -621,6 +746,8 @@ class SkuIndex(NamedTuple):
         В ключи входят не только написания SKU, но и ``Product.aliases``:
         дубли-алиасы («ЮП-3485» ↔ «АТ-4893») должны находиться на шаге
         составного артикула, иначе выбирается первый попавшийся дубль.
+        Числовой ключ (#444) считается только по SKU продукта: алиас
+        не должен превращать нечисловой артикул в числовой.
         """
         entries: list[SkuEntry] = []
         for product in self.products:
@@ -643,6 +770,12 @@ async def _load_products_by_sku(db: AsyncSession) -> SkuIndex:
 
 
 def _sku_lookup_keys(sku: str) -> set[str]:
+    """Точные написания SKU для словаря ``by_sku`` (#347).
+
+    Числовой ключ (#444) сюда намеренно не входит: ``by_sku`` — словарь, и
+    ``33`` с ``033`` перекрыли бы друг друга молча. Числовой шаг идёт отдельно
+    (``match_sku_numeric``) и требует единственного кандидата в справочнике.
+    """
     raw = (sku or "").strip()
     if not raw:
         return set()
@@ -736,7 +869,6 @@ async def _make_change_items(
     template_column_mapping: dict | None = None,
     normalize_hanger_quantity: bool = True,
 ) -> tuple[list[PlanChangeItem], dict]:
-    available_by_sku = _build_available_inputs_by_sku(parsed_rows)
     by_fingerprint: dict[str, PlanPosition] = {}
     by_row_hash: dict[str, PlanPosition] = {}
     for pos in existing_positions:
@@ -774,8 +906,6 @@ async def _make_change_items(
     route_cache: dict[str, int] = {}
 
     # Локальные кэши для устранения N+1 запросов при сопоставлении маршрутов и пар
-    pair_cache = {}                   # tuple(component_skus) -> ResolvedPair | None
-    pair_n_cache = {}                 # (pair.id, length_key) -> PairHangerValue
     pair_candidates_cache: dict[int, list[product_pair_resolver.PairLengthCandidate]] = {}
     # Позиция-компонент пары (#312): справочник пар по product_id читается
     # один раз на импорт, а не по SELECT на каждую строку.
@@ -862,14 +992,46 @@ async def _make_change_items(
         warnings = list(row.warnings)
         errors = list(row.errors)
         product = None
+        numeric_ambiguous = False
+        dash_ambiguous = False
         for key in _sku_lookup_keys(row.source_sku):
             product = sku_index.by_sku.get(key)
             if product is not None:
                 break
 
         if product is None:
-            # Целой ячейки в справочнике нет: составной артикул вида
-            # «ЮП-3658/1875» привязывается по её части (#347).
+            # Целой ячейки в справочнике нет. Числовой код без ведущих нулей
+            # (#444) — «33» в книге находит «033». Неоднозначность (в
+            # справочнике есть и «33», и «033») останавливает каскад, как и
+            # неоднозначная часть: молча выбранный артикул дороже отказа.
+            numeric_match = match_sku_numeric(row.source_sku, sku_entries)
+            if numeric_match.found:
+                product = sku_index.products[numeric_match.index]
+            elif numeric_match.rejected:
+                numeric_ambiguous = True
+                candidates = ", ".join(
+                    str(sku_index.products[index].sku)
+                    for index in numeric_match.ambiguous_indexes
+                )
+                warnings.append(f"sku_ambiguous_numeric:{candidates}")
+
+        if product is None and not numeric_ambiguous:
+            # Дефис между буквой и цифрой — оформление (#474): канон хранится
+            # слитно (``ALS1103``), а 1С и упаковочная карта пишут ``ALS-1103``.
+            # Совпадение есть, но написание отличается — оператор видит, что
+            # использован артикул справочника. Две карточки, отличающиеся
+            # только дефисом, — неоднозначность: не угадываем, оставляем
+            # product_not_found.
+            loose_match = match_sku_loose(row.source_sku, sku_entries)
+            if loose_match.found:
+                product = sku_index.products[loose_match.index]
+                warnings.append(f"sku_dash_variant:{product.sku}")
+            elif loose_match.rejected:
+                dash_ambiguous = True
+
+        if product is None and not numeric_ambiguous and not dash_ambiguous:
+            # Составной артикул вида «ЮП-3658/1875» привязывается по её части
+            # (#347).
             match = match_sku_parts(row.source_sku, sku_entries)
             if match.found:
                 product = sku_index.products[match.index]
@@ -887,105 +1049,17 @@ async def _make_change_items(
                     product = alias_product
                     warnings.append(f"sku_matched_by_alias:{alias_product.sku}")
 
-        resolved_pair: ResolvedPair | None = None
-        pair_n: PairHangerValue | None = None
-
         if product is None:
-            if not row.payload.get("paired_profile"):
-                # Неоднозначная часть (хвост подходит нескольким артикулам)
-                # попадает сюда же: новый error-код не вводится, но и молча
-                # выбрать первый артикул нельзя.
-                errors.append("product_not_found")
+            # Неоднозначная часть (хвост подходит нескольким артикулам)
+            # попадает сюда же: новый error-код не вводится, но и молча
+            # выбрать первый артикул нельзя.
+            errors.append("product_not_found")
         else:
             # Use cached value to avoid triggering autoflush
             is_active = product_is_active_cache.get(product.id, False)
             if not is_active:
                 errors.append("product_inactive")
 
-        if row.payload.get("paired_profile"):
-            # Пара резолвится из product_pairs (#148, ADR-0023) через
-            # единственный модуль-владелец: точное неупорядоченное
-            # совпадение двух SKU-компонентов.
-            components = row.payload.get("components") or []
-            component_skus = [c.get("sku", "") for c in components if c.get("sku")]
-            # Ключ кэша по нормализованным SKU — вариантам с пробелами/NBSP
-            # не нужен отдельный запрос резолва.
-            component_skus_key = tuple(sorted(_normalize_sku(sku) for sku in component_skus))
-            if component_skus_key in pair_cache:
-                resolved_pair = pair_cache[component_skus_key]
-            else:
-                resolved_pair = await product_pair_resolver.resolve_pair_by_component_skus(db, component_skus)
-                pair_cache[component_skus_key] = resolved_pair
-
-            if resolved_pair is None:
-                errors.append("product_pair_not_found")
-                row.payload["product_pair"] = {
-                    "resolved": False,
-                    "reason": "product_pair_not_found",
-                    "inputs": [],
-                    "quantity_per_hanger": None,
-                    "source": None,
-                }
-                if "paired_profile_product_unmapped" not in warnings:
-                    warnings.append("paired_profile_product_unmapped")
-            else:
-                # Пара существует только на пересечении нормальных длин.
-                # Вход из Excel остаётся нормальным; сырьевая длина нужна
-                # исключительно для снимка N и не материализуется в план.
-                pair_id = resolved_pair.pair.id
-                if pair_id not in pair_candidates_cache:
-                    pair_candidates_cache[pair_id] = (
-                        await product_pair_resolver.pair_length_candidates(db, resolved_pair)
-                    )
-                length_mm = position_length_mm(row)
-                length_key = _length_key(length_mm) if length_mm is not None else None
-                normal_registered = length_key is None or any(
-                    _length_key(candidate.length_mm) == length_key
-                    for candidate in pair_candidates_cache[pair_id]
-                )
-                if not normal_registered:
-                    errors.append("normal_length_not_found")
-                    pair_n = PairHangerValue(None, None)
-                else:
-                    n_cache_key = (pair_id, length_key)
-                    if n_cache_key in pair_n_cache:
-                        pair_n = pair_n_cache[n_cache_key]
-                    else:
-                        pair_n = await product_pair_resolver.resolve_pair_n(
-                            db,
-                            resolved_pair,
-                            length_mm=length_mm,
-                            length_candidates=pair_candidates_cache[pair_id],
-                        )
-                        pair_n_cache[n_cache_key] = pair_n
-                    if pair_n.calc_error:
-                        errors.append("hanger_calc_zero")
-
-                inputs = []
-                for comp_product in (resolved_pair.product_a, resolved_pair.product_b):
-                    sku_key = comp_product.sku.lower()
-                    available = available_by_sku.get(sku_key, Decimal(0))
-                    inputs.append({
-                        "product_id": comp_product.id,
-                        "sku": comp_product.sku,
-                        "quantity_per_hanger": (
-                            str(pair_n.quantity_per_hanger) if pair_n.quantity_per_hanger is not None else "0"
-                        ),
-                        "available_quantity": str(available),
-                        "unit": comp_product.unit,
-                    })
-                # Снапшот пары (payload-ключ product_pair, структура сохранена —
-                # читатель PlanHangerDisplay читает его же).
-                row.payload["product_pair"] = {
-                    "resolved": True,
-                    "reason": None,
-                    "pair_id": resolved_pair.pair.id,
-                    "pair_name": f"{resolved_pair.product_a.sku}+{resolved_pair.product_b.sku}",
-                    "quantity_per_hanger": pair_n.quantity_per_hanger,
-                    "source": pair_n.source,
-                    "inputs": inputs,
-                }
-                warnings = [w for w in warnings if w != "paired_profile_product_unmapped"]
 
         payload_has_pack_ops = bool(row.payload.get("additional_pack_operations"))
 
@@ -1000,6 +1074,21 @@ async def _make_change_items(
                 batch_cache=selection_batch,
             )
             select_route_cache[route_sel_key] = selection
+
+        # Профиль ламинации: строгий цвет даёт коды строки, а невалидный цвет
+        # не должен собирать маршрут — без операции группа ламинации взяла бы
+        # дефолт LAM_013 «Белый» (#501/#504).
+        is_lamination_profile = (
+            batch_profile is not None
+            and batch_profile.code == LAMINATION_PLAN_PROFILE_CODE
+        )
+
+        if is_lamination_profile:
+            _apply_lamination_row_checks(row.payload, selection, errors, warnings)
+
+        lamination_color_invalid = is_lamination_profile and any(
+            code in errors for code in LAMINATION_COLOR_ERROR_CODES
+        )
 
         # #227: непустое значение операции обязано быть узнано хотя бы одним
         # правилом профиля. Раньше нераспознанное значение молча уезжало в
@@ -1045,6 +1134,13 @@ async def _make_change_items(
                     if section is None or not section.is_active:
                         errors.append("route_contains_inactive_section")
                         break
+                _apply_cut_transform_check(
+                    row,
+                    has_transform_stage=any(
+                        stage.transforms_dimensions for stage in stages
+                    ),
+                    errors=errors,
+                )
 
         route_match_quality = None
         route_match_reason = None
@@ -1054,16 +1150,44 @@ async def _make_change_items(
             route_match_quality = selection.route_match_quality or PlanPositionRouteMatchQuality.exact.value
             route_match_reason = PlanPositionRouteMatchReason.selection_rules.value
 
+        # Нормальная длина позиции: входная, иначе единственный выходной
+        # габарит (ADR-0001/0002). По ней проверяется реестр длин и считается
+        # норма на подвес — это отдельное значение, не сырая длина входа.
+        normal_length_mm = position_length_mm(row)
         # Сырьевая длина не материализуется. Для линейного артикула длина
         # входа из Excel должна точно совпадать с нормальной длиной реестра;
         # неизвестное значение блокирует только эту позицию.
-        if not row.payload.get("paired_profile") and product is not None:
-            length_mm = position_length_mm(row)
+        if product is not None:
             dimension_state = getattr(product.dimension_state, "value", product.dimension_state)
-            if dimension_state == "length" and length_mm is not None:
-                length_key = _length_key(length_mm)
-                if not any(_length_key(length.length_mm) == length_key for length in product.lengths):
-                    errors.append("normal_length_not_found")
+            if dimension_state == "length" and normal_length_mm is not None:
+                length_key = _length_key(normal_length_mm)
+                lengths = list(product.lengths)
+                if not any(_length_key(length.length_mm) == length_key for length in lengths):
+                    # Длина из Excel может оказаться сырьевой для одной из
+                    # нормальных длин карточки. Тогда лечить нужно файл, а не
+                    # карточку: добавлять 2750 как нормальную нельзя (ADR-0028).
+                    raw_normal_mm = next(
+                        (
+                            round(length.length_mm)
+                            for length in lengths
+                            if length.raw_length_mm is not None
+                            and length.length_mm
+                            and round(length.raw_length_mm) == round(normal_length_mm)
+                        ),
+                        None,
+                    )
+                    if raw_normal_mm is not None:
+                        errors.append(
+                            f"normal_length_not_found:raw:{_mm_as_meters(normal_length_mm)}:"
+                            f"{_mm_as_meters(raw_normal_mm)}"
+                        )
+                    else:
+                        product_type = getattr(product.type, "value", product.type)
+                        kind = "raw" if product_type in {"component", "material"} else "product"
+                        errors.append(
+                            f"normal_length_not_found:missing:{kind}:"
+                            f"{_mm_as_meters(normal_length_mm)}"
+                        )
 
         # Округление количества до кратности подвесам
         effective_quantity = row.quantity
@@ -1076,135 +1200,158 @@ async def _make_change_items(
         # none — артикул есть, количества нет.
         hanger_source: str | None = None
 
-        if row.payload.get("paired_profile"):
-            # N пары (#148): единая механика с одиночными — ручная из
-            # словаря пары / авто-расчёт. Инвариант равенства N (#67):
-            # пара — единая загрузка N×A + N×B, поэтому quantity_a == quantity_b
-            # и количество позиции — то же число: округляем его, как у
-            # одиночных, молча (отдельного warning на пару не заводим).
-            per_hanger = pair_n.quantity_per_hanger if pair_n is not None else None
-            quantity_per_hanger = per_hanger
-
-            if resolved_pair is None:
-                hanger_source = "missing_product"
-            elif per_hanger and per_hanger > 0 and pair_n is not None and pair_n.source:
-                hanger_source = pair_n.source
-            else:
-                hanger_source = "none"
-
-            if per_hanger and per_hanger > 0:
-                if normalize_hanger_quantity:
-                    adjusted = adjust_quantity_to_hanger(row.quantity, per_hanger)
-                    if adjusted is not None:
-                        effective_quantity = adjusted
-                hanger_count = (
-                    math.ceil(effective_quantity / per_hanger)
-                    if normalize_hanger_quantity
-                    else float(effective_quantity / per_hanger)
+        # Входная длина нужна только для текста warning'а ниже; N считается
+        # по нормальной длине позиции (normal_length_mm), а не по сырой.
+        input_length_mm = (row.input_dimensions or {}).get(LENGTH_MM)
+        # Подвес — оснастка ванны анодирования (ADR-0085). Маршрут строки
+        # решает, существует ли норма: профиль даёт состав собираемого
+        # маршрута (route_sections минус снятые правилами участки), а готовый
+        # маршрут — свой фактический состав. Маршрут неизвестен (None) —
+        # прежнее поведение: норма считается, ложного «нет анодирования» нет.
+        route_has_anodizing: bool | None
+        if batch_profile is not None:
+            excluded_codes = {
+                entry.get("code")
+                for entry in selection.excluded_sections
+                if isinstance(entry, dict)
+            }
+            route_has_anodizing = has_anodizing_sections(
+                set(batch_profile.route_sections or []) - excluded_codes
+            )
+        elif route is not None:
+            route_stages = route_stages_cache.get(route.id) or []
+            route_has_anodizing = has_anodizing_sections(
+                getattr(
+                    sections_by_id_cache.get(stage.effective_section_id),
+                    "code",
+                    None,
                 )
+                for stage in route_stages
+            )
         else:
-            # N вычисляется по нормальной длине позиции; effective raw внутри
-            # резолвера влияет только на формулу и не меняет dimensions.
-            length_mm = (row.input_dimensions or {}).get(LENGTH_MM)
-            # Артикул может входить в пару: после снятия склейки (#312) пара —
-            # это две отдельные позиции, но на подвесе они едут вместе, поэтому
-            # норму пары берёт та позиция, которая пришла в паре (см.
-            # ``_pair_partner_row_is_adjacent``). Одинокая строка артикула пары
-            # («нет парного задания») считается обычной позицией по своей норме,
-            # и решение импорта уезжает в payload ключом ``product_pair`` —
-            # планировщик, доска и печать читают его, а не справочник пар.
-            hanger_value = PositionHangerValue(None, None)
-            if product is not None:
-                resolved_pair = await pair_resolver_cache.resolve_pair_by_product(db, product.id)
-                pair_partner_adjacent = False
-                if resolved_pair is not None:
-                    partner_sku = (
-                        resolved_pair.product_b.sku
-                        if resolved_pair.product_a.id == product.id
-                        else resolved_pair.product_a.sku
+            route_has_anodizing = None
+        # Артикул может входить в пару: после снятия склейки (#312) пара —
+        # это две отдельные позиции, но на подвесе они едут вместе, поэтому
+        # норму пары берёт та позиция, которая пришла в паре (см.
+        # ``_pair_partner_row_is_adjacent``). Одинокая строка артикула пары
+        # («нет парного задания») считается обычной позицией по своей норме,
+        # и решение импорта уезжает в payload ключом ``product_pair`` —
+        # планировщик, доска и печать читают его, а не справочник пар.
+        hanger_value = PositionHangerValue(None, None)
+        pair_id: int | None = None
+        if route_has_anodizing is not False and product is not None:
+            resolved_pair = await pair_resolver_cache.resolve_pair_by_product(db, product.id)
+            pair_partner_adjacent = False
+            if resolved_pair is not None:
+                partner_sku = (
+                    resolved_pair.product_b.sku
+                    if resolved_pair.product_a.id == product.id
+                    else resolved_pair.product_a.sku
+                )
+                pair_partner_adjacent = _pair_partner_row_is_adjacent(
+                    row, partner_sku, sheet_rows_by_sku_length
+                )
+            if resolved_pair is not None and pair_partner_adjacent:
+                pair_id = resolved_pair.pair.id
+                if pair_id not in pair_candidates_cache:
+                    pair_candidates_cache[pair_id] = (
+                        await product_pair_resolver.pair_length_candidates(db, resolved_pair)
                     )
-                    pair_partner_adjacent = _pair_partner_row_is_adjacent(
-                        row, partner_sku, sheet_rows_by_sku_length
-                    )
-                if resolved_pair is not None and pair_partner_adjacent:
-                    pair_id = resolved_pair.pair.id
-                    if pair_id not in pair_candidates_cache:
-                        pair_candidates_cache[pair_id] = (
-                            await product_pair_resolver.pair_length_candidates(db, resolved_pair)
-                        )
-                    pair_value = await product_pair_resolver.resolve_pair_n(
-                        db,
-                        resolved_pair,
-                        length_mm=length_mm,
-                        length_candidates=pair_candidates_cache[pair_id],
-                    )
-                else:
-                    pair_value = None
-                if pair_value is not None and not pair_value.calc_error:
-                    hanger_value = PositionHangerValue(
-                        pair_value.quantity_per_hanger, pair_value.source
-                    )
-                    row.payload["product_pair"] = {
-                        "resolved": True,
-                        "reason": None,
-                        "pair_id": pair_id,
-                        "pair_name": f"{resolved_pair.product_a.sku}+{resolved_pair.product_b.sku}",
-                        "quantity_per_hanger": pair_value.quantity_per_hanger,
-                        "source": pair_value.source,
-                    }
-                else:
-                    hanger_value = resolve_position_hanger(
-                        product, length_mm=length_mm, payload_quantity_per_hanger=None
-                    )
-                    if resolved_pair is not None:
-                        # Артикул в паре, но пары строк (или её нормы на этой
-                        # длине) в плане нет — позиция одиночная.
-                        row.payload["product_pair"] = {
-                            "resolved": False,
-                            "reason": (
-                                "no_paired_row"
-                                if not pair_partner_adjacent
-                                else "pair_hanger_not_found"
-                            ),
-                            "pair_id": resolved_pair.pair.id,
-                            "pair_name": f"{resolved_pair.product_a.sku}+{resolved_pair.product_b.sku}",
-                            "quantity_per_hanger": None,
-                            "source": None,
-                        }
-            product_hanger_qty = hanger_value.quantity_per_hanger
-
-            # Источник для подсветки артикула в предпросмотре: значение и его
-            # источник приходят из одного резолвера — того же, что в плане.
-            if product is None:
-                hanger_source = "missing_product"
-            elif product_hanger_qty is not None and product_hanger_qty > 0:
-                hanger_source = hanger_value.source or "none"
+                pair_value = await product_pair_resolver.resolve_pair_n(
+                    db,
+                    resolved_pair,
+                    length_mm=normal_length_mm,
+                    length_candidates=pair_candidates_cache[pair_id],
+                )
             else:
-                hanger_source = "none"
-            if product_hanger_qty is not None and product_hanger_qty > 0:
-                quantity_per_hanger = product_hanger_qty
+                pair_value = None
+            if pair_value is not None and not pair_value.calc_error:
+                hanger_value = PositionHangerValue(
+                    pair_value.quantity_per_hanger, pair_value.source
+                )
+                row.payload["product_pair"] = {
+                    "resolved": True,
+                    "reason": None,
+                    "pair_id": pair_id,
+                    "pair_name": f"{resolved_pair.product_a.sku}+{resolved_pair.product_b.sku}",
+                    "quantity_per_hanger": pair_value.quantity_per_hanger,
+                    "source": pair_value.source,
+                }
+            else:
+                hanger_value = resolve_position_hanger(
+                    product,
+                    length_mm=normal_length_mm,
+                    payload_quantity_per_hanger=None,
+                    has_anodizing=True,
+                )
+                if resolved_pair is not None:
+                    # Артикул в паре, но пары строк (или её нормы на этой
+                    # длине) в плане нет — позиция одиночная.
+                    row.payload["product_pair"] = {
+                        "resolved": False,
+                        "reason": (
+                            "no_paired_row"
+                            if not pair_partner_adjacent
+                            else "pair_hanger_not_found"
+                        ),
+                        "pair_id": resolved_pair.pair.id,
+                        "pair_name": f"{resolved_pair.product_a.sku}+{resolved_pair.product_b.sku}",
+                        "quantity_per_hanger": None,
+                        "source": None,
+                    }
+        product_hanger_qty = hanger_value.quantity_per_hanger
 
+        # Источник для подсветки артикула в предпросмотре: значение и его
+        # источник приходят из одного резолвера — того же, что в плане.
+        if product is None:
+            hanger_source = "missing_product"
+        elif product_hanger_qty is not None and product_hanger_qty > 0 and hanger_value.source:
+            hanger_source = hanger_value.source
+        else:
+            hanger_source = "none"
+        if product_hanger_qty is not None and product_hanger_qty > 0:
+            quantity_per_hanger = product_hanger_qty
+
+            if normalize_hanger_quantity:
+                adjusted = adjust_quantity_to_hanger(row.quantity, product_hanger_qty)
+                if adjusted is not None:
+                    effective_quantity = adjusted
+                    hanger_count = math.ceil(effective_quantity / product_hanger_qty)
+                else:
+                    hanger_count = math.ceil(effective_quantity / product_hanger_qty)
+            else:
+                # Округление отключено — считаем подвесы как дробное число
+                hanger_count = float(effective_quantity / product_hanger_qty)
+        elif route_has_anodizing is False:
+            # В маршруте нет анодирования — подвесов нет: количество в штуках,
+            # округления нет (ADR-0085). Артикул не найден — прежний warning
+            # точнее; иначе предупреждаем, когда норму есть чему игнорировать:
+            # запрошено округление или у артикула она задана.
+            if product is None:
                 if normalize_hanger_quantity:
-                    adjusted = adjust_quantity_to_hanger(row.quantity, product_hanger_qty)
-                    if adjusted is not None:
-                        effective_quantity = adjusted
-                        hanger_count = math.ceil(effective_quantity / product_hanger_qty)
-                    else:
-                        hanger_count = math.ceil(effective_quantity / product_hanger_qty)
-                else:
-                    # Округление отключено — считаем подвесы как дробное число
-                    hanger_count = float(effective_quantity / product_hanger_qty)
-            elif normalize_hanger_quantity:
-                # Нормы для сырьевой длины позиции нет — не округляем (Q2=а).
-                if product is None:
                     warnings.append("hanger_quantity_not_set:продукт не найден")
-                elif length_mm is not None:
-                    warnings.append(f"hanger_quantity_not_set:{_mm_as_meters(length_mm)}")
-                else:
-                    warnings.append(
-                        f"hanger_quantity_not_set:quantity_per_hanger не задан для {product.sku}"
-                    )
-
+            else:
+                has_suppressed_norm = (
+                    resolve_position_hanger(
+                        product,
+                        length_mm=normal_length_mm,
+                        payload_quantity_per_hanger=None,
+                        has_anodizing=True,
+                    ).quantity_per_hanger
+                    is not None
+                )
+                if normalize_hanger_quantity or has_suppressed_norm:
+                    warnings.append("hangers_not_counted")
+        elif normalize_hanger_quantity:
+            # Нормы для сырьевой длины позиции нет — не округляем (Q2=а).
+            if product is None:
+                warnings.append("hanger_quantity_not_set:продукт не найден")
+            elif input_length_mm is not None:
+                warnings.append(f"hanger_quantity_not_set:{_mm_as_meters(input_length_mm)}")
+            else:
+                warnings.append(
+                    f"hanger_quantity_not_set:quantity_per_hanger не задан для {product.sku}"
+                )
         # Габариты операции (ADR-0003): вход без длины при габаритных выходах —
         # подставляем типовой размер продукта из справочника измерений.
         # Не разрешилось — warning, импорт не падает.
@@ -1277,7 +1424,7 @@ async def _make_change_items(
         }
         
         # Build dynamic route steps for preview
-        if batch_profile is not None:
+        if batch_profile is not None and not lamination_color_invalid:
             try:
                 # Include product_id in payload for preview so product-based rules work
                 preview_payload = row.payload
@@ -1290,6 +1437,13 @@ async def _make_change_items(
                 )
 
                 if not built_route.error:
+                    _apply_cut_transform_check(
+                        row,
+                        has_transform_stage=any(
+                            step.transforms_dimensions for step in built_route.steps
+                        ),
+                        errors=errors,
+                    )
                     after_data["route_steps"] = [
                         {
                             "sequence": step.sequence,
@@ -1328,7 +1482,11 @@ async def _make_change_items(
         # Build dynamic route and persist as real ProductionRoute (for real import, not preview)
         logger.info(f"Route persistence check: rule_profile_id={rule_profile_id}, change_set_id={change_set_id}")
         
-        if batch_profile is not None and change_set_id != 0:
+        if (
+            batch_profile is not None
+            and change_set_id != 0
+            and not lamination_color_invalid
+        ):
             try:
                 logger.info(f"Building dynamic route for product {product.id if product else 'None'}")
                 logger.info(f"Profile found: {batch_profile is not None}")
@@ -1344,7 +1502,16 @@ async def _make_change_items(
                     logger.info(f"Built route: name={built_route.name}, error={built_route.error}, steps_count={len(built_route.steps)}")
                     if len(built_route.steps) == 0:
                         logger.warning(f"Built route has NO STEPS! route_sections={built_route.route_sections}, excluded={built_route.excluded_sections}")
-                    
+
+                    if not built_route.error:
+                        _apply_cut_transform_check(
+                            row,
+                            has_transform_stage=any(
+                                step.transforms_dimensions for step in built_route.steps
+                            ),
+                            errors=errors,
+                        )
+
                     if not built_route.error and built_route.name:
                         # Ключ кэша батча — код маршрута, то есть его
                         # тождество (#230, ADR-0051). Прежний ключ
@@ -1825,26 +1992,6 @@ def _summary(
     return summary
 
 
-def _build_available_inputs_by_sku(rows: list[ParsedPlanRow]) -> dict[str, Decimal]:
-    totals: dict[str, Decimal] = {}
-    for row in rows:
-        components = row.payload.get("components") or []
-        if isinstance(components, list) and components:
-            for component in components:
-                sku = str(component.get("sku") or "").strip()
-                if not sku:
-                    continue
-                key = sku.lower()
-                current = totals.get(key, Decimal(0))
-                totals[key] = current + row.quantity
-            continue
-
-        key = row.source_sku.lower()
-        current = totals.get(key, Decimal(0))
-        totals[key] = current + row.quantity
-    return totals
-
-
 def _sheet_rows_by_sku_length(rows: list[ParsedPlanRow]) -> dict[tuple[str, str | None], list[int]]:
     """Строки листа по «нормализованный SKU + нормальная длина» → номера строк.
 
@@ -1855,7 +2002,7 @@ def _sheet_rows_by_sku_length(rows: list[ParsedPlanRow]) -> dict[tuple[str, str 
     for row in rows:
         length_mm = position_length_mm(row)
         key = (
-            _normalize_sku(row.source_sku),
+            sku_loose(row.source_sku),
             _length_key(length_mm) if length_mm is not None else None,
         )
         index.setdefault(key, []).extend(row.source_row_numbers)
@@ -1879,7 +2026,7 @@ def _pair_partner_row_is_adjacent(
     """
     length_mm = position_length_mm(row)
     key = (
-        _normalize_sku(partner_sku),
+        sku_loose(partner_sku),
         _length_key(length_mm) if length_mm is not None else None,
     )
     partner_rows = sheet_rows.get(key) or []

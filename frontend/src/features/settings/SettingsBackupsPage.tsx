@@ -5,13 +5,23 @@ import { Input } from "@/shared/ui/input"
 import { cn } from "@/shared/utils/cn"
 import { TableCornerResetCell, TableCornerResetHeader, TablePaginationFooter, DataTableColumnHeader, DATA_TABLE_STYLES, BackButton } from "@/shared/ui"
 import { useFilterableTable } from "@/shared/hooks/useFilterableTable"
+import { useColumnValuesForFields } from "@/shared/hooks/useColumnValuesForFields"
 import type { SortConfig } from "@/shared/hooks/useTableQueryEngine"
 import { usePaginatedTableQuery } from "@/shared/hooks/usePaginatedTableQuery"
-import { buildColumnApiParams, buildColumnFilterValues } from "@/shared/lib/columnSpecs"
+import { buildTypedColumnApiParams } from "@/shared/lib/columnSpecs"
 import { buildSortParam } from "@/shared/lib/sortQueryParam"
 import { getAriaSort } from "@/shared/lib/multiSort"
-import { downloadBackup, fetchBackups } from "@/entities/backup/api"
-import type { ListBackupsParams } from "@/entities/backup/api"
+import { queryKeys } from "@/shared/api/queryKeys"
+import {
+  downloadBackup,
+  fetchBackupColumnValues,
+  fetchBackups,
+} from "@/entities/backup/api"
+import type {
+  BackupColumnValueField,
+  BackupColumnValuesParams,
+  ListBackupsParams,
+} from "@/entities/backup/api"
 import {
   Dialog,
   DialogContent,
@@ -46,7 +56,7 @@ import {
   useDeleteBackupsOlderThan,
   useStartBackupJob,
 } from "@/entities/backup/useBackups"
-import type { BackupPreview } from "@/entities/backup/types"
+import type { BackupInfo, BackupPreview } from "@/entities/backup/types"
 import { toast } from "@/shared/ui/use-toast"
 import { getErrorMessage } from "@/shared/api/client"
 import { usePermission } from "@/entities/auth"
@@ -78,45 +88,44 @@ function buildBackupsSortParam(sortConfigs: SortConfig<BackupSortField>[]): stri
 /**
  * Параметры запроса по колонкам — из описания, а не перечислением: пока
  * здесь стояло шесть вызовов `pickColumnApiValue` по имени колонки, седьмая
- * потребовала бы правки этого кода.
+ * потребовала бы правки этого кода. Род значения («Размер» — число) объявлен
+ * в описании колонки, поэтому экран не приводит его руками.
  */
+type BackupsColumnApiParams = Pick<
+  ListBackupsParams,
+  "backup_type" | "filename" | "db_name" | "comment" | "created_at" | "size"
+>
+
 function buildBackupsColumnApiParams(
   columnFilters: Partial<Record<BackupSortField, Set<string>>>,
   columnSearchQueries: Partial<Record<BackupSortField, string>>,
-): Pick<
-  ListBackupsParams,
-  "backup_type" | "filename" | "db_name" | "comment" | "created_at"
-> & { size?: string } {
-  return buildColumnApiParams(columnFilters, columnSearchQueries, backupColumns)
+): BackupsColumnApiParams {
+  return buildTypedColumnApiParams<
+    BackupSortField,
+    BackupsColumnApiParams,
+    BackupSortField,
+    BackupInfo
+  >(columnFilters, columnSearchQueries, backupColumns)
 }
 
 /**
  * Параметры запроса списка бэкапов.
  *
- * Перечисления колонок здесь нет, но два параметра разбираются на границе
- * запроса, и оба исключения — не семантика колонки:
- *
- * - «Размер» приходит значением колонки строкой, а сервер ждёт число;
- * - у «Типа» кроме фильтра колонки есть панельный фильтр, и панельный выбор
- *   главнее. Панель пишет в то же состояние колонки, поэтому правило
- *   приоритета — про экран, и в описание колонки оно не годится.
+ * Перечисления колонок здесь нет: параметры собирает описание. Панель «Тип»
+ * пишет в то же состояние колонки `backup_type`, что и попапер, поэтому
+ * отдельного приоритета панели над колонкой здесь нет — это один фильтр.
  */
 function buildBackupsQueryParams(
   pagination: { limit: number; offset: number },
-  activeTypeFilter: string,
   columnFilters: Partial<Record<BackupSortField, Set<string>>>,
   columnSearchQueries: Partial<Record<BackupSortField, string>>,
   sortConfigs: SortConfig<BackupSortField>[],
 ): ListBackupsParams {
-  const columnParams = buildBackupsColumnApiParams(columnFilters, columnSearchQueries)
-
   return {
     limit: pagination.limit,
     offset: pagination.offset,
     sort: buildBackupsSortParam(sortConfigs),
-    ...columnParams,
-    size: columnParams.size === undefined ? undefined : Number(columnParams.size),
-    backup_type: activeTypeFilter !== "all" ? activeTypeFilter : columnParams.backup_type,
+    ...buildBackupsColumnApiParams(columnFilters, columnSearchQueries),
   }
 }
 
@@ -124,6 +133,9 @@ function buildBackupsQueryParams(
 function backupStageLabel(stage: string): string {
   return backupStageLabels[stage] || stage
 }
+
+/** Лимит справочника: потолок сервера, в поповере видно обрезку по `total`. */
+const BACKUPS_COLUMN_VALUES_LIMIT = 1000
 
 const headerCellClass = `${DATA_TABLE_STYLES.headerRow} ${DATA_TABLE_STYLES.headerCell}`
 
@@ -148,6 +160,7 @@ export function BackupsPage() {
     hasActiveFilters,
     resetAll: clearFilters,
     setColumnFilters,
+    setColumnSearchQueries,
   } = useFilterableTable<BackupSortField>({ defaultSort: backupsDefaultSort })
 
   const activeTypeFilter = useMemo(() => {
@@ -157,14 +170,13 @@ export function BackupsPage() {
   }, [columnFilters.backup_type])
 
   const pagination = usePaginatedTableQuery({
-    resetPageDeps: [columnFilters, debouncedColumnSearchQueries, sortConfigs, activeTypeFilter],
+    resetPageDeps: [columnFilters, debouncedColumnSearchQueries, sortConfigs],
   })
 
   const backupsQueryParams = useMemo(
     () =>
       buildBackupsQueryParams(
         { limit: pagination.limit, offset: pagination.offset },
-        activeTypeFilter,
         columnFilters,
         debouncedColumnSearchQueries,
         sortConfigs,
@@ -172,7 +184,6 @@ export function BackupsPage() {
     [
       pagination.limit,
       pagination.offset,
-      activeTypeFilter,
       columnFilters,
       debouncedColumnSearchQueries,
       sortConfigs,
@@ -189,15 +200,39 @@ export function BackupsPage() {
       ...prev,
       backup_type: type === "all" ? new Set() : new Set([type])
     }))
+    // Панель и попапер пишут в один фильтр: явный выбор панели снимает
+    // набранный в попапере текст, иначе текст перекрыл бы выбор.
+    setColumnSearchQueries(prev => ({ ...prev, backup_type: "" }))
   }
 
-  // Значения для поповеров фильтра — из описания колонок: читатель значения
-  // объявлен в самой колонке (`cellValue`), поэтому список и фильтр берут одно
-  // значение (#322).
-  const uniqueValues = useMemo(
-    () => buildColumnFilterValues(displayedBackups, backupColumns),
-    [displayedBackups],
-  )
+  // Справочник значений колонки (#540): запрос уходит по открытию попапера.
+  // Фильтр самой колонки снимает общий хук; пагинация и сортировка списка не
+  // передаются — они меняют страницу, а не домен (ADR-0044).
+  const { valuesByField, totalByField, loadingByField, onColumnOpenChange } =
+    useColumnValuesForFields<
+      BackupSortField,
+      BackupColumnValueField,
+      BackupColumnValuesParams
+    >({
+      valueField: (field) => field,
+      columnFilters,
+      columnSearchQueries: debouncedColumnSearchQueries,
+      buildParams: (_field, column, filters, searches) => ({
+        ...buildBackupsColumnApiParams(filters, searches),
+        column,
+        limit: BACKUPS_COLUMN_VALUES_LIMIT,
+      }),
+      queryKey: (params) =>
+        queryKeys.backups.columnValues(params ?? { column: "filename" }),
+      queryFn: fetchBackupColumnValues,
+    })
+
+  /**
+   * Значения попаперов — с сервера по всей выборке, а не из загруженной
+   * страницы (#540): значение с соседней страницы иначе выглядит
+   * несуществующим. Обрезка лимитом видна по `total`.
+   */
+  const uniqueValues = valuesByField
 
   const { data: config, isLoading: isConfigLoading } = useBackupConfig()
   const dbName = config?.db_name || "unknown"
@@ -612,7 +647,7 @@ export function BackupsPage() {
       </div>
 
       {activeBackupJob && (
-        <div className="max-w-[760px] overflow-hidden rounded-xl border border-sky-100 bg-gradient-to-br from-sky-50 via-white to-emerald-50 p-4 text-slate-900 shadow-sm">
+        <div className="max-w-[760px] overflow-hidden rounded-xl border border-sky-100 bg-gradient-to-br from-sky-50 via-white to-emerald-50 p-4 text-slate-900 shadow-xs">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm font-medium">
@@ -662,7 +697,7 @@ export function BackupsPage() {
             className={cn(
               "px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer",
               activeTypeFilter === "all"
-                ? "bg-background text-foreground shadow-sm"
+                ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -674,7 +709,7 @@ export function BackupsPage() {
             className={cn(
               "px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer",
               activeTypeFilter === "monthly"
-                ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400 shadow-sm"
+                ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400 shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -686,7 +721,7 @@ export function BackupsPage() {
             className={cn(
               "px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer",
               activeTypeFilter === "weekly"
-                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400 shadow-sm"
+                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400 shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -698,7 +733,7 @@ export function BackupsPage() {
             className={cn(
               "px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer",
               activeTypeFilter === "daily"
-                ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400 shadow-sm"
+                ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400 shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -710,7 +745,7 @@ export function BackupsPage() {
             className={cn(
               "px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer",
               activeTypeFilter === "manual"
-                ? "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400 shadow-sm"
+                ? "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400 shadow-xs"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -769,6 +804,17 @@ export function BackupsPage() {
                     column={column}
                     bindColumn={bindColumn}
                     values={column.filterField ? uniqueValues[column.filterField] : undefined}
+                    valuesTotal={
+                      column.filterField
+                        ? totalByField[column.filterField]
+                        : undefined
+                    }
+                    valuesLoading={
+                      column.filterField
+                        ? loadingByField[column.filterField]
+                        : undefined
+                    }
+                    onOpenChange={onColumnOpenChange}
                     currentSorts={sortConfigs}
                     onSortChange={handleSort}
                   />
@@ -996,7 +1042,7 @@ export function BackupsPage() {
                           </div>
                         </div>
                         {storage.files > 0 ? (
-                          <div className="max-h-28 overflow-y-auto rounded border bg-background text-xs">
+                          <div className="max-h-28 overflow-y-auto rounded-sm border bg-background text-xs">
                             {(storage.folders || []).filter((folder) => folder.files > 0).map((folder) => (
                               <div key={folder.path} className="grid grid-cols-[1fr_auto_auto] gap-2 border-b last:border-b-0 px-2 py-1">
                                 <span className="font-mono truncate" title={folder.path}>{folder.path}</span>
@@ -1006,7 +1052,7 @@ export function BackupsPage() {
                             ))}
                           </div>
                         ) : (
-                          <div className="rounded border bg-background px-2 py-1 text-xs text-muted-foreground">
+                          <div className="rounded-sm border bg-background px-2 py-1 text-xs text-muted-foreground">
                             Файлов нет
                           </div>
                         )}
@@ -1173,7 +1219,7 @@ export function BackupsPage() {
             </AlertDialogTitle>
             <AlertDialogDescription className="space-y-2">
               <p>Будет удалено <strong>{selectedFilenames.size}</strong> бэкапов:</p>
-              <div className="max-h-[200px] overflow-y-auto border rounded p-2 text-xs font-mono space-y-1">
+              <div className="max-h-[200px] overflow-y-auto border rounded-sm p-2 text-xs font-mono space-y-1">
                 {Array.from(selectedFilenames).map((f) => (
                   <div key={f}>{f}</div>
                 ))}
@@ -1226,7 +1272,7 @@ export function BackupsPage() {
                 <p className="text-sm text-muted-foreground">
                   Будет удалено <strong>{olderThanPreview.length}</strong> файлов:
                 </p>
-                <div className="max-h-[200px] overflow-y-auto border rounded p-2 text-xs font-mono space-y-1">
+                <div className="max-h-[200px] overflow-y-auto border rounded-sm p-2 text-xs font-mono space-y-1">
                   {olderThanPreview.map((f) => (
                     <div key={f}>{f}</div>
                   ))}
@@ -1276,7 +1322,7 @@ export function BackupsPage() {
                     checked={autoEnabled}
                     onChange={(e) => setAutoEnabled(e.target.checked)}
                   />
-                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-sky-600"></div>
+                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-hidden rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-slate-600 peer-checked:bg-sky-600"></div>
                 </label>
                 <div className="space-y-0.5">
                   <label htmlFor="modal-auto-enabled" className="text-sm font-medium cursor-pointer">Автозапуск</label>

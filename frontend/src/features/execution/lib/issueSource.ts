@@ -17,6 +17,7 @@ import type {
 } from "@/shared/api/productionPlans";
 import type { ShortageStrategy } from "@/shared/api/shopfloor";
 import { QTY_EMPTY, fmtServerQty, parseServerQty } from "@/shared/lib/quantityFormat";
+import { formatSkuGroupLabel } from "@/shared/lib/skuGroupLabel";
 
 /**
  * Снятая галочка → `excluded_balance_ids` этого вызова. Снятие живёт ровно
@@ -70,7 +71,7 @@ export type IssueCandidateGroup = {
   /** `null` — все строки без значения; иначе сумма не-null значений. */
   remainingAfter: string | null;
   balanceIds: number[];
-  /** «A» или «A, B (эквиваленты)». */
+  /** Перечисление артикулов строки: «A» или «A, B». */
   skuLabel: string;
   /** В строке есть артикул задания (эквивалент — не ошибка). */
   hasTaskProduct: boolean;
@@ -126,7 +127,7 @@ function groupSkuLabel(candidates: readonly IssuePreviewCandidate[]): string {
     }
   }
   if (skus.length === 0) return "—";
-  return skus.length === 1 ? skus[0] : `${skus.join(", ")} (эквиваленты)`;
+  return formatSkuGroupLabel(skus);
 }
 
 /**

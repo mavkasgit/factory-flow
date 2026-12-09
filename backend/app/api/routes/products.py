@@ -1,6 +1,8 @@
 import asyncio
 import base64
+import logging
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -21,6 +23,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.types import String
 
 from app.api.deps import REFERENCES_READER_ROLES, REFERENCES_WRITER_ROLES, require_role
+from app.api.pagination import page_limit
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.sorting import SortClause, apply_sort, parse_sort
@@ -36,6 +39,7 @@ from app.models.product import (
     ProductLength,
     ProductPair,
     ProductProcessingFlag,
+    ProductSourceName,
     ProductType,
     _length_key,
 )
@@ -49,7 +53,9 @@ from app.models.route import (
 )
 from app.models.section import Section
 from app.models.transfer import Transfer
+from app.models.user import User
 from app.models.work_task import WorkTask
+from app.services.action_journal_service import action_journal_service
 from app.services.dimension_state import migrate_dimensions_for_state
 from app.services.hanger_quantity_calc import (
     DEFAULT_HANGER_SETTINGS,
@@ -57,14 +63,26 @@ from app.services.hanger_quantity_calc import (
     compute_hanger_quantity,
     compute_sheet_hanger_quantity,
 )
+from app.services.import_normalization import normalize_sku, sku_loose, sku_loose_sql
+from app.services.position_route_snapshot import refresh_product_route_snapshots
 from app.services.product_photo_version import (
     PhotoVersions,
     photo_file_versions,
     photo_versions_for,
 )
-from app.services.route_selection import select_route_for_payload
+from app.services.route_selection import (
+    ROUTING_PRODUCT_FIELDS,
+    select_route_for_payload,
+)
+from app.services.source_names import (
+    SourceNameConflictError,
+    ensure_source_name,
+    suggest_products,
+)
 
 router = APIRouter(prefix="/products", tags=["products"])
+
+logger = logging.getLogger(__name__)
 
 
 class ProcessingFlagOut(BaseModel):
@@ -130,6 +148,8 @@ class ProductIn(BaseModel):
     cross_section: str | None = None
     photo_thumb: str | None = None
     photo_full: str | None = None
+    drawing_full: str | None = None
+    visual_origin: Literal["own", "alias"] | None = None
     source: str | None = None
     is_catalog_item: bool = False
     skip_shot_blast: bool = False
@@ -164,6 +184,8 @@ class ProductPatch(BaseModel):
     cross_section: str | None = None
     photo_thumb: str | None = None
     photo_full: str | None = None
+    drawing_full: str | None = None
+    visual_origin: Literal["own", "alias"] | None = None
     source: str | None = None
     is_catalog_item: bool | None = None
     skip_shot_blast: bool | None = None
@@ -175,6 +197,14 @@ class ProductPatch(BaseModel):
     aliases: list[str] | None = None
     processing_flag_codes: list[str] | None = None
     is_laminated: bool | None = None
+
+
+#: Поля карточки, которые читает резолв маршрута позиции (правила подбора и
+#: динамическая сборка). Набор — из контекста правил (`route_selection`), а не
+#: список руками: #548 пересчитывает материализованный «Маршрут» только когда
+#: тронуто одно из них, иначе правка фото/нормы подвеса платила бы за
+#: пересборку маршрутов впустую.
+_ROUTING_PRODUCT_FIELDS = ROUTING_PRODUCT_FIELDS
 
 
 # ─── Состав ГП (#147, #152): нормативные компоненты продукта ────────────────
@@ -226,9 +256,14 @@ class ProductOut(BaseModel):
     cross_section: str | None
     photo_thumb: str | None
     photo_full: str | None
+    # #463: чертёж — отдельный слот полного просмотра (ADR-0078).
+    drawing_full: str | None
+    # #463: own — чертёж снят для артикула, alias — взят у эквивалента.
+    visual_origin: str | None
     # #404: версия конкретного файла для `?v=` в URL — full и thumb независимо.
     photo_thumb_version: str | None
     photo_full_version: str | None
+    drawing_full_version: str | None
     source: str | None
     is_catalog_item: bool
     is_paired_profile: bool
@@ -762,6 +797,7 @@ def _to_product_out(
     """
     thumb_version = photo_versions.thumb
     full_version = photo_versions.full
+    drawing_version = photo_versions.drawing
     lengths = [
         ProductLengthOut(
             length_mm=float(row.length_mm),
@@ -819,8 +855,11 @@ def _to_product_out(
         cross_section=product.cross_section,
         photo_thumb=product.photo_thumb,
         photo_full=product.photo_full,
+        drawing_full=product.drawing_full,
+        visual_origin=product.visual_origin,
         photo_thumb_version=thumb_version,
         photo_full_version=full_version,
+        drawing_full_version=drawing_version,
         source=product.source,
         is_catalog_item=product.is_catalog_item,
         is_paired_profile=product.is_paired_profile,
@@ -836,6 +875,39 @@ def _to_product_out(
         dimensions=dimensions,
         composition=composition,
     )
+
+
+async def _product_with_dash_only_spelling(
+    db: AsyncSession, sku: str, *, exclude_id: int | None = None
+) -> Product | None:
+    """Продукт, артикул которого отличается от ``sku`` только дефисом (#474).
+
+    Канон серии ALS — без дефиса: ``ALS-1103`` — написание того же артикула, а
+    не второй артикул. Отличие в регистре или пробелах дефисным не считается —
+    у него своё (прежнее) поведение, и подменять его этим сообщением нельзя.
+    """
+    statement = select(Product).where(sku_loose_sql(Product.sku) == sku_loose(sku))
+    if exclude_id is not None:
+        statement = statement.where(Product.id != exclude_id)
+    candidates = (await db.execute(statement)).scalars().all()
+    normalized = normalize_sku(sku)
+    for candidate in candidates:
+        if candidate.sku and normalize_sku(candidate.sku) != normalized:
+            return candidate
+    return None
+
+
+async def _resolve_product_by_sku(db: AsyncSession, sku: str) -> Product | None:
+    """Товар по точному SKU, иначе по единственному совпадению без дефиса."""
+    product = await db.scalar(select(Product).where(Product.sku == sku))
+    if product is not None:
+        return product
+    candidates = (
+        await db.execute(
+            select(Product).where(sku_loose_sql(Product.sku) == sku_loose(sku))
+        )
+    ).scalars().all()
+    return candidates[0] if len(candidates) == 1 else None
 
 
 async def _enforce_bidirectional_aliases(
@@ -854,16 +926,19 @@ async def _enforce_bidirectional_aliases(
     activated = []
 
     for alias_sku in added:
-        alias_product = await db.scalar(select(Product).where(Product.sku == alias_sku))
+        alias_product = await _resolve_product_by_sku(db, alias_sku)
         if alias_product:
             alias_list = list(set(alias_product.aliases or []) | {current_product.sku})
             alias_product.aliases = alias_list
             activated.append(alias_sku)
 
     for alias_sku in removed:
-        alias_product = await db.scalar(select(Product).where(Product.sku == alias_sku))
+        alias_product = await _resolve_product_by_sku(db, alias_sku)
         if alias_product:
-            alias_list = [a for a in (alias_product.aliases or []) if a != current_product.sku]
+            alias_sku_key = sku_loose(current_product.sku)
+            alias_list = [
+                a for a in (alias_product.aliases or []) if sku_loose(a) != alias_sku_key
+            ]
             alias_product.aliases = alias_list
 
     return activated
@@ -900,7 +975,7 @@ async def list_products(
     qty_from: int | None = Query(None),
     qty_to: int | None = Query(None),
     sort: str = Query("sku:asc", description="Comma-separated sort rules: field:asc|desc, e.g. sku:asc,length_mm:desc"),
-    limit: int = Query(50, ge=1, le=2000),
+    limit: int = page_limit(max_value=2000),
     offset: int = Query(0, ge=0),
     include_composition: bool = Query(False, description="Include product composition (состав ГП) in each item (#152)"),
 ) -> ProductsListResponse:
@@ -997,7 +1072,8 @@ async def list_products(
     # #404: два stat на товар в event loop — до 2N блокировок на список.
     # Считаем версии одним вызовом в потоке и передаём в сериализатор.
     photo_versions = await asyncio.to_thread(
-        photo_file_versions, [(i.photo_thumb, i.photo_full) for i in items]
+        photo_file_versions,
+        [(i.photo_thumb, i.photo_full, i.drawing_full) for i in items],
     )
     return ProductsListResponse(
         items=[
@@ -1018,6 +1094,8 @@ async def product_search_suggestions(
     db: AsyncSession = Depends(get_db),
     q: str = Query(..., min_length=1),
     field: str = Query("sku", pattern="^(sku|name|profile_type|alloy|color)$"),
+    # Исключение из минимального размера страницы 200 (#552): автодополнение
+    # поиска, а не таблица со страницами — свой потолок остаётся.
     limit: int = Query(20, ge=1, le=100),
 ) -> list[str]:
     """Return distinct values for autocomplete."""
@@ -1047,6 +1125,8 @@ async def search_products(
     exclude_sku: str | None = Query(None, description="Exclude this SKU (current product)"),
     exclude_aliases: str | None = Query(None, description="Comma-separated alias SKUs to exclude"),
     paired_only: bool = Query(False, description="Only return paired profiles"),
+    # Исключение из минимального размера страницы 200 (#552): подбор пары в
+    # карточке артикула, а не таблица со страницами.
     limit: int = Query(20, ge=1, le=100),
 ) -> list[AliasSuggestion]:
     """Search products by SKU/name with prefix prioritization."""
@@ -1084,6 +1164,38 @@ async def search_products(
     return [AliasSuggestion(id=r.id, sku=r.sku, name=r.name, is_paired_profile=r.is_paired_profile) for r in rows]
 
 
+class SourceNameSuggestionOut(BaseModel):
+    """Кандидат для сопоставления внешнего наименования (#525, спека §6)."""
+
+    id: int
+    sku: str
+    name: str
+
+
+@router.get(
+    "/source-name-suggestions", response_model=list[SourceNameSuggestionOut]
+)
+async def source_name_suggestions(
+    db: AsyncSession = Depends(get_db),
+    text: str = Query(
+        "",
+        max_length=500,
+        description="Текст строки источника; подсказки — вхождение имени артикула",
+    ),
+) -> list[SourceNameSuggestionOut]:
+    """До 10 артикулов, чьё имя входит в текст, — без автоматической привязки.
+
+    Права — как у чтения карточки: это подсказка оператору, а не изменение.
+    Пустой текст даёт пустой список: подсказывать «всё подряд» бессмысленно,
+    решение всё равно принимает человек (ADR-0089 п.3).
+    """
+    products = await suggest_products(db, text, limit=10)
+    return [
+        SourceNameSuggestionOut(id=product.id, sku=product.sku, name=product.name)
+        for product in products
+    ]
+
+
 @router.post(
     "",
     response_model=ProductOut,
@@ -1098,6 +1210,11 @@ async def create_product(
     existing = await db.scalar(select(Product).where(Product.sku == payload.sku))
     if existing:
         raise HTTPException(status_code=409, detail="Артикул с таким SKU уже существует")
+    if await _product_with_dash_only_spelling(db, payload.sku) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Артикул отличается только дефисом от существующего",
+        )
     if payload.code:
         existing_code = await db.scalar(select(Product).where(Product.code == payload.code))
         if existing_code:
@@ -1183,7 +1300,7 @@ async def create_product(
     await db.commit()
     await db.refresh(item, attribute_names=["lengths", "processing_flags", "is_paired_profile"])
     photo_versions = await asyncio.to_thread(
-        photo_versions_for, item.photo_thumb, item.photo_full
+        photo_versions_for, item.photo_thumb, item.photo_full, item.drawing_full
     )
     return _to_product_out(item, photo_versions=photo_versions)
 
@@ -1217,9 +1334,125 @@ async def get_product(product_id: int, db: AsyncSession = Depends(get_db)) -> Pr
     if item.dimension_state in (DimensionState.area, DimensionState.volume):
         dimensions = await _sheet_dimension_values(db, product_id) or None
     photo_versions = await asyncio.to_thread(
-        photo_versions_for, item.photo_thumb, item.photo_full
+        photo_versions_for, item.photo_thumb, item.photo_full, item.drawing_full
     )
     return _to_product_out(item, dimensions, photo_versions=photo_versions)
+
+
+class SourceNameOut(BaseModel):
+    """Внешнее наименование в карточке артикула (#526, ADR-0089)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name_raw: str
+    name_norm: str
+    source: str
+    created_at: datetime
+
+
+@router.get(
+    "/{product_id}/source-names",
+    response_model=list[SourceNameOut],
+    dependencies=[Depends(require_role(list(REFERENCES_WRITER_ROLES)))],
+)
+async def list_product_source_names(
+    product_id: int, db: AsyncSession = Depends(get_db)
+) -> list[SourceNameOut]:
+    item = await db.get(Product, product_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Артикул не найден")
+    rows = (
+        await db.scalars(
+            select(ProductSourceName)
+            .where(ProductSourceName.product_id == product_id)
+            .order_by(ProductSourceName.id)
+        )
+    ).all()
+    return [SourceNameOut.model_validate(row) for row in rows]
+
+
+class SourceNameIn(BaseModel):
+    """Новое внешнее наименование: сырой текст, ключ считает сервис."""
+
+    name: str = Field(min_length=1, max_length=500, description="Как называет источник")
+
+
+@router.post(
+    "/{product_id}/source-names",
+    response_model=SourceNameOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_product_source_name(
+    product_id: int,
+    payload: SourceNameIn,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role(list(REFERENCES_WRITER_ROLES))),
+) -> SourceNameOut:
+    item = await db.get(Product, product_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Артикул не найден")
+
+    # Повтор того же написания — идемпотентен (200 с существующей строкой),
+    # создание нового ключа — 201. Признак создания отдаёт сервис: отдельный
+    # SELECT ради кода ответа повторял бы его проверку (#523).
+    try:
+        row, created = await ensure_source_name(
+            db,
+            product_id,
+            payload.name,
+            created_by=current_user.id,
+        )
+    except SourceNameConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if not created:
+        response.status_code = status.HTTP_200_OK
+        return SourceNameOut.model_validate(row)
+
+    await action_journal_service.log(
+        db,
+        action_type="product_source_name_added",
+        ref_id=product_id,
+        actor=current_user.username,
+    )
+    await db.commit()
+    await db.refresh(row)
+    return SourceNameOut.model_validate(row)
+
+
+@router.delete(
+    "/{product_id}/source-names/{source_name_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_product_source_name(
+    product_id: int,
+    source_name_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role(list(REFERENCES_WRITER_ROLES))),
+) -> Response:
+    row = await db.scalar(
+        select(ProductSourceName).where(
+            ProductSourceName.id == source_name_id,
+            ProductSourceName.product_id == product_id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Внешнее наименование не найдено")
+    # Удаление привязки — тоже решение по справочнику: пишем узел до удаления,
+    # чтобы журнал называл id записи, которой уже нет в таблице.
+    await action_journal_service.log(
+        db,
+        action_type="product_source_name_removed",
+        ref_id=product_id,
+        actor=current_user.username,
+    )
+    await db.delete(row)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch(
@@ -1289,13 +1522,24 @@ async def patch_product(
             )
             if duplicate:
                 raise HTTPException(status_code=409, detail="Артикул с таким SKU уже существует")
+            if await _product_with_dash_only_spelling(
+                db, normalized_sku, exclude_id=product_id
+            ) is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Артикул отличается только дефисом от существующего",
+                )
             old_sku = item.sku
+            old_sku_loose = sku_loose(old_sku)
             item.sku = normalized_sku
             others = (await db.execute(select(Product).where(Product.id != product_id))).scalars().all()
             for other in others:
-                if other.aliases and old_sku in other.aliases:
+                if other.aliases and any(
+                    sku_loose(alias) == old_sku_loose for alias in other.aliases
+                ):
                     other.aliases = [
-                        normalized_sku if alias == old_sku else alias for alias in other.aliases
+                        normalized_sku if sku_loose(alias) == old_sku_loose else alias
+                        for alias in other.aliases
                     ]
 
     for key, value in patch_data.items():
@@ -1376,11 +1620,19 @@ async def patch_product(
             response.headers["X-Activated-Aliases"] = encoded
         await db.flush()
 
+    # Поля артикула читают правила подбора и динамическая сборка маршрута:
+    # правка карточки — точка инвалидации материализованного «Маршрута» (#548).
+    # Правка фотографий/нормы подвеса резолв не меняет, поэтому пересчёт —
+    # только когда тронуто поле из набора выше.
+    if _ROUTING_PRODUCT_FIELDS & payload.model_fields_set:
+        await db.flush()
+        await refresh_product_route_snapshots(db, product_id)
+
     # Коммит ДО ответа — см. пояснение в create_product.
     await db.commit()
     await db.refresh(item, attribute_names=["lengths", "processing_flags", "is_paired_profile"])
     photo_versions = await asyncio.to_thread(
-        photo_versions_for, item.photo_thumb, item.photo_full
+        photo_versions_for, item.photo_thumb, item.photo_full, item.drawing_full
     )
     return _to_product_out(item, sheet_dims, photo_versions=photo_versions)
 
@@ -1440,11 +1692,18 @@ async def delete_product(product_id: int, db: AsyncSession = Depends(get_db)):
     # удаляется вместе с продуктом (FK product_id каскадит на уровне БД).
     await db.execute(delete(ProductComposition).where(ProductComposition.product_id == product_id))
 
-    # Remove this product from other products' aliases
+    # Remove this product from other products' aliases. Написание алиаса —
+    # снимок: товар мог быть записан дефисной формой (#474), поэтому сравнение
+    # терпимо к дефису между буквой и цифрой.
+    removed_sku_loose = sku_loose(item.sku)
     all_products = (await db.execute(select(Product))).scalars().all()
     for p in all_products:
-        if p.id != product_id and item.sku in (p.aliases or []):
-            p.aliases = [a for a in p.aliases if a != item.sku]
+        if p.id != product_id and any(
+            sku_loose(alias) == removed_sku_loose for alias in (p.aliases or [])
+        ):
+            p.aliases = [
+                a for a in p.aliases if sku_loose(a) != removed_sku_loose
+            ]
 
     await db.delete(item)
     # Коммит ДО ответа: иначе 204 уходит раньше коммита, а список артикулов
@@ -1547,6 +1806,46 @@ async def replace_product_composition(
     return CompositionOut(items=await _load_composition(db, product_id))
 
 
+def _stored_photo_path(stored: str | None) -> Path | None:
+    """Путь файла слота внутри storage или ``None`` для чужого/недопустимого.
+
+    В БД (ADR-0026) путь хранится относительно ``STORAGE_ROOT``
+    (``products/<файл>``). Абсолютный путь, ``..`` и внешний URL не удаляем:
+    промах DSN/ручная правка не должны сносить файл мимо storage.
+    """
+    raw = (stored or "").strip().replace("\\", "/")
+    if not raw or "://" in raw:
+        return None
+    relative = Path(raw)
+    if relative.is_absolute() or any(part == ".." for part in relative.parts):
+        logger.warning("refusing to delete photo outside storage: %r", stored)
+        return None
+    root = Path(settings.STORAGE_ROOT).resolve()
+    candidate = (root / relative).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        logger.warning("refusing to delete photo outside storage: %r", stored)
+        return None
+    return candidate
+
+
+async def _remove_stored_photo(stored: str | None) -> None:
+    """Удалить файл слота; сбой unlink не превращает ответ в 500.
+
+    Слот в БД уже очищен, поэтому отсутствие файла — штатная ситуация
+    (файл убрали мимо API). Ошибка доступа логируется: ответ остаётся
+    успешным, иначе оператор не смог бы очистить слот из-за чужого файла.
+    """
+    path = _stored_photo_path(stored)
+    if path is None:
+        return
+    try:
+        await asyncio.to_thread(path.unlink, missing_ok=True)
+    except OSError as exc:
+        logger.warning("could not delete product photo %s: %s", path, exc)
+
+
 @router.post(
     "/{product_id}/photo",
     response_model=ProductOut,
@@ -1555,7 +1854,7 @@ async def replace_product_composition(
 async def upload_product_photo(
     product_id: int,
     file: UploadFile = File(...),
-    kind: str = Query("full", pattern="^(full|thumb)$"),
+    kind: str = Query("full", pattern="^(full|thumb|drawing)$"),
     db: AsyncSession = Depends(get_db),
 ) -> ProductOut:
     item = await db.get(Product, product_id)
@@ -1574,6 +1873,13 @@ async def upload_product_photo(
         full_path = storage_dir / filename
         full_path.write_bytes(content)
         item.photo_full = str(full_path.relative_to(storage_dir.parent))
+    elif kind == "drawing":
+        drawing_name = f"{item.sku}_{product_id}_drawing.{ext}"
+        drawing_path = storage_dir / drawing_name
+        drawing_path.write_bytes(content)
+        item.drawing_full = str(drawing_path.relative_to(storage_dir.parent))
+        # Загруженный в эту карточку чертёж — свой, а не алиаса (ADR-0078).
+        item.visual_origin = "own"
     else:
         thumbname = f"{item.sku}_{product_id}_thumb.{ext}"
         thumb_path = storage_dir / thumbname
@@ -1584,7 +1890,52 @@ async def upload_product_photo(
     await db.commit()
     await db.refresh(item, attribute_names=["lengths", "processing_flags", "is_paired_profile"])
     photo_versions = await asyncio.to_thread(
-        photo_versions_for, item.photo_thumb, item.photo_full
+        photo_versions_for, item.photo_thumb, item.photo_full, item.drawing_full
+    )
+    return _to_product_out(item, photo_versions=photo_versions)
+
+
+@router.delete(
+    "/{product_id}/photo",
+    response_model=ProductOut,
+    dependencies=[Depends(require_role(list(REFERENCES_WRITER_ROLES)))],
+)
+async def delete_product_photo(
+    product_id: int,
+    kind: str = Query("full", pattern="^(full|thumb|drawing)$"),
+    db: AsyncSession = Depends(get_db),
+) -> ProductOut:
+    """Очистить один слот изображения, не трогая соседние (#465).
+
+    Слоты независимы: удаление чертежа оставляет ``photo_full`` и
+    ``photo_thumb``, удаление фото — чертёж. Пустой слот — не ошибка:
+    повторный DELETE отвечает 200 и тем же телом, чтобы двойной клик не давал
+    500.
+    """
+    item = await db.get(Product, product_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Артикул не найден")
+
+    if kind == "full":
+        stored = item.photo_full
+        item.photo_full = None
+    elif kind == "drawing":
+        stored = item.drawing_full
+        item.drawing_full = None
+        # Происхождение описывает изображение чертежа: без файла бейдж
+        # «чертёж алиаса» относился бы к пустому слоту (ADR-0078).
+        item.visual_origin = None
+    else:
+        stored = item.photo_thumb
+        item.photo_thumb = None
+
+    # Коммит ДО удаления файла: если unlink не удался, слот уже пуст, а
+    # осиротевший файл безопаснее ссылки на несуществующий.
+    await db.commit()
+    await _remove_stored_photo(stored)
+    await db.refresh(item, attribute_names=["lengths", "processing_flags", "is_paired_profile"])
+    photo_versions = await asyncio.to_thread(
+        photo_versions_for, item.photo_thumb, item.photo_full, item.drawing_full
     )
     return _to_product_out(item, photo_versions=photo_versions)
 

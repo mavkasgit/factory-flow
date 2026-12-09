@@ -9,6 +9,7 @@ from app.models.route import RouteRuleProfile
 from app.services.excel_import import parse_factory_plan_workbook, parse_row_selection
 from openpyxl import Workbook
 
+from tests.helpers.routes import ensure_anodizing_route
 from tests.helpers.sql_counter import SqlRecorder
 from tests.test_integrity_invariants import assert_no_invariants_violations
 
@@ -102,6 +103,11 @@ async def _create_template(session, *, name: str, code: str) -> ImportTemplate:
     return template
 
 
+async def _ensure_anodizing_route(session) -> None:
+    """Маршрут с участком ANODIZING: подвес существует только там (ADR-0085)."""
+    await ensure_anodizing_route(session)
+
+
 def test_factory_plan_parser_keeps_pair_rows_apart_and_groups_continuations() -> None:
     parsed = parse_factory_plan_workbook(_workbook_bytes(), "plan.xlsx")
 
@@ -147,7 +153,8 @@ def test_factory_plan_parser_keeps_pair_rows_apart_and_groups_continuations() ->
         ("900", {"length_mm": 1800}),
     ]
     # Баланс группы сходится: 1100×2700 = 1500×900 + 900×1800.
-    assert not any(w.startswith("plan_group_balance_mismatch") for w in group.warnings)
+    assert not group.errors
+    assert not any(w.startswith("plan_cut_balance_") for w in group.warnings)
 
 
 _CUT_GROUP_HEADERS = [
@@ -216,7 +223,8 @@ def test_continuation_with_filled_input_length_joins_group() -> None:
     ]
     assert "product_name_missing" not in group.warnings
     # Баланс сходится: 100×2700 = 100×900 + 100×1800.
-    assert not any(w.startswith("plan_group_balance_mismatch") for w in group.warnings)
+    assert not group.errors
+    assert not any(w.startswith("plan_cut_balance_") for w in group.warnings)
 
 
 def test_continuation_with_empty_input_length_joins_group() -> None:
@@ -241,6 +249,75 @@ def test_continuation_with_empty_input_length_joins_group() -> None:
         ("160", {"length_mm": 1800}),
     ]
     assert "product_name_missing" not in group.warnings
+
+
+def test_single_row_cut_overflow_is_an_error_with_exact_meters() -> None:
+    """#553 (ADR-0091): одиночный выход длиннее входа — материал из воздуха.
+
+    Баланс считается по метрам и для одиночной строки, а не только для группы:
+    100 × 2,7 м = 270 м, а 200 × 1,8 м = 360 м — излишек ровно 90 м.
+    """
+    parsed = parse_factory_plan_workbook(
+        _cut_group_workbook(
+            [["ЮП-700", "ТЗ", "Кант 47мм", 5000, "титан", 100, 2.7, "", "", "", 1.8, 200, "", "", "П/ф"]]
+        ),
+        "plan.xlsx",
+    )
+    row = parsed.parsed_rows[0]
+    assert row.warnings == [], f"излишек не должен быть предупреждением: {row.warnings}"
+    assert row.errors == [
+        "plan_cut_balance_overflow:вход 270 м, выход 360 м (излишек 90 м)"
+    ]
+
+
+def test_single_row_cut_shortfall_is_a_warning_with_exact_meters() -> None:
+    """#553 (ADR-0091): выход короче входа — план теряет материал, но не блокируется.
+
+    100 × 2,7 м = 270 м, 100 × 1,8 м = 180 м — недостаёт 90 м.
+    """
+    parsed = parse_factory_plan_workbook(
+        _cut_group_workbook(
+            [["ЮП-701", "ТЗ", "Кант 47мм", 5000, "титан", 100, 2.7, "", "", "", 1.8, 100, "", "", "П/ф"]]
+        ),
+        "plan.xlsx",
+    )
+    row = parsed.parsed_rows[0]
+    assert row.errors == []
+    assert row.warnings == [
+        "plan_cut_balance_shortfall:вход 270 м, выход 180 м (недостаёт 90 м)"
+    ]
+
+
+def test_single_row_balanced_cut_has_no_balance_codes() -> None:
+    """#553: 100 × 2,7 м = 150 × 1,8 м — баланс сходится, кодов нет."""
+    parsed = parse_factory_plan_workbook(
+        _cut_group_workbook(
+            [["ЮП-702", "ТЗ", "Кант 47мм", 5000, "титан", 100, 2.7, "", "", "", 1.8, 150, "", "", "П/ф"]]
+        ),
+        "plan.xlsx",
+    )
+    row = parsed.parsed_rows[0]
+    assert row.errors == []
+    assert row.warnings == []
+
+
+def test_group_cut_overflow_is_an_error() -> None:
+    """#553: группа проверяется тем же правилом метров, что и одиночная строка."""
+    parsed = parse_factory_plan_workbook(
+        _cut_group_workbook(
+            [
+                ["ЮП-703", "ТЗ", "Кант 47мм", 5000, "титан", 100, 2.7, "", "", "", 1.8, 200, "", "", "П/ф"],
+                ["ЮП-703", None, None, None, None, None, None, "", "", "", 0.9, 100, "", "", "ГП"],
+            ]
+        ),
+        "plan.xlsx",
+    )
+    row = parsed.parsed_rows[0]
+    # 100 × 2,7 = 270 м; 200 × 1,8 + 100 × 0,9 = 450 м — излишек 180 м.
+    assert row.warnings == [], row.warnings
+    assert row.errors == [
+        "plan_cut_balance_overflow:вход 270 м, выход 450 м (излишек 180 м)"
+    ]
 
 
 def test_adjacent_same_sku_with_own_input_quantity_stays_separate_row() -> None:
@@ -1086,7 +1163,7 @@ async def test_import_with_normalize_hanger_quantity_rounds_up(
 
     product = Product(sku="FG-TEST", name="Test Product", type=ProductType.finished_good, unit="pcs", quantity_per_hanger=5, hanger_mode="manual")
     component = Product(sku="FG-TEST-RAW", name="Test Raw", type=ProductType.component, unit="pcs")
-    sections = [Section(code="CUT", name="Cut"), Section(code="PACKING", name="Pack")]
+    sections = [Section(code="CUT", name="Cut"), Section(code="ANODIZING", name="Anodizing"), Section(code="PACKING", name="Pack")]
     session.add_all([product, component, *sections])
     await session.flush()
 
@@ -1157,7 +1234,7 @@ async def test_import_without_normalize_hanger_quantity_keeps_original(
 
     product = Product(sku="FG-TEST", name="Test Product", type=ProductType.finished_good, unit="pcs", quantity_per_hanger=5, hanger_mode="manual")
     component = Product(sku="FG-TEST-RAW", name="Test Raw", type=ProductType.component, unit="pcs")
-    sections = [Section(code="CUT", name="Cut"), Section(code="PACKING", name="Pack")]
+    sections = [Section(code="CUT", name="Cut"), Section(code="ANODIZING", name="Anodizing"), Section(code="PACKING", name="Pack")]
     session.add_all([product, component, *sections])
     await session.flush()
 
@@ -1219,7 +1296,7 @@ async def test_import_product_without_quantity_per_hanger_shows_warning(
     # Продукт БЕЗ quantity_per_hanger
     product = Product(sku="FG-TEST", name="Test Product", type=ProductType.finished_good, unit="pcs")
     component = Product(sku="FG-TEST-RAW", name="Test Raw", type=ProductType.component, unit="pcs")
-    sections = [Section(code="CUT", name="Cut"), Section(code="PACKING", name="Pack")]
+    sections = [Section(code="CUT", name="Cut"), Section(code="ANODIZING", name="Anodizing"), Section(code="PACKING", name="Pack")]
     session.add_all([product, component, *sections])
     await session.flush()
 
@@ -1280,7 +1357,7 @@ async def test_import_already_multiple_no_warning(
 
     product = Product(sku="FG-TEST", name="Test Product", type=ProductType.finished_good, unit="pcs", quantity_per_hanger=5, hanger_mode="manual")
     component = Product(sku="FG-TEST-RAW", name="Test Raw", type=ProductType.component, unit="pcs")
-    sections = [Section(code="CUT", name="Cut"), Section(code="PACKING", name="Pack")]
+    sections = [Section(code="CUT", name="Cut"), Section(code="ANODIZING", name="Anodizing"), Section(code="PACKING", name="Pack")]
     session.add_all([product, component, *sections])
     await session.flush()
 
@@ -1354,6 +1431,7 @@ async def _add_single_hanger_product(
         ProductLength(product_id=product.id, **length)
         for length in (lengths or [])
     )
+    await _ensure_anodizing_route(session)
     await session.commit()
 
 
@@ -1623,6 +1701,7 @@ async def _make_product_pair(
         quantity_per_hanger=quantity,
     ))
     await session.flush()
+    await _ensure_anodizing_route(session)
 
 
 @pytest.mark.asyncio
@@ -1844,10 +1923,10 @@ async def test_import_pair_component_unknown_normal_length_is_position_error(
 
     assert response.status_code == 200, response.text
     items = response.json()["items"]
-    assert "normal_length_not_found" in items[0]["errors"]
+    assert any(e.startswith("normal_length_not_found") for e in items[0]["errors"])
     assert items[0]["after_data"]["input_dimensions"] == {"length_mm": 2700}
     # У ЮП-PAIR-B реестровая длина 2600, а вход 2700 — своя ошибка позиции.
-    assert "normal_length_not_found" in items[1]["errors"]
+    assert any(e.startswith("normal_length_not_found") for e in items[1]["errors"])
 
 
 @pytest.mark.asyncio
@@ -1976,6 +2055,7 @@ async def test_preview_single_hanger_source_matches_product_mode(
         attributes=attributes,
     )
     session.add(product)
+    await _ensure_anodizing_route(session)
     await session.commit()
 
     template = await _create_template(
@@ -2310,6 +2390,71 @@ async def test_preview_compound_sku_matches_catalog_typographic_dash(
     assert "sku_matched_by_part:1875" in item["warnings"]
 
 
+# ─── Канон ALS без дефиса (#474) ─────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_preview_dash_spelling_binds_canonical_sku_and_warns(
+    client, session, tmp_path, monkeypatch
+) -> None:
+    """Строка ``ALS-1103`` находит канонический ``ALS1103`` и предупреждает.
+
+    Дефис между буквой и цифрой — оформление: справочник хранит слитную форму,
+    1С и упаковочная карта пишут дефисную. Строка остаётся рабочей, но оператор
+    видит, что написание в файле отличается от справочника.
+    """
+    monkeypatch.setattr(settings, "IMPORT_STORAGE_DIR", str(tmp_path))
+
+    (product,) = await _seed_products(session, "ALS1103")
+    items = await _preview_compound_rows(
+        client, session, code="als-dash-variant", cells=["ALS-1103"]
+    )
+
+    item = items[0]
+    assert item["after_data"]["product_id"] == product.id
+    assert "sku_dash_variant:ALS1103" in item["warnings"]
+    assert "product_not_found" not in item["errors"]
+    # Привязка не по точному SKU: ложный product_inactive означал бы, что кэш
+    # активности не видит найденный артикул.
+    assert "product_inactive" not in item["errors"]
+
+
+@pytest.mark.asyncio
+async def test_preview_canonical_and_lowercase_spellings_are_exact(
+    client, session, tmp_path, monkeypatch
+) -> None:
+    """``ALS1103`` и ``als1103`` — точное совпадение: предупреждения нет."""
+    monkeypatch.setattr(settings, "IMPORT_STORAGE_DIR", str(tmp_path))
+
+    (product,) = await _seed_products(session, "ALS1103")
+    items = await _preview_compound_rows(
+        client, session, code="als-exact", cells=["ALS1103", "als1103"]
+    )
+
+    for item in items:
+        assert item["after_data"]["product_id"] == product.id
+        assert "product_not_found" not in item["errors"]
+        assert [w for w in item["warnings"] if w.startswith("sku_dash_variant")] == []
+
+
+@pytest.mark.asyncio
+async def test_preview_dash_only_duplicates_are_not_guessed(
+    client, session, tmp_path, monkeypatch
+) -> None:
+    """Две карточки отличаются только дефисом/пробелом: выбор не угадывается."""
+    monkeypatch.setattr(settings, "IMPORT_STORAGE_DIR", str(tmp_path))
+
+    await _seed_products(session, "ALS-1290", "ALS-1290 ")
+    items = await _preview_compound_rows(
+        client, session, code="als-dash-duplicates", cells=["ALS1290"]
+    )
+
+    item = items[0]
+    assert item["after_data"]["product_id"] is None
+    assert "product_not_found" in item["errors"]
+    assert [w for w in item["warnings"] if w.startswith("sku_dash_variant")] == []
+
+
 @pytest.mark.asyncio
 async def test_apply_compound_sku_position_points_at_part_bound_product(
     client, session, tmp_path, monkeypatch
@@ -2376,3 +2521,63 @@ async def test_preview_compound_sku_does_not_add_queries_per_row(
         "число SELECT к products растёт с числом строк листа: "
         f"{product_selects_per_run}"
     )
+
+
+# ─── Числовой SKU без ведущих нулей (#444) ───────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_preview_numeric_sku_binds_product_with_leading_zeros(
+    client, session, tmp_path, monkeypatch
+) -> None:
+    """Строка плана `33` привязывается к продукту `033` (#444)."""
+    monkeypatch.setattr(settings, "IMPORT_STORAGE_DIR", str(tmp_path))
+
+    (product,) = await _seed_products(session, "033")
+    items = await _preview_compound_rows(
+        client, session, code="numeric-leading-zero", cells=["33"]
+    )
+
+    item = items[0]
+    assert item["after_data"]["product_id"] == product.id
+    assert "product_not_found" not in item["errors"]
+    assert [w for w in item["warnings"] if w.startswith("sku_ambiguous_numeric")] == []
+
+
+@pytest.mark.asyncio
+async def test_preview_numeric_sku_ambiguity_is_not_resolved(
+    client, session, tmp_path, monkeypatch
+) -> None:
+    """В справочнике и `33`, и `033`: числовой ключ ячейки не выбирает молча (#444)."""
+    monkeypatch.setattr(settings, "IMPORT_STORAGE_DIR", str(tmp_path))
+
+    await _seed_products(session, "33", "033")
+    items = await _preview_compound_rows(
+        client, session, code="numeric-ambiguous", cells=["0033"]
+    )
+
+    item = items[0]
+    assert item["after_data"]["product_id"] is None
+    assert "product_not_found" in item["errors"]
+    ambiguous = [w for w in item["warnings"] if w.startswith("sku_ambiguous_numeric:")]
+    assert len(ambiguous) == 1
+    assert "33" in ambiguous[0] and "033" in ambiguous[0]
+
+
+@pytest.mark.asyncio
+async def test_preview_exact_numeric_sku_wins_over_ambiguity(
+    client, session, tmp_path, monkeypatch
+) -> None:
+    """Точное написание побеждает числовой шаг, даже когда есть второй код (#444)."""
+    monkeypatch.setattr(settings, "IMPORT_STORAGE_DIR", str(tmp_path))
+
+    exact, zeroed = await _seed_products(session, "33", "033")
+    items = await _preview_compound_rows(
+        client, session, code="numeric-exact", cells=["33", "033"]
+    )
+
+    assert items[0]["after_data"]["product_id"] == exact.id
+    assert items[1]["after_data"]["product_id"] == zeroed.id
+    for item in items:
+        assert "product_not_found" not in item["errors"]
+        assert [w for w in item["warnings"] if w.startswith("sku_ambiguous_numeric")] == []

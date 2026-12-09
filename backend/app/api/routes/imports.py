@@ -501,6 +501,10 @@ class ImportRecentOut(BaseModel):
 
 @router.get("/recent", response_model=list[ImportRecentOut], dependencies=[Depends(require_role(list(READER_ROLES)))])
 async def list_recent_imports(
+    # Исключение из минимального размера страницы 200 (#552): это не
+    # пагинированный экран, а фиксированный список последних импортов для
+    # виджета. Тело тяжёлое (summary + route_selection_diagnostics на строку),
+    # поэтому потолок остаётся 50, а страницы с выбором размера здесь нет.
     limit: int = Query(10, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
 ) -> list[ImportRecentOut]:
@@ -592,7 +596,9 @@ async def list_import_positions(batch_id: int, db: AsyncSession = Depends(get_db
     # на каждую позицию. Ключ локального кэша включает source_payload, поэтому
     # у реальных строк батча он уникален и мемоизация не помогала — на батче
     # в 900 строк это десятки тысяч запросов.
-    route_info_by_id = await resolve_position_routes_batch(db, positions)
+    route_info_by_id = await resolve_position_routes_batch(
+        db, positions, import_batches_by_id={batch.id: batch}
+    )
 
     # Имена продуктов — одним запросом по колонке. Ответу нужно только
     # product.name, поэтому ORM-объекты Product не грузятся: у них есть

@@ -16,8 +16,10 @@
 //   3. ни одна staged-строка не указывает за пределы дерева (git такие записи
 //      создавать не даёт, это страховка от чужого/будущего индекса).
 //
-// KTM_WORKTREE не задан — явный no-op с текстом, а не молчаливый успех: молча
-// «прошёл» неотличим от «проверил и всё хорошо».
+// KTM_WORKTREE не задан: в ОСНОВНОМ дереве это явный no-op с текстом, а не
+// молчаливый успех (молча «прошёл» неотличим от «проверил и всё хорошо»).
+// В linked worktree отсутствие переменной — NO-GO: именно там чужой GIT_DIR и
+// команды без `-C` уводят запись в основное дерево, и страж обязан краснеть.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
@@ -120,11 +122,40 @@ function escapes(rootAbs, relPath) {
   return a !== r && !a.startsWith(`${r}/`);
 }
 
+const where = inspect();
 const declared = process.env.KTM_WORKTREE;
 if (!declared) {
+  // linked worktree: absolute-git-dir лежит в `<common>/.git/worktrees/<id>`,
+  // а git-common-dir — в основном `.git`. Совпадение означает основное дерево
+  // (или отдельный клон), где сверять нечего.
+  const currentGitDir = git("rev-parse", "--absolute-git-dir");
+  const linkedWorktree =
+    Boolean(where.commonDir) &&
+    currentGitDir.ok &&
+    norm(resolve(currentGitDir.out)) !== norm(where.commonDir);
+
+  if (linkedWorktree) {
+    const message =
+      `KTM_WORKTREE не задан в linked worktree ${where.toplevel ?? "?"} — ` +
+      "страж не может сверить дерево и не пускает дальше. " +
+      "export KTM_WORKTREE=$(git rev-parse --show-toplevel) своего дерева.";
+    if (jsonOut) {
+      console.log(
+        JSON.stringify(
+          { verdict: "NO-GO", reason: message, facts: { ...where, currentGitDir: resolve(currentGitDir.out) } },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.error(`guard-tree: NO-GO — ${message}`);
+    }
+    process.exit(1);
+  }
+
   const message =
-    "KTM_WORKTREE не задан — страж ничего не сверяет (это no-op, а не «всё хорошо»). " +
-    "Для агента в worktree: export KTM_WORKTREE=$(git rev-parse --show-toplevel) своего дерева.";
+    "KTM_WORKTREE не задан — это основное дерево, сверять нечего (no-op). " +
+    "Для агента в linked worktree: export KTM_WORKTREE=$(git rev-parse --show-toplevel) своего дерева.";
   if (jsonOut) {
     console.log(JSON.stringify({ verdict: "no-op", reason: message }, null, 2));
   } else {
@@ -138,7 +169,6 @@ if (!existsSync(declared)) {
   process.exit(1);
 }
 
-const where = inspect();
 const problems = [];
 const facts = { declared: resolve(declared), ...where };
 

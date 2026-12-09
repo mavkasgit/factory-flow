@@ -5,11 +5,12 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import READER_ROLES, WRITER_ROLES, get_current_user, require_role
+from app.api.pagination import page_limit
 from app.core.database import get_db
 from app.domain.dimensions import (
     DIMENSIONLESS_LABEL,
@@ -32,8 +33,11 @@ from app.models.spg import SpgSection, StorageProductionGroup
 from app.models.transfer import Transfer
 from app.models.user import User
 from app.models.work_task import RESOLVED_WORK_TASK_STATUSES, WorkTask, WorkTaskStatus
+from app.schemas.column_values import ColumnValuesOut
 from app.seeds.canon.dependencies import get_plant_config
 from app.seeds.canon.models import PlantConfig
+from app.services.column_values import UnknownColumnValueField
+from app.services.import_normalization import sku_loose, sku_loose_sql
 from app.services.plan_generation import create_release_batch, release_batch
 from app.services.plan_position_hanger import task_dimensions_for_plan_line
 from app.services.position_route_batch import resolve_position_routes_batch
@@ -43,6 +47,7 @@ from app.services.production_plan_service import (
 )
 from app.services.production_planning_rows import (
     PlanningRowsQueryParams,
+    get_production_planning_column_values,
     get_production_planning_row_detail,
     list_production_planning_rows,
 )
@@ -54,9 +59,18 @@ from app.stock.services import (
     completed_operations_match_clause,
     dimensions_match_clause,
 )
+from app.transfers.issue_service import resolve_issue_required
 from app.transfers.services import transfer_send
 
-router = APIRouter(prefix="/production-planning", tags=["execution-control"])
+router = APIRouter(
+    prefix="/production-planning",
+    tags=["execution-control"],
+    # Чтение закрыто на уровне роутера (#550): раньше `GET /rows`, `/overview` и
+    # `/rows/column-values` отвечали анониму 200. Минимум раздела — `READER_ROLES`,
+    # а пишущие ручки ниже объявляют свой, более узкий `WRITER_ROLES`; FastAPI
+    # складывает их, поэтому общий гейт не расширяет мутации.
+    dependencies=[Depends(require_role(list(READER_ROLES)))],
+)
 MANUAL_ROUTE_PASS_PREFIX = "manual_route_pass:"
 
 
@@ -166,7 +180,7 @@ class IssuePreviewOut(BaseModel):
 
     position_id: int
     product_id: int
-    #: группа эквивалентов позиции: подпись «A, B (эквиваленты)»; для
+    #: группа эквивалентов позиции: подпись-перечисление «A, B»; для
     #: неразрешённой группы — сам артикул задания (группа из одного)
     group_key: int | None = None
     group_skus: list[str] = []
@@ -487,6 +501,9 @@ class PlanningRowDetailOut(BaseModel):
     is_released: bool
     has_tasks: bool
     not_started: bool
+    # Норма подвеса есть только у маршрута с анодированием (ADR-0085).
+    # None — маршрут не назначен: неизвестно, а не «нет».
+    route_has_anodizing: bool | None = None
     current_stage_section_id: int | None = None
     current_stage_sequence: int | None = None
     current_stage_operation: str | None = None
@@ -512,7 +529,7 @@ async def list_rows(
         default=None,
         description="Comma-separated sort rules: field:asc|desc, e.g. product_sku:asc,planned_qty:desc",
     ),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     plan_position_id: str | None = Query(default=None, description="Column filter: position id"),
     source_row_number: str | None = Query(default=None, description="Column filter: source row number"),
@@ -558,6 +575,73 @@ async def list_rows(
         dimensions=dimensions,
     )
     return await list_production_planning_rows(db, params=params)
+
+
+@router.get("/rows/column-values", response_model=ColumnValuesOut)
+async def list_row_column_values(
+    column: str = Query(
+        description=(
+            "Column field: plan_position_id | row | sku | name | qty | route | "
+            "status | stage | dimensions"
+        )
+    ),
+    section_id: int | None = Query(default=None),
+    search: str | None = Query(default=None),
+    limit: int = Query(default=1000, ge=1, le=1000),
+    plan_position_id: str | None = Query(default=None, description="Column filter: position id"),
+    source_row_number: str | None = Query(default=None, description="Column filter: source row number"),
+    production_plan_id: str | None = Query(default=None, description="Column filter: production plan id"),
+    product_sku: str | None = Query(default=None, description="Column filter: product/source sku"),
+    source_sku: str | None = Query(default=None, description="Alias for product_sku column filter"),
+    source_name: str | None = Query(default=None, description="Column filter: source name"),
+    quantity: str | None = Query(default=None, description="Column filter: planned quantity"),
+    route_name: str | None = Query(default=None, description="Column filter: route name"),
+    status: str | None = Query(default=None, description="Column filter: position status or completed"),
+    current_stage_section_name: str | None = Query(
+        default=None,
+        description="Column filter: current stage section name",
+    ),
+    dimensions: str | None = Query(
+        default=None,
+        description='Column filter: exact JSON match on position task dimensions, e.g. {"length_mm":2700} or null',
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """Значения колонки попапера по всей выборке, а не по загруженной странице.
+
+    Пагинация и сортировка списка сюда не принимаются: они меняют страницу, а
+    не домен значений. Фильтр самой колонки отбрасывает сервис — иначе список
+    схлопнулся бы к уже выбранному значению.
+    """
+    from app.domain.dimensions import DimensionsValidationError, parse_dimensions_filter
+
+    try:
+        parse_dimensions_filter(dimensions)
+    except DimensionsValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    params = PlanningRowsQueryParams(
+        section_id=section_id,
+        search=search,
+        limit=limit,
+        offset=0,
+        plan_position_id=plan_position_id,
+        source_row_number=source_row_number,
+        production_plan_id=production_plan_id,
+        product_sku=product_sku,
+        source_sku=source_sku,
+        source_name=source_name,
+        quantity=quantity,
+        route_name=route_name,
+        status=status,
+        current_stage_section_name=current_stage_section_name,
+        dimensions=dimensions,
+    )
+    try:
+        return await get_production_planning_column_values(
+            db, column=column, params=params
+        )
+    except UnknownColumnValueField as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/rows/{position_id}", response_model=PlanningRowDetailOut)
@@ -1319,7 +1403,6 @@ async def _do_manual_pass(
 @router.post(
     "/rows/{position_id}/issue-preview",
     response_model=IssuePreviewOut,
-    dependencies=[Depends(require_role(list(READER_ROLES)))],
 )
 async def issue_source_preview(
     position_id: int,
@@ -1352,12 +1435,14 @@ async def issue_source_preview(
             )
         product_id = effective_ids[0]
 
-    required = (
-        payload.release_quantity
-        if payload.release_quantity is not None
-        else position.quantity
+    # Потребность — вход этапа-адресата, а не сумма выходов позиции: после
+    # распила штук больше, чем сырья (#536).
+    required = await resolve_issue_required(
+        db,
+        position=position,
+        release_quantity=payload.release_quantity,
     )
-    if required is None or Decimal(str(required)) <= 0:
+    if required is None or required <= 0:
         raise HTTPException(status_code=422, detail="release_quantity must be > 0")
 
     try:
@@ -2140,10 +2225,19 @@ async def _process_position_take_to_work(
     # (savepoint вызывающего роута), а не превратиться в «failed» с уже
     # созданным релизом. Исключение уходит наружу русским текстом причины.
     if issue is not None and result.status == "success":
+        # Потребность выдачи — вход этапа-адресата (после выпуска строки плана
+        # уже созданы и посчитаны трансформ-осознанно), а не сумма выходов
+        # позиции: иначе распил раздувает выданное количество и план задания
+        # приёмника (#536).
+        required = await resolve_issue_required(
+            db,
+            position=pos,
+            release_quantity=release_quantity,
+        )
         result.issue = await _execute_take_to_work_issue(
             db,
             position=pos,
-            required=release_quantity if release_quantity is not None else pos.quantity,
+            required=required,
             selection=issue,
             actor_id=current_user_id,
         )
@@ -2366,10 +2460,18 @@ async def _work_rows(
     if position_skus is not None:
         # У парной задачи product_id = product_a — это внутренняя деталь
         # резолва; «в работе» пары берём по её же позициям, а не по продукту.
+        # Позиция хранит написание на момент импорта — терпимо к дефису (#474).
         work_q = (
             work_q.join(SectionPlanLine, WorkTask.section_plan_line_id == SectionPlanLine.id)
             .join(PlanPosition, SectionPlanLine.plan_position_id == PlanPosition.id)
-            .where(PlanPosition.source_sku.in_(position_skus))
+            .where(
+                or_(
+                    PlanPosition.source_sku.in_(position_skus),
+                    sku_loose_sql(PlanPosition.source_sku).in_(
+                        {sku_loose(sku) for sku in position_skus}
+                    ),
+                )
+            )
         )
     return (await db.execute(work_q)).all()
 
@@ -2494,10 +2596,20 @@ async def get_product_wip_stats(
     if "+" in sku:
         return await _pair_wip_stats(db, sku)
 
-    # 1. Поиск продукта по артикулу
+    # 1. Поиск продукта по артикулу. Точное написание выигрывает; дефис между
+    # буквой и цифрой — оформление (#474), поэтому старый ``ALS-1103`` находит
+    # канонический ``ALS1103``. Две карточки, отличающиеся только дефисом, —
+    # неоднозначность: не угадываем.
     product = (
         await db.execute(select(Product).where(Product.sku == sku))
     ).scalar_one_or_none()
+    if product is None:
+        matches = (
+            await db.execute(
+                select(Product).where(sku_loose_sql(Product.sku) == sku_loose(sku))
+            )
+        ).scalars().all()
+        product = matches[0] if len(matches) == 1 else None
 
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")

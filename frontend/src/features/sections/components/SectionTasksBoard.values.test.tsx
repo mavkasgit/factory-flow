@@ -56,7 +56,10 @@ const TASK: SectionBoardTask = {
   operation_names: [],
 };
 
-function renderBoard(filterValueOptions?: Partial<Record<"productSku", string[]>>) {
+function renderBoard(
+  filterValueOptions?: Partial<Record<"productSku", string[]>>,
+  filterValueTotals?: Partial<Record<"productSku", number>>,
+) {
   return render(
     <SectionTasksBoard
       tasks={[TASK]}
@@ -67,9 +70,10 @@ function renderBoard(filterValueOptions?: Partial<Record<"productSku", string[]>
       onAction={vi.fn()}
       profile={PROFILE}
       filterValueOptions={filterValueOptions}
+      filterValueTotals={filterValueTotals}
       page={1}
       setPage={vi.fn()}
-      limit={50 as PageLimitOption}
+      limit={200 as PageLimitOption}
       setLimit={vi.fn()}
       totalPages={1}
       rangeLabel=""
@@ -82,13 +86,15 @@ afterEach(cleanup);
 
 describe("поповер артикула: серверный справочник важнее страничного", () => {
   it("показывает серверные значения, которых нет на странице, и не подмешивает страничные", () => {
-    renderBoard({ productSku: ["SERVER-A", "SERVER-B"] });
+    renderBoard({ productSku: ["SERVER-A", "SERVER-B"] }, { productSku: 60 });
     const pageSkusBefore = screen.getAllByText("PAGE-ONLY").length;
 
     fireEvent.click(screen.getByText("Артикул"));
 
     expect(screen.getByText("SERVER-A")).toBeTruthy();
     expect(screen.getByText("SERVER-B")).toBeTruthy();
+    // Обрезка видна: «показаны первые N из M» (D1).
+    expect(screen.getByText("показаны первые 2 из 60")).toBeTruthy();
     // Страничное значение в поповер не попало: его копий столько же, сколько
     // в строках доски (ни одной сверх).
     expect(screen.getAllByText("PAGE-ONLY").length).toBe(pageSkusBefore);

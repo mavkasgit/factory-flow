@@ -38,7 +38,7 @@ export function CatalogCard({
           {onSkuClick ? (
             <button
               type="button"
-              className="font-medium truncate text-sm text-blue-700 hover:underline focus:outline-none"
+              className="font-medium truncate text-sm text-blue-700 hover:underline focus:outline-hidden"
               title="Показать сводную информацию по артикулу"
               onClick={(e) => {
                 e.stopPropagation();
@@ -51,7 +51,7 @@ export function CatalogCard({
             <h3 className="font-medium truncate text-sm">{product.sku}</h3>
           )}
           {product.code && (
-            <span className="text-xs text-muted-foreground bg-muted rounded px-1.5 py-0.5 shrink-0" title="Уникальный код">
+            <span className="text-xs text-muted-foreground bg-muted rounded-sm px-1.5 py-0.5 shrink-0" title="Уникальный код">
               {product.code}
             </span>
           )}
@@ -66,9 +66,26 @@ export function CatalogCard({
             </Badge>
           ))}
           {product.is_catalog_item && <Badge variant="secondary" className="text-xs bg-blue-100">Сырье (каталог)</Badge>}
+          {product.third_party && (
+            <Badge
+              variant="secondary"
+              className="text-xs bg-amber-100 text-amber-900"
+              title={product.customer ?? "Сторонний заказ"}
+            >
+              Сторонний
+            </Badge>
+          )}
           {product.is_paired_profile && <Badge variant="secondary" className="text-xs bg-purple-100">Парный</Badge>}
           {product.skip_shot_blast && <Badge variant="secondary" className="text-xs bg-amber-100">Без дробеструйки</Badge>}
         </div>
+        {product.third_party && (
+          <div className="mt-1 truncate text-xs text-amber-700">
+            {product.customer ?? "Заказчик не указан"}
+            {product.pack
+              ? ` · ${product.pack.sets_per_hanger} × ${product.pack.pieces_per_set} = ${product.pack.sets_per_hanger * product.pack.pieces_per_set} шт`
+              : ""}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

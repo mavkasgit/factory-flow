@@ -23,6 +23,7 @@ from app.services.plan_position_hanger import position_dimensions_for_task
 from app.services.route_storage_classifier import (
     SECTION_TYPE_FINISHED_STOCK,
     STAGE_KIND_TRANSIT,
+    is_stock_section,
     is_storage_section,
     is_terminal_section,
 )
@@ -319,6 +320,20 @@ async def _good_input_balance(
     return Decimal(total)
 
 
+class PortionAllocation(NamedTuple):
+    """Одна габаритная группа проведённой порции: габарит + количество в нём.
+
+    Именованные поля вместо позиционного кортежа ``(габарит, количество)``:
+    места потребления читают ``allocation.dimensions`` /
+    ``allocation.quantity``, а не расшифровывают порядок пары. Порядок полей
+    (``dimensions``, ``quantity``) — канонический для производителя здесь и
+    потребителя — авто-передачи после завершения.
+    """
+
+    dimensions: dict | None
+    quantity: Decimal
+
+
 async def _input_group_allocations(
     db: AsyncSession,
     *,
@@ -327,14 +342,15 @@ async def _input_group_allocations(
     required: Decimal,
     preferred_dims: dict | None,
     allow_negative: bool = False,
-) -> list[tuple[dict | None, Decimal]]:
+) -> list[PortionAllocation]:
     """Разложить порцию по строкам ВХОДНОЙ группы участка.
 
     Вход этапа лежит на его участке в группе признака ПРЕДЫДУЩЕГО этапа
     (ADR-0055), и таких габаритных групп может быть несколько: материал
     приходит несколькими выходами раскроя (``auto_transfer_next`` заводит
-    передачу на каждый выход). Возвращает ``[(габарит, количество), ...]`` —
-    по этим группам порция списывается и приходуется в группу своего этапа.
+    передачу на каждый выход). Возвращает ``PortionAllocation`` по каждой
+    группе — по этим группам порция списывается и приходуется в группу
+    своего этапа.
 
     Габарит каждой группы сохраняется: выпуск лишь переносит материал в
     другую ops-группу, а не меняет его размер (ADR-0001). Поэтому списание
@@ -349,7 +365,7 @@ async def _input_group_allocations(
     if allow_negative:
         # Осознанный минус (negative_remainder): дробить нечего — физики
         # больше нет, важно провести порцию целиком.
-        return [(preferred_dims, required)]
+        return [PortionAllocation(dimensions=preferred_dims, quantity=required)]
 
     rows = (
         await db.execute(
@@ -370,17 +386,17 @@ async def _input_group_allocations(
         rows, key=lambda row: 0 if canonicalize_dimensions(row[0]) == canonical else 1,
     )
     remaining = required
-    allocations: list[tuple[dict | None, Decimal]] = []
+    allocations: list[PortionAllocation] = []
     for dims, qty in ordered:
         if remaining <= 0:
             break
         take = min(Decimal(qty), remaining)
         if take <= 0:
             continue
-        allocations.append((dims, take))
+        allocations.append(PortionAllocation(dimensions=dims, quantity=take))
         remaining -= take
     if remaining > 0:
-        allocations.append((preferred_dims, remaining))
+        allocations.append(PortionAllocation(dimensions=preferred_dims, quantity=remaining))
     return allocations
 
 
@@ -460,8 +476,14 @@ async def _post_good_portion(
     cache_issued: Decimal,
     good_quantity: Decimal,
     allow_negative: bool = False,
-) -> list[int]:
+) -> tuple[list[int], list[PortionAllocation]]:
     """Проводки годной части порции; возвращает ids созданных транзакций.
+
+    Второй элемент — фактические габаритные группы порции обычной задачи
+    (``PortionAllocation`` в порядке allocations, T-13): авто-передача
+    после завершения уходит по этим группам, а не по нормативному
+    ``task.dimensions``. У трансформирующего этапа — пустой список:
+    авто-передача там строит пары по выходам спецификации.
 
     Трансформирующий этап — атомарные списание входа + приход всех выходов
     (record_transform_portion). Обычный этап переводит материал в группу
@@ -474,7 +496,7 @@ async def _post_good_portion(
     только на трансформирующем этапе.
     """
     if good_quantity <= 0:
-        return []
+        return [], []
     tx_ids: list[int] = []
 
     if plan.spec is not None:
@@ -508,7 +530,7 @@ async def _post_good_portion(
             action_id=ctx.action_id,
             allow_negative=allow_negative,
         ))
-        return tx_ids
+        return tx_ids, []
 
     # Материал уже на участке (issued_quantity > 0): он лежит в группе
     # признака ПРЕДЫДУЩЕГО этапа — так его помечает TRANSFER_SEND источника.
@@ -521,7 +543,7 @@ async def _post_good_portion(
     # Причина списания — TRANSFORM_CONSUME («вход этапа потреблён»): второй
     # COMPLETE со знаком минус обнулил бы выпуск в task-cache, которая
     # суммирует COMPLETE со знаком.
-    allocations: list[tuple[dict | None, Decimal]] = []
+    allocations: list[PortionAllocation] = []
     if cache_issued > 0:
         allocations = await _input_group_allocations(
             db,
@@ -533,7 +555,7 @@ async def _post_good_portion(
         )
     if not allocations:
         # Legacy-путь: материал «из ниоткуда» (issued_quantity == 0).
-        allocations = [(task.dimensions, good_quantity)]
+        allocations = [PortionAllocation(dimensions=task.dimensions, quantity=good_quantity)]
 
     complete_comment = ctx.comment
     line = await db.get(SectionPlanLine, task.section_plan_line_id)
@@ -545,7 +567,9 @@ async def _post_good_portion(
             route_id=line.route_id,
             through_sequence=legacy_stage.sequence,
         )
-    for index, (dims, portion) in enumerate(allocations):
+    for index, allocation in enumerate(allocations):
+        dims = allocation.dimensions
+        portion = allocation.quantity
         if cache_issued > 0:
             tx_consume = await svc.record(db, StockCommand(
                 product_id=task.product_id,
@@ -594,7 +618,7 @@ async def _post_good_portion(
             action_id=ctx.action_id,
         ))
         tx_ids.append(tx_good.id)
-    return tx_ids
+    return tx_ids, allocations
 
 
 async def _register_scrap_and_defect(
@@ -630,8 +654,8 @@ async def _register_scrap_and_defect(
     if plan.spec is not None:
         # Трансформация: группа входа уже зафиксирована резолвом порции
         # (``resolve_consume_dimensions``), и брак обязан списаться из неё же.
-        scrap_allocations: list[tuple[dict | None, Decimal]] = [
-            (plan.consume_dims, defect_quantity)
+        scrap_allocations: list[PortionAllocation] = [
+            PortionAllocation(dimensions=plan.consume_dims, quantity=defect_quantity)
         ]
     else:
         scrap_allocations = await _input_group_allocations(
@@ -641,10 +665,12 @@ async def _register_scrap_and_defect(
             required=defect_quantity,
             preferred_dims=task.dimensions,
             allow_negative=allow_negative,
-        ) or [(task.dimensions, defect_quantity)]
+        ) or [PortionAllocation(dimensions=task.dimensions, quantity=defect_quantity)]
 
     scrap_ids: list[int] = []
-    for index, (dims, portion) in enumerate(scrap_allocations):
+    for index, allocation in enumerate(scrap_allocations):
+        dims = allocation.dimensions
+        portion = allocation.quantity
         tx_scrap = await svc.record(db, StockCommand(
             product_id=task.product_id,
             from_location_id=task.section_id,
@@ -851,12 +877,13 @@ async def complete_task(
         action_id=action.id,
     )
 
-    tx_ids = list(await _post_good_portion(
+    tx_ids, good_allocations = await _post_good_portion(
         db, svc, task, plan, ctx,
         cache_issued=cache["issued_quantity"],
         good_quantity=post_good,
         allow_negative=allow_negative,
-    ))
+    )
+    tx_ids = list(tx_ids)
     scrap_tx_ids, defect_id = await _register_scrap_and_defect(
         db, svc, task, plan, ctx,
         defect_quantity=post_defect,
@@ -874,15 +901,22 @@ async def complete_task(
     # Авто-передача следует за фактом: передаётся только реально проведённая
     # годная часть порции (#133), а не запрошенная оператором.
     if auto_transfer_next and post_good > 0:
-        from app.transfers.services import auto_create_transfer_after_complete
-        await auto_create_transfer_after_complete(
-            db,
-            from_task=task,
-            good_quantity=post_good,
-            actor_id=actor_id,
-            idempotency_key=idempotency_key,
-            comment=comment or "Авто-перемещение после завершения",
-        )
+        stage = await db.get(RouteStage, task.route_stage_id)
+        # ADR-0092: с финального производственного этапа материал уходит не
+        # передачей, а выпуском «Отправить» (final_release). Авто-передача
+        # увозила остаток на следующий склад раньше оператора, и финальная
+        # строка «Готово к передаче» показывала 0 к отправке.
+        if stage is None or not stage.is_final:
+            from app.transfers.services import auto_create_transfer_after_complete
+            await auto_create_transfer_after_complete(
+                db,
+                from_task=task,
+                good_quantity=post_good,
+                allocations=good_allocations,
+                actor_id=actor_id,
+                idempotency_key=idempotency_key,
+                comment=comment or "Авто-перемещение после завершения",
+            )
 
     return {
         "task_id": task.id,
@@ -904,27 +938,31 @@ async def resolve_final_release_destination(
 ) -> Section:
     """Адресат FINAL_RELEASE — каскад (#137), вместо «первой по sort_order».
 
-    1. Складский (transit) хоп маршрута, следующий за финальным этапом:
-       контекст маршрута приоритетнее глобального дефолта (SAP: production
-       version → material master; Odoo: выходная локация маршрута).
+    1. Первый склад маршрута после финального этапа (ADR-0092: склад любого
+       типа — ГП, подготовки, полуфабриката): контекст маршрута приоритетнее
+       глобального дефолта. Терминал «Отправлено» и брак выпуск не принимают —
+       материал доезжает до них обычными передачами, поэтому такие хопы
+       пропускаются.
     2. Глобальный дефолт «склад выпуска» — секция с ``is_output_default``.
     3. Неоднозначность/отсутствие адресата → ``ValueError`` (отказ операции,
        не молчаливый выбор).
     """
-    next_stage = await db.scalar(
-        select(RouteStage)
-        .where(
-            RouteStage.route_id == stage.route_id,
-            RouteStage.sequence > stage.sequence,
+    next_stages = (
+        await db.execute(
+            select(RouteStage)
+            .where(
+                RouteStage.route_id == stage.route_id,
+                RouteStage.sequence > stage.sequence,
+            )
+            .order_by(RouteStage.sequence)
         )
-        .order_by(RouteStage.sequence)
-        .limit(1)
-    )
-    if (
-        next_stage is not None
-        and next_stage.stage_kind == STAGE_KIND_TRANSIT
-        and next_stage.storage_section_id is not None
-    ):
+    ).scalars().all()
+    for next_stage in next_stages:
+        if (
+            next_stage.stage_kind != STAGE_KIND_TRANSIT
+            or next_stage.storage_section_id is None
+        ):
+            continue
         hop = await db.get(Section, next_stage.storage_section_id)
         if hop is None or not is_storage_section(hop):
             # Сломанный маршрут: транзитный хоп без склада. Молча
@@ -934,6 +972,10 @@ async def resolve_final_release_destination(
                 f"ссылается на несуществующую или не-складскую секцию "
                 f"(storage_section_id={next_stage.storage_section_id})"
             )
+        # Терминал и брак — не адрес выпуска: «Отправлено» принимает обычную
+        # передачу, а в брак готовая продукция не выпускается.
+        if not is_stock_section(hop):
+            continue
         return hop
 
     defaults = (await db.execute(

@@ -11,6 +11,7 @@ SECTIONS_DATA = [
     {"code": "SHOT_BLAST", "is_output_default": False, "name": "Дробеструй", "sort_order": 40, "type": "production", "icon": "SprayCan", "icon_color": "#6B7280"},
     {"code": "PREP_STOCK", "is_output_default": False, "name": "Склад подготовки", "sort_order": 45, "type": "wip_stock", "icon": "PackageX", "icon_color": "#7C3AED"},
     {"code": "ANODIZING", "is_output_default": False, "name": "Анодирование", "sort_order": 50, "type": "production", "icon": "FlaskConical", "icon_color": "#06B6D4"},
+    {"code": "LAMINATION", "is_output_default": False, "name": "Ламинация", "sort_order": 55, "type": "production", "icon": "BetweenHorizontalStart", "icon_color": "#8B5CF6"},
     {"code": "WIP_STOCK", "is_output_default": False, "name": "Склад полуфабриката", "sort_order": 60, "type": "wip_stock", "icon": "Boxes", "icon_color": "#84CC16"},
     {"code": "SAWING", "is_output_default": False, "name": "Пила", "sort_order": 70, "type": "production", "icon": "Fan", "icon_color": "#F97316"},
     {"code": "PACKING", "is_output_default": False, "name": "Упаковка", "sort_order": 80, "type": "production", "icon": "Package", "icon_color": "#10B981"},
@@ -43,41 +44,90 @@ SECTION_OPS: dict[str, list[tuple[str | None, str | None, int, str | None, str, 
         ("PREP_STOCK", "Передача на склад подготовки", 10, "MOVE_TO_PREP_STOCK", "Передача на склад подготовки", False, "Truck", "#7C3AED", None, {}, "transport"),
     ],
     "ANODIZING": [
-        ("ANODIZING", "Анодирование", 10, "ANOD_01", "Серебро", True, None, "#C0C0C0", None, {}, "production"),
+        # Финальная палитра 19.11.2026 (сверена с «Экранчиком», 14 строк):
+        # семьи, которые книга не различает, носят один hex; светлая шампань
+        # желтее холодной стали, светлая бронза — тёмно-коричневая и светлее
+        # чистой бронзы, C44 на шаг глубже C41, старая медь — красное золото.
+        ("ANODIZING", "Анодирование", 10, "ANOD_01", "Серебро", True, None, "#E7EBEE", None, {}, "production"),
         ("ANODIZING", "Анодирование", 10, "ANOD_02", "Золото", True, None, "#FFD700", None, {}, "production"),
         ("ANODIZING", "Анодирование", 10, "ANOD_03", "Бронза", True, None, "#8B5A2B", None, {}, "production"),
         ("ANODIZING", "Анодирование", 10, "ANOD_05", "Чёрный", True, None, "#1C1C1C", None, {}, "production"),
-        ("ANODIZING", "Анодирование", 10, "ANOD_06", "Шампань", True, None, "#F7E7CE", None, {}, "production"),
-        ("ANODIZING", "Анодирование", 10, "ANOD_07", "Медь", True, None, "#CD5C5C", None, {}, "production"),
+        ("ANODIZING", "Анодирование", 10, "ANOD_06", "Шампань", True, None, "#AEA895", None, {}, "production"),
+        ("ANODIZING", "Анодирование", 10, "ANOD_07", "Медь", True, None, "#AE5128", None, {}, "production"),
         ("ANODIZING", "Анодирование", 10, "ANOD_08", "Титан", True, None, "#878681", None, {}, "production"),
         # Веер ClassicELOX (T-378, спека 0003): код цвета — это и есть код
-        # операции, порядковых ANOD_09… нет. Старые ANOD_0x выше остаются как
-        # были: они уже стоят в маршрутах и правилах, переименование сломало бы
-        # их. `ANOD_04` не существует и не добавляется. Hex снят с бумажного
-        # веера и справочный: зависит от сплава и освещения.
-        ("ANODIZING", "Анодирование", 10, "C0", "Серебро", True, None, "#C2CAD3", None, {}, "production"),
-        ("ANODIZING", "Анодирование", 10, "C35", "Чёрный", True, None, "#4E4E52", None, {}, "production"),
-        ("ANODIZING", "Анодирование", 10, "S120-0", "Золото", True, None, "#E1DDB0", None, {}, "production"),
-        ("ANODIZING", "Анодирование", 10, "S120-2", "Старое золото", True, None, "#AD9E77", None, {}, "production"),
-        ("ANODIZING", "Анодирование", 10, "C31", "Светлая шампань", True, None, "#CFD4D5", None, {}, "production"),
+        # операции, порядковых ANOD_09… нет. Старые ANOD_0x выше остаются на
+        # месте (код и название не меняются): они уже стоят в маршрутах и
+        # правилах, переименование сломало бы их. `ANOD_04` не существует и не
+        # добавляется. Hex снят с бумажного веера и справочный: зависит от
+        # сплава и освещения.
+        ("ANODIZING", "Анодирование", 10, "C0", "Серебро", True, None, "#E7EBEE", None, {}, "production"),
+        ("ANODIZING", "Анодирование", 10, "C35", "Чёрный", True, None, "#1C1C1C", None, {}, "production"),
+        ("ANODIZING", "Анодирование", 10, "S120-0", "Золото", True, None, "#FFD700", None, {}, "production"),
+        ("ANODIZING", "Анодирование", 10, "S120-2", "Старое золото", True, None, "#D7C04B", None, {}, "production"),
+        ("ANODIZING", "Анодирование", 10, "C31", "Светлая шампань", True, None, "#DCD6BC", None, {}, "production"),
         ("ANODIZING", "Анодирование", 10, "C32", "Тёмная шампань", True, None, "#AEA895", None, {}, "production"),
-        ("ANODIZING", "Анодирование", 10, "C33", "Светлая бронза", True, None, "#716C62", None, {}, "production"),
-        ("ANODIZING", "Анодирование", 10, "C34", "Тёмная бронза", True, None, "#595655", None, {}, "production"),
-        ("ANODIZING", "Анодирование", 10, "C41", "Медь", True, None, "#A0837E", None, {}, "production"),
-        ("ANODIZING", "Анодирование", 10, "C44", "Тёмная медь", True, None, "#715C5F", None, {}, "production"),
-        ("ANODIZING", "Анодирование", 10, "C51", "Нержавеющая сталь", True, None, "#A9968E", None, {}, "production"),
+        ("ANODIZING", "Анодирование", 10, "C33", "Светлая бронза", True, None, "#8F6F4A", None, {}, "production"),
+        ("ANODIZING", "Анодирование", 10, "C34", "Тёмная бронза", True, None, "#8B5A2B", None, {}, "production"),
+        ("ANODIZING", "Анодирование", 10, "C41", "Медь", True, None, "#7F1D1D", None, {}, "production"),
+        ("ANODIZING", "Анодирование", 10, "C44", "Тёмная медь", True, None, "#6E1616", None, {}, "production"),
+        ("ANODIZING", "Анодирование", 10, "C51", "Нержавеющая сталь", True, None, "#A3B3C4", None, {}, "production"),
         ("ANODIZING", "Анодирование", 10, "C54", "Тёмный титан", True, None, "#766D6D", None, {}, "production"),
+        # Растрав — операция участка, а не только локальная строка Экранчика:
+        # справочник цветов должен совпадать с KTM целиком, включая `RST`.
+        ("ANODIZING", "Анодирование", 10, "RST", "растрав", True, None, "#B8B8B8", None, {}, "production"),
 
         ("PACK", "Упаковка", 20, "PACK_STRETCH", "Стрейч", True, None, "#0891B2", None, {}, "production"),
         ("PACK", "Упаковка", 20, "PACK_SPUNBOND", "Спанбонд", True, None, "#06B6D4", None, {}, "production"),
+    ],
+    "LAMINATION": [
+        # Справочник цветов ламинированных порогов (#491, ОСВ 27.11.2026):
+        # код операции = код цвета 1С (`LAM_<цвет>`), цвет — операция, а не
+        # артикул (ADR-0077). Иконки и hex пока пустые: палитра будет вместе с
+        # файлами, поэтому здесь `icon=None`/`icon_color=None`. `LAM_TRIM`
+        # (торцовка) не заводим: торцовка — базовая операция участка резки
+        # (`SAW`), а не ламинации (ADR-0086).
+        # Маршрутов и правил выбора нет — секции в `route_sections` не место.
+        # #505: цвета `012` (дуб вайт), `314` (графит) и `621` (вяз каньон)
+        # пришли из полного скана ОСВ по всем сериям «Порог алюм.».
+        ("LAMINATION", "Ламинация", 10, "LAM_012", "Ламинация: Дуб вайт", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_013", "Ламинация: Белый", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_017", "Ламинация: Дуб", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_018", "Ламинация: Дуб натуральный", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_106", "Ламинация: Дуб сибириана", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_107", "Ламинация: Орех светлый", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_117", "Ламинация: Дуб деревенский", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_301", "Ламинация: Клен северный", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_307", "Ламинация: Дуб топаз", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_308", "Ламинация: Орех золотой", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_310", "Ламинация: Орех темный", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_313", "Ламинация: Черное дерево", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_314", "Ламинация: Графит", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_408", "Ламинация: Ясень темный", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_409", "Ламинация: Ясень белый", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_410", "Ламинация: Дуб кантри", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_415", "Ламинация: Дуб светлый", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_417", "Ламинация: Дуб золотой", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_418", "Ламинация: Дуб античный", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_614", "Ламинация: Дуб грэй", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_615", "Ламинация: Дуб верден", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_616", "Ламинация: Дуб ваниль", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_617", "Ламинация: Дуб беленый", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_618", "Ламинация: Дуб снежный", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_619", "Ламинация: Дуб каньон", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_620", "Ламинация: Дуб тобакко", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_621", "Ламинация: Вяз каньон", True, None, None, None, {}, "production"),
+        ("LAMINATION", "Ламинация", 10, "LAM_717", "Ламинация: Дуб глина", True, None, None, None, {}, "production"),
     ],
     "WIP_STOCK": [
         ("WIP_STOCK", "Передача на склад", 10, "MOVE_TO_WIP", "Передача на склад полуфабриката", False, "Truck", "#84CC16", None, {}, "transport"),
     ],
     "SAWING": [
-        ("SAWING", "Резка", 10, "SAW", "Резка на пиле", True, "Fan", "#F97316", None, {}, "production"),
+        # Базовая операция участка резки — торцовка (`SAW`, ADR-0086): без
+        # раскроя по длине выравнивается торец, длина не меняется.
+        ("SAWING", "Резка", 10, "SAW", "Торцовка", True, "Fan", "#F97316", None, {}, "production"),
         # Раскрой по целевой длине. Операции идут после базовой `SAW` в её же
-        # группе: строка без раскроя получает дефолт группы — «Резка на пиле»,
+        # группе: строка без раскроя получает дефолт группы — «Торцовка»,
         # а не первую попавшуюся по длине (#226).
         ("SAWING", "Резка", 20, "SAW_0900", "Резка на 0,9 м", True, "Fan", "#F97316", None, {}, "production"),
         ("SAWING", "Резка", 20, "SAW_1350", "Резка на 1,35 м", True, "Fan", "#F97316", None, {}, "production"),

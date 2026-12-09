@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Plus, Minus, X, Maximize2, Download, Copy, Check } from "lucide-react";
+import { Plus, Minus, X, Maximize2, Download, Copy, Check, ExternalLink } from "lucide-react";
 import { useFullscreenElement } from "@/shared/lib/useFullscreenElement";
 import { copyPhoto, downloadPhoto } from "../lib/photoTransfer";
 
@@ -31,6 +31,11 @@ export function FullscreenPhoto({
     if (copiedTimer.current) clearTimeout(copiedTimer.current);
   }, []);
 
+  // Браузер кладёт картинку в буфер только в secure context (HTTPS/localhost
+  // либо политика secure origin). Где API нет — кнопка не рисуется вовсе:
+  // бесполезный клик и ложное «скопировано» хуже, чем отсутствие кнопки.
+  const canCopyPhoto = typeof navigator.clipboard?.write === "function"; // reactuse-ok: проверка доступности, не копирование
+
   const showNotice = (text: string, tone: "success" | "error") => {
     setNotice({ text, tone });
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
@@ -38,6 +43,7 @@ export function FullscreenPhoto({
   };
 
   const handleCopy = async () => {
+    if (!canCopyPhoto) return;
     try {
       await copyPhoto(src, imageRef.current);
       setCopied(true);
@@ -140,17 +146,6 @@ export function FullscreenPhoto({
     }
   };
 
-  const handleContextMenu = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const newScale = Math.max(0.5, scale / 1.6);
-    if (newScale < 0.7) {
-      setScale(1);
-      setTranslate({ x: 0, y: 0 });
-    } else {
-      zoomToPoint(e.clientX, e.clientY, newScale);
-    }
-  };
-
   const handleDoubleClick = () => {
     setScale(1);
     setTranslate({ x: 0, y: 0 });
@@ -165,7 +160,6 @@ export function FullscreenPhoto({
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
-      onContextMenu={handleContextMenu}
       onDoubleClick={handleDoubleClick}
     >
       <div
@@ -173,18 +167,20 @@ export function FullscreenPhoto({
         onMouseDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
       >
-        <button
-          onClick={() => void handleCopy()}
-          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-sm transition-all active:scale-95 duration-150"
-          type="button"
-          title="Копировать фото"
-          aria-label="Копировать фото"
-        >
-          {copied ? <Check className="w-5 h-5 text-green-400" /> : <Copy className="w-5 h-5" />}
-        </button>
+        {canCopyPhoto && (
+          <button
+            onClick={() => void handleCopy()}
+            className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-xs transition-all active:scale-95 duration-150"
+            type="button"
+            title="Копировать фото"
+            aria-label="Копировать фото"
+          >
+            {copied ? <Check className="w-5 h-5 text-green-400" /> : <Copy className="w-5 h-5" />}
+          </button>
+        )}
         <button
           onClick={() => void handleDownload()}
-          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-sm transition-all active:scale-95 duration-150"
+          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-xs transition-all active:scale-95 duration-150"
           type="button"
           title="Скачать фото"
           aria-label="Скачать фото"
@@ -192,12 +188,21 @@ export function FullscreenPhoto({
           <Download className="w-5 h-5" />
         </button>
         <button
+          onClick={() => window.open(src, "_blank", "noopener,noreferrer")}
+          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-xs transition-all active:scale-95 duration-150"
+          type="button"
+          title="Открыть в новой вкладке"
+          aria-label="Открыть в новой вкладке"
+        >
+          <ExternalLink className="w-5 h-5" />
+        </button>
+        <button
           onClick={() => {
             const newScale = Math.min(10, scale * 1.5);
             const rect = containerRef.current?.getBoundingClientRect();
             if (rect) zoomToPoint(rect.left + rect.width / 2, rect.top + rect.height / 2, newScale);
           }}
-          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-sm transition-all active:scale-95 duration-150"
+          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-xs transition-all active:scale-95 duration-150"
           type="button"
           title="Приблизить (+)"
         >
@@ -209,7 +214,7 @@ export function FullscreenPhoto({
             const rect = containerRef.current?.getBoundingClientRect();
             if (rect) zoomToPoint(rect.left + rect.width / 2, rect.top + rect.height / 2, newScale);
           }}
-          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-sm transition-all active:scale-95 duration-150"
+          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-xs transition-all active:scale-95 duration-150"
           type="button"
           title="Отдалить (-)"
         >
@@ -217,7 +222,7 @@ export function FullscreenPhoto({
         </button>
         <button
           onClick={handleDoubleClick}
-          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-sm transition-all active:scale-95 duration-150"
+          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-xs transition-all active:scale-95 duration-150"
           type="button"
           title="Сбросить масштаб"
         >
@@ -231,7 +236,7 @@ export function FullscreenPhoto({
             void exit().catch(() => {});
             onClose();
           }}
-          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-sm transition-all active:scale-95 duration-150"
+          className="p-2.5 bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 hover:text-white rounded-full border border-zinc-700/60 shadow-lg backdrop-blur-xs transition-all active:scale-95 duration-150"
           type="button"
           title="Закрыть"
         >
@@ -242,7 +247,7 @@ export function FullscreenPhoto({
       {notice && (
         <div
           role="status"
-          className={`absolute bottom-16 left-1/2 -translate-x-1/2 z-10 rounded-full px-4 py-2 text-sm text-white shadow-lg backdrop-blur-sm ${
+          className={`absolute bottom-16 left-1/2 -translate-x-1/2 z-10 rounded-full px-4 py-2 text-sm text-white shadow-lg backdrop-blur-xs ${
             notice.tone === "error" ? "bg-red-600/90" : "bg-green-600/90"
           }`}
         >
@@ -251,7 +256,7 @@ export function FullscreenPhoto({
       )}
 
       <div className="absolute bottom-4 left-4 text-white/60 text-sm z-10 pointer-events-none">
-        {Math.round(scale * 100)}% • ЛКМ: приблизить/перетащить • Колесико: зум • ПКМ: отдалить • Двойной клик: сброс
+        {Math.round(scale * 100)}% • ЛКМ: приблизить/перетащить • Колесико: зум • Двойной клик: сброс • ПКМ: меню браузера
       </div>
 
       <img

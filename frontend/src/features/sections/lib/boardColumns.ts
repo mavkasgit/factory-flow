@@ -74,21 +74,29 @@ export const boardColumns: BoardColumn[] = [
   // в ответе справочника участков), и пустая колонка на каждой строке читается
   // как «данные не пришли», а не как «здесь этого не бывает».
   { id: "packaging", label: "Упаковка", className: left, requiresPackaging: true },
-  // Количества и статус доска фильтрует сама, по уже пришедшим строкам:
-  // сервер фильтров по ним не знает, и отправка подписанного значения
-  // («Годные», «12 шт.») сузила бы выборку до пустой.
-  { id: "plannedQty", label: "План", className: left, filterField: "plannedQty", sortField: "plannedQty", clientOnly: true, cellValue: (task) => fmtQty(task.planned_quantity) },
-  { id: "issuedQty", label: "Выдано", className: left, filterField: "issuedQty", sortField: "issuedQty", clientOnly: true, cellValue: (task) => fmtQty(task.cache.issued_quantity) },
-  { id: "completedQty", label: "Годные", className: left, filterField: "completedQty", sortField: "completedQty", clientOnly: true, cellValue: (task) => fmtQty(task.cache.completed_quantity) },
-  { id: "rejectedQty", label: "Брак", className: left, filterField: "rejectedQty", sortField: "rejectedQty", clientOnly: true, cellValue: (task) => fmtQty(task.cache.rejected_quantity) },
-  { id: "transferredQty", label: "Передано", className: left, filterField: "transferredQty", sortField: "transferredQty", clientOnly: true, cellValue: (task) => fmtQty(task.cache.transferred_quantity) },
-  { id: "remainingQty", label: "Остаток", className: left, filterField: "remainingQty", sortField: "remainingQty", clientOnly: true, cellValue: (task) => fmtQty(task.cache.remaining_quantity) },
+  // Количества фильтрует сервер (#547): значение попавера — целое, как его
+  // печатает `fmtQty`, и уезжает серверным параметром (`planned_qty`,
+  // `remaining`, …). Клиентского предиката здесь нет: он видел бы только
+  // загруженную страницу, и значение с соседней выглядело бы несуществующим.
+  // Точное совпадение, а не подстрока: список попавера сужает поиск локально,
+  // а выбранное значение — одно (ADR-0044).
+  { id: "plannedQty", label: "План", className: left, filterField: "plannedQty", sortField: "plannedQty", apiParam: "planned_qty", paramKind: "number", exactMatch: true, cellValue: (task) => fmtQty(task.planned_quantity) },
+  { id: "issuedQty", label: "Выдано", className: left, filterField: "issuedQty", sortField: "issuedQty", apiParam: "issued_qty", paramKind: "number", exactMatch: true, cellValue: (task) => fmtQty(task.cache.issued_quantity) },
+  { id: "completedQty", label: "Годные", className: left, filterField: "completedQty", sortField: "completedQty", apiParam: "completed_qty", paramKind: "number", exactMatch: true, cellValue: (task) => fmtQty(task.cache.completed_quantity) },
+  { id: "rejectedQty", label: "Брак", className: left, filterField: "rejectedQty", sortField: "rejectedQty", apiParam: "rejected_qty", paramKind: "number", exactMatch: true, cellValue: (task) => fmtQty(task.cache.rejected_quantity) },
+  { id: "transferredQty", label: "Передано", className: left, filterField: "transferredQty", sortField: "transferredQty", apiParam: "transferred_qty", paramKind: "number", exactMatch: true, cellValue: (task) => fmtQty(task.cache.transferred_quantity) },
+  // «Остаток» называется `remaining` — так же, как поле сортировки: у одной
+  // величины одно серверное имя.
+  { id: "remainingQty", label: "Остаток", className: left, filterField: "remainingQty", sortField: "remainingQty", apiParam: "remaining", paramKind: "number", exactMatch: true, cellValue: (task) => fmtQty(task.cache.remaining_quantity) },
   {
     id: "status",
     label: "Статус",
     className: left,
     filterField: "status",
     sortField: "status",
+    // Статус — колонка экрана: сервер фильтрует код статуса задания, а
+    // оператор выбирает подпись пилюли («Готово»), поэтому предикат применяется
+    // к загруженным строкам.
     clientOnly: true,
     // Значение — та же подпись, что в пилюле строки (`getTaskRowState`), поэтому
     // список попапера и фильтр читают одно решение, а не собирают своё.

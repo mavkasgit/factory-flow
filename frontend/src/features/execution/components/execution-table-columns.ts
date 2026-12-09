@@ -32,14 +32,6 @@ export interface ExecutionTableColumn
 
 const serviceColClass = "hidden min-[1400px]:table-column";
 const serviceCellClass = "hidden min-[1400px]:table-cell";
-/**
- * «Не назначен» — это отсутствие маршрута, а не его имя: сервер такого
- * значения не знает, и отправлять его молча значит вернуть пустой список.
- */
-const dropUnassigned = (value: string) => (value === "Не назначен" ? undefined : value);
-
-/** У позиции без участка нет названия этапа — вместо него рисуется прочерк. */
-const dropDash = (value: string) => (value === "—" ? undefined : value);
 
 
 export const executionTableColumns: ExecutionTableColumn[] = [
@@ -107,6 +99,7 @@ export const executionTableColumns: ExecutionTableColumn[] = [
     label: "Наименование",
     width: "auto",
     filterField: "name",
+    sortField: "name",
     apiParam: "source_name",
     cellValue: (row) => row.source_name || "",
     skipEmptyValues: true,
@@ -116,8 +109,8 @@ export const executionTableColumns: ExecutionTableColumn[] = [
     label: "Маршрут",
     width: "minmax(160px, 1.2fr)",
     filterField: "route",
+    sortField: "route",
     apiParam: "route_name",
-    mapValue: dropUnassigned,
     colClassName: "hidden min-[820px]:table-column",
     headerClassName: "hidden min-[820px]:table-cell",
     cellClassName: "hidden min-[820px]:table-cell",
@@ -139,7 +132,8 @@ export const executionTableColumns: ExecutionTableColumn[] = [
     filterField: "stage",
     sortField: "stage",
     apiParam: "current_stage_section_name",
-    mapValue: dropDash,
+    // Прочерк в списке попапера не предлагается: фильтр ищет название
+    // участка и «—» не понимает (справочник сервера его тоже не отдаёт).
     colClassName: "hidden min-[700px]:table-column",
     headerClassName: "hidden min-[700px]:table-cell",
     cellClassName: "hidden min-[700px]:table-cell",

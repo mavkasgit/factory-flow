@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal, NamedTuple
@@ -8,12 +9,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import String, cast, or_, select, text
+from sqlalchemy import case as sa_case
 from sqlalchemy import func as sa_func
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import PLAN_WRITER_ROLES, READER_ROLES, get_current_user, require_role
+from app.api.pagination import page_limit
 from app.api.routes.audit_logs import AuditLogOut
 from app.core.config import settings
 from app.core.database import get_db
@@ -35,6 +38,9 @@ from app.models.release_batch import ReleaseBatchType
 from app.models.route import ProductionRoute, RouteRuleProfile, RouteStage
 from app.models.section import Section
 from app.models.user import User, UserRole
+from app.schemas.column_values import ColumnValuesOut
+from app.services import column_values
+from app.services.column_values import UnknownColumnValueField
 from app.services.import_batch_force_delete import (
     BatchForceDeleteBlocked,
     force_delete_import_batch,
@@ -49,6 +55,11 @@ from app.services.plan_position_hanger import resolve_positions_hanger
 from app.services.plan_validation import format_validation_error
 from app.services.position_remainders import PositionStockFigures
 from app.services.position_route_batch import resolve_position_routes_batch
+from app.services.position_route_snapshot import (
+    effective_route_view,
+    refresh_position_route_snapshots,
+    route_name_expr,
+)
 from app.services.product_pair_resolver import PairResolutionCache
 from app.services.production_plan_service import (
     BATCH_DELETE_SAFE_ACTION,
@@ -73,7 +84,6 @@ from app.services.production_plan_service import (
     hide_import_batch as hide_import_batch_service,
 )
 from app.services.route_matcher import (
-    ResolvedRouteInfo,
     resolve_position_route,
 )
 from app.services.route_selection import select_route_for_payload
@@ -1379,6 +1389,10 @@ class PlanPositionOut(BaseModel):
     # Авторасчёт «количество на подвес» (#66): расчёт на лету по длине позиции.
     quantity_per_hanger: int | None = None
     quantity_per_hanger_source: str | None = None  # "auto" | "manual" | null
+    # Норма подвеса существует только у маршрута с анодированием (ADR-0085):
+    # false — UI показывает прочерк вместо нормы и не предлагает её вводить.
+    # None — маршрут не назначен: неизвестно, а не «нет».
+    route_has_anodizing: bool | None = None
     # Операция группы строк (ADR-0003): один вход, 1..N выходов.
     input_quantity: str | None = None
     input_dimensions: dict | None = None
@@ -1437,7 +1451,7 @@ def _source_row_numbers_from_position(position: PlanPosition) -> list[int] | Non
 async def _compute_position_stock_figures(
     db: AsyncSession,
     positions: list[PlanPosition],
-    route_info_by_id: dict[int, ResolvedRouteInfo],
+    route_id_by_position: dict[int, int | None],
 ) -> dict[int, PositionStockFigures]:
     """Три числа индикатора остатка для списка позиций плана (#207).
 
@@ -1445,6 +1459,10 @@ async def _compute_position_stock_figures(
     route_id грузим этапы, считаем «свободно на складах» / «доступно для
     позиции» / «дефицит». Позиция не вычитает сама себя, но чужие позиции
     того же артикула учитываются — поэтому считаем всё разом, без N+1.
+
+    `route_id_by_position` — действующий маршрут строки (снимок резолва), тот
+    же, что уходит в ячейку: индикатор не должен считаться по другому маршруту,
+    чем показан оператору.
     """
     from sqlalchemy.orm import selectinload
 
@@ -1465,9 +1483,9 @@ async def _compute_position_stock_figures(
 
     # Собираем уникальные route_id'ы.
     unique_route_ids = {
-        info.route_id
-        for info in route_info_by_id.values()
-        if info.route_id is not None
+        route_id
+        for route_id in route_id_by_position.values()
+        if route_id is not None
     }
     route_steps_by_route_id: dict[int, list[dict]] = {}
     if unique_route_ids:
@@ -1493,12 +1511,8 @@ async def _compute_position_stock_figures(
     result: dict[int, PositionStockFigures] = {}
     indicator_targets: list[tuple[int, list[int], float]] = []
     for p in positions:
-        info = route_info_by_id.get(p.id)
-        steps = (
-            route_steps_by_route_id.get(info.route_id)
-            if info is not None and info.route_id
-            else None
-        )
+        route_id = route_id_by_position.get(p.id)
+        steps = route_steps_by_route_id.get(route_id) if route_id else None
         if not steps:
             # Нет маршрута — нет и данных о наличии: индикатор не
             # показывается, а не показывается ноль (#207).
@@ -1543,6 +1557,14 @@ _ALL_POSITIONS_SORT_COLUMNS: dict[str, object] = {
     "errors": lambda: sa_func.coalesce(
         sa_func.jsonb_array_length(PlanPosition.validation_errors), 0
     ),
+    # Имя маршрута — материализованный резолв позиции (тот же, что в ячейке и
+    # в фильтре, #548). У позиции без маршрута значения нет, и она уходит в
+    # конец (_ALL_POSITIONS_SORT_NULLS_LAST_FIELDS).
+    "route": lambda: _position_route_name_expr(),
+    # Счётчик предупреждений — тот же, что фильтр has_warnings.
+    "warnings": lambda: sa_func.coalesce(
+        sa_func.jsonb_array_length(PlanPosition.validation_warnings), 0
+    ),
 }
 
 # Курируемый набор полей сортировки: контракт для фронта. Валидация идёт по
@@ -1550,11 +1572,11 @@ _ALL_POSITIONS_SORT_COLUMNS: dict[str, object] = {
 # отдельно.
 ALL_POSITIONS_SORT_FIELDS = frozenset(_ALL_POSITIONS_SORT_COLUMNS)
 
-# Поля, где значение может быть пустым: безразмерные позиции (NULL) и позиции
-# без наименования. Пустые уходят в конец в ЛЮБОМ направлении (в Postgres DESC
-# по умолчанию ставит NULL первым — оператор кликнул «спустить», а пустые
-# уехали наверх).
-_ALL_POSITIONS_SORT_NULLS_LAST_FIELDS = ("dimensions", "source_name")
+# Поля, где значение может быть пустым: безразмерные позиции (NULL), позиции
+# без наименования и без маршрута. Пустые уходят в конец в ЛЮБОМ направлении
+# (в Postgres DESC по умолчанию ставит NULL первым — оператор кликнул
+# «спустить», а пустые уехали наверх).
+_ALL_POSITIONS_SORT_NULLS_LAST_FIELDS = ("dimensions", "source_name", "route")
 
 # Сортировка по умолчанию — порядок строк импорта (тот же, что был до
 # перехода на общий контракт ``?sort=``).
@@ -1584,6 +1606,33 @@ class AllPlanPositionsListResponse(BaseModel):
     offset: int
 
 
+def _position_route_name_expr():
+    """Имя «Маршрута» — одно значение для фильтра, сортировки и справочника.
+
+    Общее выражение со страницей строк (`position_route_snapshot.route_name_expr`):
+    материализованный резолв (#548) — то же, что печатает ячейка. Строка без
+    материализации (старый INSERT, демо-сид) падает обратно на сохранённое
+    назначение: скалярный подзапрос вместо join — фильтр, сортировка и
+    справочник не должны тянуть второй join к той же таблице.
+    """
+    return route_name_expr(
+        select(ProductionRoute.name)
+        .where(ProductionRoute.id == PlanPosition.route_id)
+        .scalar_subquery()
+    )
+
+
+def _position_route_id_expr():
+    """Действующий ``route_id`` — то же, что у имени выше (для ``has_route``)."""
+    return sa_case(
+        (
+            PlanPosition.route_resolved_at.isnot(None),
+            PlanPosition.route_resolved_id,
+        ),
+        else_=PlanPosition.route_id,
+    )
+
+
 def _apply_all_positions_filters(
     stmt,
     *,
@@ -1592,6 +1641,7 @@ def _apply_all_positions_filters(
     validation_status: str | None,
     source_sku: str | None,
     source_name: str | None,
+    route_name: str | None,
     has_route: str | None,
     has_errors: str | None,
     has_warnings: str | None,
@@ -1630,6 +1680,15 @@ def _apply_all_positions_filters(
     if source_name:
         stmt = stmt.where(PlanPosition.source_name.ilike(f"%{source_name}%"))
 
+    if route_name:
+        # То же значение, что отдаёт справочник колонки: позиция без маршрута
+        # подписана «Не назначен» (`_plan_position_column_value_sources`).
+        stmt = stmt.where(
+            sa_func.coalesce(_position_route_name_expr(), "Не назначен").ilike(
+                f"%{route_name}%"
+            )
+        )
+
     if dimensions:
         from app.domain.dimensions import parse_dimensions_filter
         from app.stock.services import dimensions_match_clause
@@ -1641,9 +1700,9 @@ def _apply_all_positions_filters(
             )
 
     if has_route == "yes":
-        stmt = stmt.where(PlanPosition.route_id.is_not(None))
+        stmt = stmt.where(_position_route_id_expr().is_not(None))
     elif has_route == "no":
-        stmt = stmt.where(PlanPosition.route_id.is_(None))
+        stmt = stmt.where(_position_route_id_expr().is_(None))
 
     errors_len = sa_func.coalesce(sa_func.jsonb_array_length(PlanPosition.validation_errors), 0)
     if has_errors == "yes":
@@ -1674,6 +1733,163 @@ def _apply_all_positions_filters(
 
 
 
+def _plan_position_column_value_sources() -> dict[
+    str, tuple[object, Callable[[Any], str | None], bool, str | None]
+]:
+    """Таблица «колонка попапера → выражение, подпись, skipEmpty, фильтр».
+
+    Значение обязано совпадать с тем, что печатает ``ColumnSpec.cellValue``
+    (``features/planning/lib/planColumns.ts``), иначе выбранное в поповере
+    значение не сузит таблицу. Набор колонок и параметры фильтра, снимаемые
+    для своей колонки, выводятся из этой таблицы: отдельного списка нет.
+    Колонки, которые фильтрует сам экран (``clientOnly``: «Id», «Строка»,
+    «Кол-во»), сюда не входят — у них остаётся локальный список по загруженной
+    странице.
+    """
+    return {
+        # «Строка» на экране считается по `source_row_numbers` (клиентская
+        # колонка), но контракт ручки перечисляет поле списка — отдаём его.
+        # Своего фильтра у поля нет: параметра `source_row_number` в списке нет.
+        "source_row_number": (
+            PlanPosition.source_row_number,
+            column_values.empty_text_value,
+            False,
+            None,
+        ),
+        "source_sku": (
+            PlanPosition.source_sku,
+            column_values.text_value,
+            False,
+            "source_sku",
+        ),
+        # Пустое наименование в список не попадает (`skipEmptyValues`).
+        "source_name": (
+            PlanPosition.source_name,
+            column_values.text_value,
+            True,
+            "source_name",
+        ),
+        "route": (
+            # Материализованный резолв позиции — тот же, что печатает ячейка и
+            # читает фильтр `route_name` (#548). Динамически подобранный маршрут
+            # в SQL не выразить, поэтому он сохраняется в позицию.
+            sa_func.coalesce(_position_route_name_expr(), "Не назначен"),
+            column_values.text_value,
+            False,
+            "route_name",
+        ),
+        "status": (
+            cast(PlanPosition.status, String),
+            column_values.text_value,
+            False,
+            "status",
+        ),
+        "validation_status": (
+            cast(PlanPosition.validation_status, String),
+            column_values.text_value,
+            False,
+            "validation_status",
+        ),
+        # Счётчик ошибок — тот же, что фильтр `has_errors` и сортировка.
+        "errors": (
+            sa_func.coalesce(
+                sa_func.jsonb_array_length(PlanPosition.validation_errors), 0
+            ),
+            column_values.text_value,
+            False,
+            "has_errors",
+        ),
+        # Счётчик предупреждений — `positionWarnings(row).length` на фронте.
+        "warnings": (
+            sa_func.coalesce(
+                sa_func.jsonb_array_length(PlanPosition.validation_warnings), 0
+            ),
+            column_values.text_value,
+            False,
+            "has_warnings",
+        ),
+        "dimensions": (
+            _position_task_dimensions_expr(),
+            column_values.json_value,
+            False,
+            "dimensions",
+        ),
+    }
+
+
+#: Колонки, для которых сервер отдаёт справочник значений. Выводится из
+#: таблицы выше: объявить колонку и не резолвить её нельзя.
+PLAN_POSITION_COLUMN_VALUE_FIELDS = frozenset(
+    _plan_position_column_value_sources()
+)
+
+#: Параметр фильтра списка, который снимается для своей колонки: список не
+#: должен схлопываться к уже выбранному значению. «Маршрут» фильтруется по
+#: имени (`route_name`), а значение колонки — тоже имя маршрута. Выводится из
+#: таблицы выше, а не перечисляется вторым списком.
+_PLAN_COLUMN_VALUE_OWN_FILTERS: dict[str, str] = {
+    column: own_filter
+    for column, (_, _, _, own_filter) in (
+        _plan_position_column_value_sources().items()
+    )
+    if own_filter is not None
+}
+
+
+async def _all_plan_positions_column_values(
+    db: AsyncSession,
+    *,
+    column: str,
+    limit: int,
+    search: str | None,
+    status: str | None,
+    validation_status: str | None,
+    source_sku: str | None,
+    source_name: str | None,
+    route_name: str | None,
+    has_route: str | None,
+    has_errors: str | None,
+    has_warnings: str | None,
+    dimensions: str | None,
+) -> dict:
+    """Справочник значений колонки «Планирования» под фильтрами списка."""
+    if column not in PLAN_POSITION_COLUMN_VALUE_FIELDS:
+        raise UnknownColumnValueField(
+            f"колонка {column!r} не отдаёт справочник значений"
+        )
+    filters = {
+        "search": search,
+        "status": status,
+        "validation_status": validation_status,
+        "source_sku": source_sku,
+        "source_name": source_name,
+        "route_name": route_name,
+        "has_route": has_route,
+        "has_errors": has_errors,
+        "has_warnings": has_warnings,
+        "dimensions": dimensions,
+    }
+    own_filter = _PLAN_COLUMN_VALUE_OWN_FILTERS.get(column)
+    if own_filter is not None:
+        filters[own_filter] = None
+    # Маршрут читается из самой позиции (материализованный резолв, #548),
+    # поэтому join к `production_routes` больше не нужен: связь 1:1 по PK
+    # ничего не размножала, но была лишним чтением.
+    stmt = select(PlanPosition)
+    stmt = _apply_all_positions_filters(stmt, **filters)
+    expression, render, skip_empty, _own_filter = (
+        _plan_position_column_value_sources()[column]
+    )
+    return await column_values.get_column_values(
+        db,
+        stmt=stmt,
+        value_expr=expression,
+        limit=limit,
+        render=render,
+        skip_empty=skip_empty,
+    )
+
+
 def _build_plan_position_out(
     p: PlanPosition,
     route_info: Any,
@@ -1684,6 +1900,10 @@ def _build_plan_position_out(
     from app.services.plan_position_hanger import position_dimensions_for_task
 
     task_dims = position_dimensions_for_task(p)
+    # Все поля маршрута — из одного источника (#548): снимок, а без снимка —
+    # живой резолв. Смешивать нельзя: при пропущенной инвалидации ячейка
+    # показывала один маршрут, а подпись источника — другой.
+    route_view = effective_route_view(p, route_info)
     return PlanPositionOut(
         id=p.id,
         production_plan_id=p.production_plan_id,
@@ -1698,23 +1918,24 @@ def _build_plan_position_out(
         source_row_numbers=_source_row_numbers_from_position(p),
         source_ref=p.source_ref,
         product_id=p.product_id,
-        route_id=route_info.route_id,
+        route_id=route_view.route_id,
         route_profile_id=p.route_profile_id,
-        route_name=route_info.route_name,
-        route_source=route_info.source,
-        route_origin=route_info.route_origin,
-        route_match_quality=route_info.route_match_quality,
-        route_match_reason=route_info.route_match_reason,
-        route_assigned_at=route_info.route_assigned_at.isoformat() if route_info.route_assigned_at else None,
+        route_name=route_view.route_name,
+        route_source=route_view.source,
+        route_origin=route_view.route_origin,
+        route_match_quality=route_view.route_match_quality,
+        route_match_reason=route_view.route_match_reason,
+        route_assigned_at=route_view.route_assigned_at.isoformat() if route_view.route_assigned_at else None,
         route_manual_confirmed_at=(
-            route_info.route_manual_confirmed_at.isoformat() if route_info.route_manual_confirmed_at else None
+            route_view.route_manual_confirmed_at.isoformat() if route_view.route_manual_confirmed_at else None
         ),
-        route_error=route_info.error,
+        route_error=route_view.error,
         raw_excel_row=(p.source_payload or {}).get("raw_excel_row"),
         payload=p.source_payload,
         **figures.as_fields(),
         quantity_per_hanger=hanger_value.quantity_per_hanger,
         quantity_per_hanger_source=hanger_value.source,
+        route_has_anodizing=hanger_value.applicable,
         dimensions=task_dims,
         dimensions_label=format_dimensions(task_dims),
         **_position_operation_fields(p),
@@ -1732,11 +1953,24 @@ async def _serialize_plan_positions(
     # включает source_payload, поэтому уникален почти всегда и мемоизация
     # не помогала. Результат тот же — по позиции.
     route_info_by_id = await resolve_position_routes_batch(db, positions)
+    # Все поля маршрута ответа — из одного источника (#548): снимок, а при его
+    # отсутствии — живой резолв. Индикатор остатка и норма подвеса читают тот
+    # же действующий маршрут, что уйдёт в ячейку.
+    route_view_by_id = {
+        p.id: effective_route_view(p, route_info_by_id[p.id]) for p in positions
+    }
+    route_id_by_position = {
+        p.id: route_view_by_id[p.id].route_id for p in positions
+    }
 
     stock_figures_by_id = await _compute_position_stock_figures(
-        db, positions, route_info_by_id
+        db, positions, route_id_by_position
     )
-    hanger_values = await resolve_positions_hanger(db, positions)
+    hanger_values = await resolve_positions_hanger(
+        db,
+        positions,
+        route_ids_by_position=route_id_by_position,
+    )
 
     result: list[PlanPositionOut] = []
     for p in positions:
@@ -1782,6 +2016,10 @@ async def all_plan_positions(
     validation_status: str | None = Query(default=None, description="Фильтр validation_status"),
     source_sku: str | None = Query(default=None, description="Column filter: ILIKE по source_sku"),
     source_name: str | None = Query(default=None, description="Column filter: ILIKE по source_name"),
+    route_name: str | None = Query(
+        default=None,
+        description="Column filter: ILIKE по имени маршрута; «Не назначен» — позиции без маршрута",
+    ),
     has_route: str | None = Query(default=None, description="Фильтр маршрута: yes | no"),
     has_errors: str | None = Query(default=None, description="Фильтр ошибок валидации: yes | no"),
     has_warnings: str | None = Query(default=None, description="Фильтр предупреждений импорта: yes | no"),
@@ -1797,7 +2035,7 @@ async def all_plan_positions(
         default=None,
         description="Comma-separated sort rules: field:asc|desc, e.g. source_row_number:asc,id:asc",
     ),
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = page_limit(),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ) -> AllPlanPositionsListResponse:
@@ -1816,6 +2054,7 @@ async def all_plan_positions(
         validation_status=validation_status,
         source_sku=source_sku,
         source_name=source_name,
+        route_name=route_name,
         has_route=has_route,
         has_errors=has_errors,
         has_warnings=has_warnings,
@@ -1845,6 +2084,69 @@ async def all_plan_positions(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get(
+    "/all-positions/column-values",
+    response_model=ColumnValuesOut,
+    dependencies=[Depends(require_role(list(READER_ROLES)))],
+)
+async def all_plan_positions_column_values(
+    column: str = Query(
+        description=(
+            "Column field: source_row_number | source_sku | source_name | route | "
+            "status | validation_status | errors | warnings | dimensions"
+        )
+    ),
+    search: str | None = Query(default=None, description="Поиск по source_sku, source_name, product sku/name"),
+    status: str | None = Query(default=None, description="Фильтр статуса: draft, valid, invalid"),
+    validation_status: str | None = Query(default=None, description="Фильтр validation_status"),
+    source_sku: str | None = Query(default=None, description="Column filter: ILIKE по source_sku"),
+    source_name: str | None = Query(default=None, description="Column filter: ILIKE по source_name"),
+    route_name: str | None = Query(
+        default=None,
+        description="Column filter: ILIKE по имени маршрута; «Не назначен» — позиции без маршрута",
+    ),
+    has_route: str | None = Query(default=None, description="Фильтр маршрута: yes | no"),
+    has_errors: str | None = Query(default=None, description="Фильтр ошибок валидации: yes | no"),
+    has_warnings: str | None = Query(default=None, description="Фильтр предупреждений импорта: yes | no"),
+    dimensions: str | None = Query(
+        default=None,
+        description='Column filter: exact JSON match on position task dimensions, e.g. {"length_mm":2700} or null',
+    ),
+    limit: int = Query(default=1000, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+) -> ColumnValuesOut:
+    """Значения колонки попапера по всей выборке, а не по загруженной странице.
+
+    Пагинация и сортировка списка сюда не принимаются: они меняют страницу, а
+    не домен значений. Фильтр самой колонки отбрасывает сервис — иначе список
+    схлопнулся бы к уже выбранному значению.
+    """
+    from app.domain.dimensions import DimensionsValidationError, parse_dimensions_filter
+
+    try:
+        parse_dimensions_filter(dimensions)
+    except DimensionsValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        return await _all_plan_positions_column_values(
+            db,
+            column=column,
+            limit=limit,
+            search=search,
+            status=status,
+            validation_status=validation_status,
+            source_sku=source_sku,
+            source_name=source_name,
+            route_name=route_name,
+            has_route=has_route,
+            has_errors=has_errors,
+            has_warnings=has_warnings,
+            dimensions=dimensions,
+        )
+    except UnknownColumnValueField as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(
@@ -1941,6 +2243,11 @@ async def batch_assign_route_global(
             pos.route_assigned_at = now
             pos.route_manual_confirmed_at = now
 
+    # Ячейка, фильтр, сортировка и справочник читают материализованный резолв
+    # (#548). Назначение — руками; сброс (`route_id = NULL`) возвращает позицию
+    # правилам, и материализация обязана это отразить здесь же.
+    await refresh_position_route_snapshots(db, positions)
+
     # Запись лога аудита (назначение маршрута)
     from app.models.audit_log import AuditAction, AuditEntityType
     from app.services.audit_log_service import log_action
@@ -2022,6 +2329,9 @@ async def batch_assign_route(
             pos.route_match_reason = None
             pos.route_assigned_at = now
             pos.route_manual_confirmed_at = now
+
+    # То же, что у глобальной ручки: назначение/сброс — новая точка резолва.
+    await refresh_position_route_snapshots(db, positions)
 
     # Запись лога аудита (назначение маршрута)
     from app.models.audit_log import AuditAction, AuditEntityType

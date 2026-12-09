@@ -808,4 +808,416 @@ SELECTION_RULES = [
             {"action": "set_field", "path": "payload.shot_op", "value": "Дробеструй"},
         ],
     },
+
+    # ===== План ламинации (#500) =====
+    # Профиль `lamination_plan`, шаблон `plan_lamination`. Маршрут — восемь
+    # участков профиля; различие несут колонки «Операция» и «Вид конечного
+    # продукта»:
+    #   ГП  — пила и упаковка есть;
+    #   П/ф — пилы и упаковки нет;
+    #   сверловка — сверло после ламинации (участок идёт после LAMINATION
+    #   порядком `route_sections`).
+    # `condition_logic: "or"` движок игнорирует, поэтому каждое правило
+    # проверяет одно значение. Пустой `output_kind` не матчится ни на «ГП»,
+    # ни на «П/ф»: маршрут остаётся с пилой и упаковкой (трактуем как ГП).
+    {
+        "code": "lamination_core_sections",
+        "name": "Ламинация: базовые участки",
+        "profile_code": "lamination_plan",
+        "priority": 1000,
+        "is_active": True,
+        "phase": "route_select",
+        "conditions": [],
+        "actions": [
+            {"action": "require_section", "section_code": "RAW_STOCK"},
+            {"action": "require_section", "section_code": "LAMINATION"},
+            {"action": "require_section", "section_code": "FINISHED_STOCK"},
+            {"action": "require_section", "section_code": "SHIPMENT"},
+            {"action": "require_section", "section_code": "SHIPPED"},
+        ],
+    },
+    {
+        "code": "lamination_drill_route",
+        "name": "Ламинация: со сверловкой",
+        "profile_code": "lamination_plan",
+        "priority": 900,
+        "is_active": True,
+        "phase": "route_select",
+        "conditions": [
+            {"source": "payload", "field_path": "operation", "operator": "contains", "value": "сверл"},
+        ],
+        "actions": [
+            {"action": "require_section", "section_code": "DRILLING"},
+        ],
+    },
+    {
+        # `not_contains` без второго условия — различитель значения операции
+        # (#227): правило ловит все строки, где сверла нет, и снимает участок.
+        "code": "lamination_no_drill_route",
+        "name": "Ламинация: без сверловки",
+        "profile_code": "lamination_plan",
+        "priority": 890,
+        "is_active": True,
+        "phase": "route_select",
+        "conditions": [
+            {"source": "payload", "field_path": "operation", "operator": "not_contains", "value": "сверл"},
+        ],
+        "actions": [
+            {"action": "exclude_section", "section_code": "DRILLING"},
+        ],
+    },
+    {
+        "code": "lamination_output_gp",
+        "name": "Ламинация: ГП — пила и упаковка",
+        "profile_code": "lamination_plan",
+        "priority": 700,
+        "is_active": True,
+        "phase": "route_select",
+        "conditions": [
+            {"source": "payload", "field_path": "output_kind", "operator": "contains", "value": "ГП"},
+        ],
+        "actions": [
+            {"action": "require_section", "section_code": "SAWING"},
+            {"action": "require_section", "section_code": "PACKING"},
+        ],
+    },
+    {
+        "code": "lamination_output_pf",
+        "name": "Ламинация: П/ф — без пилы и упаковки",
+        "profile_code": "lamination_plan",
+        "priority": 700,
+        "is_active": True,
+        "phase": "route_select",
+        "conditions": [
+            {"source": "payload", "field_path": "output_kind", "operator": "contains", "value": "П/ф"},
+        ],
+        "actions": [
+            {"action": "exclude_section", "section_code": "SAWING"},
+            {"action": "exclude_section", "section_code": "PACKING"},
+        ],
+    },
+    {
+        # Цвет колонки — единственный источник операции ламинации (#500).
+        # С 501-м цвет матчится строго: «самый длинный матч побеждает», код и
+        # название разных цветов — ошибка строки. Движок нормализует ё→е и
+        # пробелы (`normalize_mapping_value`), поэтому варианты ОСВ
+        # «клён»/«клен», «тёмный»/«темный» — одно ключевое слово, а не два.
+        # Коды — самые узкие ключевые слова, составные названия — раньше общих
+        # слов «дуб» и «белый».
+        "code": "lamination_color_operation",
+        "name": "Ламинация: операция по цвету",
+        "profile_code": "lamination_plan",
+        "priority": 100,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "color", "operator": "not_empty", "value": None},
+        ],
+        "actions": [
+            {
+                "action": "set_operation_by_mapping",
+                "section_code": "LAMINATION",
+                "group_code": "LAMINATION",
+                "lookup_field": "color",
+                # #501: цвет строгий — «дуб натуральный» не должно уводить
+                # в «Дуб», а код и название разных цветов — ошибка строки.
+                "match_mode": "strict",
+                "mapping": [
+                    # Коды цветов — самые узкие ключевые слова.
+                    {"keyword": "012", "operation_code": "LAM_012"},
+                    {"keyword": "013", "operation_code": "LAM_013"},
+                    {"keyword": "017", "operation_code": "LAM_017"},
+                    {"keyword": "018", "operation_code": "LAM_018"},
+                    {"keyword": "106", "operation_code": "LAM_106"},
+                    {"keyword": "107", "operation_code": "LAM_107"},
+                    {"keyword": "117", "operation_code": "LAM_117"},
+                    {"keyword": "301", "operation_code": "LAM_301"},
+                    {"keyword": "307", "operation_code": "LAM_307"},
+                    {"keyword": "308", "operation_code": "LAM_308"},
+                    {"keyword": "310", "operation_code": "LAM_310"},
+                    {"keyword": "313", "operation_code": "LAM_313"},
+                    {"keyword": "314", "operation_code": "LAM_314"},
+                    {"keyword": "408", "operation_code": "LAM_408"},
+                    {"keyword": "409", "operation_code": "LAM_409"},
+                    {"keyword": "410", "operation_code": "LAM_410"},
+                    {"keyword": "415", "operation_code": "LAM_415"},
+                    {"keyword": "417", "operation_code": "LAM_417"},
+                    {"keyword": "418", "operation_code": "LAM_418"},
+                    {"keyword": "614", "operation_code": "LAM_614"},
+                    {"keyword": "615", "operation_code": "LAM_615"},
+                    {"keyword": "616", "operation_code": "LAM_616"},
+                    {"keyword": "617", "operation_code": "LAM_617"},
+                    {"keyword": "618", "operation_code": "LAM_618"},
+                    {"keyword": "619", "operation_code": "LAM_619"},
+                    {"keyword": "620", "operation_code": "LAM_620"},
+                    {"keyword": "621", "operation_code": "LAM_621"},
+                    {"keyword": "717", "operation_code": "LAM_717"},
+                    # Составные названия (включая написания ОСВ) раньше
+                    # общих слов «дуб» и «белый».
+                    {"keyword": "дуб вайт", "operation_code": "LAM_012"},
+                    {"keyword": "дуб натуральный", "operation_code": "LAM_018"},
+                    {"keyword": "дуб сибириана", "operation_code": "LAM_106"},
+                    {"keyword": "орех светлый", "operation_code": "LAM_107"},
+                    {"keyword": "дуб деревенский", "operation_code": "LAM_117"},
+                    {"keyword": "дуб деревенск", "operation_code": "LAM_117"},
+                    {"keyword": "дуб деревен", "operation_code": "LAM_117"},
+                    {"keyword": "клен северный", "operation_code": "LAM_301"},
+                    {"keyword": "дуб топаз", "operation_code": "LAM_307"},
+                    {"keyword": "орех золотой", "operation_code": "LAM_308"},
+                    {"keyword": "орех темный", "operation_code": "LAM_310"},
+                    {"keyword": "черное дерево", "operation_code": "LAM_313"},
+                    {"keyword": "графит", "operation_code": "LAM_314"},
+                    {"keyword": "ясень темный", "operation_code": "LAM_408"},
+                    {"keyword": "ясень белый", "operation_code": "LAM_409"},
+                    {"keyword": "дуб кантри", "operation_code": "LAM_410"},
+                    {"keyword": "дуб светлый", "operation_code": "LAM_415"},
+                    {"keyword": "дуб золотой", "operation_code": "LAM_417"},
+                    {"keyword": "дуб античный", "operation_code": "LAM_418"},
+                    {"keyword": "дуб грэй", "operation_code": "LAM_614"},
+                    {"keyword": "дуб грей", "operation_code": "LAM_614"},
+                    {"keyword": "дуб верден", "operation_code": "LAM_615"},
+                    {"keyword": "дуб ваниль", "operation_code": "LAM_616"},
+                    {"keyword": "дуб беленый", "operation_code": "LAM_617"},
+                    {"keyword": "дуб снежный", "operation_code": "LAM_618"},
+                    {"keyword": "дуб каньон", "operation_code": "LAM_619"},
+                    {"keyword": "дуб тобакко", "operation_code": "LAM_620"},
+                    {"keyword": "вяз каньон", "operation_code": "LAM_621"},
+                    {"keyword": "дуб глина", "operation_code": "LAM_717"},
+                    # Общие названия — последними.
+                    {"keyword": "дуб", "operation_code": "LAM_017"},
+                    {"keyword": "белый", "operation_code": "LAM_013"},
+                ],
+            },
+        ],
+    },
+    {
+        "code": "lamination_drill_operation",
+        "name": "Ламинация: операция сверловки",
+        "profile_code": "lamination_plan",
+        "priority": 100,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "operation", "operator": "contains", "value": "сверл"},
+        ],
+        "actions": [
+            {
+                "action": "set_operation",
+                "section_code": "DRILLING",
+                "group_code": "DRILLING",
+                "operation_code": "DRILL",
+            },
+        ],
+    },
+    {
+        "code": "lamination_pack_glue",
+        "name": "Ламинация: упаковка — склейка",
+        "profile_code": "lamination_plan",
+        "priority": 100,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "operation", "operator": "contains", "value": "клей"},
+        ],
+        "actions": [
+            {
+                "action": "set_operation",
+                "section_code": "PACKING",
+                "group_code": "PACKING",
+                "operation_code": "PACK_GLUE",
+            },
+        ],
+    },
+    {
+        "code": "lamination_pack_lens",
+        "name": "Ламинация: упаковка — рассеиватель",
+        "profile_code": "lamination_plan",
+        "priority": 100,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "operation", "operator": "contains", "value": "рассеивател"},
+            {"source": "payload", "field_path": "operation", "operator": "not_contains", "value": "без"},
+        ],
+        "condition_logic": "and",
+        "actions": [
+            {
+                "action": "set_operation",
+                "section_code": "PACKING",
+                "group_code": "PACKING",
+                "operation_code": "PACK_LENS",
+            },
+        ],
+    },
+    # Пила: у упаковочного профиля те же правила (`saw_*`), но там
+    # `profile_code` — `packaging_map_rp`, для ламинации они не сработают.
+    # Дублирование — данные, а не код: без него SAWING получает дефолт группы
+    # «Торцовка», а не длину раскроя.
+    {
+        "code": "lamination_saw_length_0900",
+        "name": "Ламинация: резка на 0,9 м",
+        "profile_code": "lamination_plan",
+        "priority": 90,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "output_length", "operator": "equals", "value": "0.9"},
+            {"source": "payload", "field_path": "input_length", "operator": "not_empty", "value": None},
+            {"source": "payload", "field_path": "input_length", "operator": "not_equals", "value": "0.9"},
+            {"source": "payload", "field_path": "outputs.1", "operator": "empty", "value": None},
+        ],
+        "condition_logic": "and",
+        "actions": [
+            {
+                "action": "set_operation",
+                "section_code": "SAWING",
+                "group_code": "SAWING",
+                "operation_code": "SAW_0900",
+            },
+        ],
+    },
+    {
+        "code": "lamination_saw_length_1350",
+        "name": "Ламинация: резка на 1,35 м",
+        "profile_code": "lamination_plan",
+        "priority": 90,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "output_length", "operator": "equals", "value": "1.35"},
+            {"source": "payload", "field_path": "input_length", "operator": "not_empty", "value": None},
+            {"source": "payload", "field_path": "input_length", "operator": "not_equals", "value": "1.35"},
+            {"source": "payload", "field_path": "outputs.1", "operator": "empty", "value": None},
+        ],
+        "condition_logic": "and",
+        "actions": [
+            {
+                "action": "set_operation",
+                "section_code": "SAWING",
+                "group_code": "SAWING",
+                "operation_code": "SAW_1350",
+            },
+        ],
+    },
+    {
+        "code": "lamination_saw_length_1800",
+        "name": "Ламинация: резка на 1,8 м",
+        "profile_code": "lamination_plan",
+        "priority": 90,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "output_length", "operator": "equals", "value": "1.8"},
+            {"source": "payload", "field_path": "input_length", "operator": "not_empty", "value": None},
+            {"source": "payload", "field_path": "input_length", "operator": "not_equals", "value": "1.8"},
+            {"source": "payload", "field_path": "outputs.1", "operator": "empty", "value": None},
+        ],
+        "condition_logic": "and",
+        "actions": [
+            {
+                "action": "set_operation",
+                "section_code": "SAWING",
+                "group_code": "SAWING",
+                "operation_code": "SAW_1800",
+            },
+        ],
+    },
+    {
+        "code": "lamination_saw_length_2700",
+        "name": "Ламинация: резка на 2,7 м",
+        "profile_code": "lamination_plan",
+        "priority": 90,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "output_length", "operator": "equals", "value": "2.7"},
+            {"source": "payload", "field_path": "input_length", "operator": "not_empty", "value": None},
+            {"source": "payload", "field_path": "input_length", "operator": "not_equals", "value": "2.7"},
+            {"source": "payload", "field_path": "outputs.1", "operator": "empty", "value": None},
+        ],
+        "condition_logic": "and",
+        "actions": [
+            {
+                "action": "set_operation",
+                "section_code": "SAWING",
+                "group_code": "SAWING",
+                "operation_code": "SAW_2700",
+            },
+        ],
+    },
+    {
+        "code": "lamination_saw_multi",
+        "name": "Ламинация: резка на несколько длин",
+        "profile_code": "lamination_plan",
+        "priority": 90,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "outputs.1", "operator": "not_empty", "value": None},
+        ],
+        "condition_logic": "and",
+        "actions": [
+            {
+                "action": "set_operation",
+                "section_code": "SAWING",
+                "group_code": "SAWING",
+                "operation_code": "SAW_MULTI",
+            },
+        ],
+    },
+    {
+        # «Выход не равен входу» — сравнение двух полей строки (`value_from`):
+        # при равенстве резки нет. Приоритет 95 выше правил длины, а точная
+        # длина перекрывает этот фолбэк последней записью (порядок
+        # «приоритет по убыванию»).
+        "code": "lamination_saw_cut",
+        "name": "Ламинация: резка в размер",
+        "profile_code": "lamination_plan",
+        "priority": 95,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "input_length", "operator": "not_empty", "value": None},
+            {"source": "payload", "field_path": "output_length", "operator": "not_empty", "value": None},
+            {
+                "source": "payload",
+                "field_path": "output_length",
+                "operator": "not_equals",
+                "value_from": "input_length",
+            },
+            {"source": "payload", "field_path": "outputs.1", "operator": "empty", "value": None},
+        ],
+        "condition_logic": "and",
+        "actions": [
+            {
+                "action": "set_operation",
+                "section_code": "SAWING",
+                "group_code": "SAWING",
+                "operation_code": "SAW_CUT",
+            },
+        ],
+    },
+    {
+        # Демо-план выпуска на склад ГП (#554, ADR-0092): одна операция
+        # сверловки. Участки профиля фиксированы, пилы и терминала нет —
+        # правило только узнаёт значение колонки, чтобы строка не получала
+        # route_operation_not_recognized.
+        "code": "finished_stock_drill_operation",
+        "name": "Выпуск на склад ГП: операция сверловки",
+        "profile_code": "finished_stock_release",
+        "priority": 100,
+        "is_active": True,
+        "phase": "resolve_operations",
+        "conditions": [
+            {"source": "payload", "field_path": "operation", "operator": "contains", "value": "сверл"},
+        ],
+        "actions": [
+            {
+                "action": "set_operation",
+                "section_code": "DRILLING",
+                "group_code": "DRILLING",
+                "operation_code": "DRILL",
+            },
+        ],
+    },
 ]

@@ -53,10 +53,21 @@ BLOCK_HIDDEN = "batch_hidden"
 class ImportHistoryError(Exception):
     """Ошибка операции над историей импорта (→ 400/404/409 на API)."""
 
-    def __init__(self, message: str, *, code: str, status_code: int = 409) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str,
+        status_code: int = 409,
+        details: dict | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.status_code = status_code
+        # Дополнительные поля для тела ответа (например, оба SKU при
+        # конфликте привязок, #525). Плоский ``detail`` API смешивает их с
+        # ``code``/``error`` — клиент не разбирает текст сообщения.
+        self.details = details or {}
 
 
 @dataclass(slots=True)
@@ -76,6 +87,8 @@ class BatchView:
     total_rows: int
     imported_rows: int
     skipped_rows: int
+    #: Из ``skipped_rows`` — нулевые остатки ОСВ (#492); у ручного шаблона 0.
+    skipped_zero_balance: int
     created_at: datetime
     created_by_name: str | None
     rolled_back_at: datetime | None
@@ -96,6 +109,11 @@ class RowView:
     product_sku: str | None
     product_name: str | None
     quantity: Decimal | None
+    # Код номенклатуры 1С и метры источника (спека §4.2, §5.4, #459): метры —
+    # история аудита, учёт остаётся в ``quantity`` (штуки). У ручного шаблона
+    # оба поля ``None``.
+    source_code: str | None
+    source_quantity_m: Decimal | None
     dimensions_label: str
     target_section_id: int | None
     target_section_name: str | None
@@ -217,6 +235,7 @@ def _batch_view(
         total_rows=batch.total_rows,
         imported_rows=batch.imported_rows,
         skipped_rows=batch.skipped_rows,
+        skipped_zero_balance=(batch.summary or {}).get("skipped_zero_balance", 0),
         created_at=batch.created_at,
         created_by_name=batch.created_by_name,
         rolled_back_at=batch.rolled_back_at,
@@ -329,6 +348,8 @@ async def get_batch_rows(
             product_sku=product.sku if product else None,
             product_name=product.name if product else None,
             quantity=row.quantity,
+            source_code=row.source_code,
+            source_quantity_m=row.source_quantity_m,
             dimensions_label=format_dimensions(row.dimensions),
             target_section_id=row.target_section_id,
             target_section_name=section.name if section else None,

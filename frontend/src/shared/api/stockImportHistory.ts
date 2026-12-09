@@ -39,6 +39,8 @@ export type StockImportBatch = {
   total_rows: number;
   imported_rows: number;
   skipped_rows: number;
+  /** Из `skipped_rows` — нулевые остатки ОСВ; у ручного шаблона 0. */
+  skipped_zero_balance?: number;
   created_at: string;
   created_by_name: string | null;
   rolled_back_at: string | null;
@@ -58,6 +60,13 @@ export type StockImportRow = {
   product_sku: string | null;
   product_name: string | null;
   quantity: string | null;
+  /**
+   * Код номенклатуры 1С и метры из «Конечное сальдо / Количество» (спека §4.2).
+   * У ручного шаблона обоих нет — `null`, а не ноль: строка не теряет смысл,
+   * просто источник не ОСВ 1С.
+   */
+  source_code: string | null;
+  source_quantity_m: string | null;
   dimensions_label: string;
   target_section_id: number | null;
   target_section_name: string | null;
@@ -146,6 +155,26 @@ export async function hideStockImportBatch(
   const { data } = await apiClient.post<{ hidden: boolean; batch_id: number }>(
     `/stock/import/remainders/batches/${batchId}/hide`,
     { reason },
+  );
+  return data;
+}
+
+/**
+ * Сопоставить нераспознанную строку с артикулом (#527, спека §6, ADR-0089).
+ *
+ * Ответ — уже обновлённая строка (`valid`, `matched_sku`): состояние берётся
+ * с сервера, а не пересчитывается на клиенте. Конфликт привязки кода или
+ * наименования — `409` с обоими SKU в `detail`; это решение оператора, поэтому
+ * ошибку показывает окно, а не клиент.
+ */
+export async function resolveImportRow(
+  batchId: number,
+  rowId: number,
+  productId: number,
+): Promise<StockImportRow> {
+  const { data } = await apiClient.post<StockImportRow>(
+    `/stock/import/remainders/batches/${batchId}/rows/${rowId}/resolve`,
+    { product_id: productId },
   );
   return data;
 }

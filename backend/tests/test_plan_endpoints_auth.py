@@ -44,6 +44,7 @@ EXPECTED_GUARDS: dict[tuple[str, str], frozenset[UserRole]] = {
     ("GET", "/api/production-plans/{production_plan_id}/files"): READER_ROLES,
     ("GET", "/api/production-plans/all-files"): READER_ROLES,
     ("GET", "/api/production-plans/all-positions"): READER_ROLES,
+    ("GET", "/api/production-plans/all-positions/column-values"): READER_ROLES,
     ("GET", "/api/production-plans/cancelled-positions"): READER_ROLES,
     ("GET", "/api/production-plans/{production_plan_id}/all-positions"): READER_ROLES,
     ("GET", "/api/production-plans/{production_plan_id}/duplicates"): READER_ROLES,

@@ -39,6 +39,7 @@ import { BulkResultsDialog, summarizeBulkResults, type BulkActionResultItem, typ
 import { isProductionSection } from "@/shared/lib/sectionTypes";
 import { SectionSwitcherTiles } from "../components/SectionSwitcherTiles";
 import { SectionTasksBoard, type TaskActionDialogType, type TaskBoardViewMode } from "../components/SectionTasksBoard";
+import { SectionPlanProgress } from "../components/SectionPlanProgress";
 import { TaskActionDrawer } from "../components/TaskActionDrawer";
 import { BulkCompleteFooter } from "../components/BulkCompleteFooter";
 import { SkipStageDialog } from "../components/SkipStageDialog";
@@ -73,6 +74,7 @@ import { PRESET_PROFILES, type GroupingProfile } from "../lib/groupingProfiles";
 import {
   BOARD_SERVER_VALUE_FIELDS,
   buildBoardColumnValuesParams,
+  type BoardQtyApiParam,
   type TaskSortField,
 } from "../lib/boardQueryParams";
 import { boardColumns } from "../lib/boardColumns";
@@ -95,7 +97,7 @@ import { fmtQty, toQtyInteger } from "@/shared/lib/quantityFormat";
  */
 type BoardServerQuery = Pick<
   SectionBoardQueryParams,
-  "search" | "product_sku" | "dimensions" | "sort"
+  "search" | "product_sku" | "dimensions" | BoardQtyApiParam | "sort"
 >;
 const EMPTY_SERVER_QUERY: BoardServerQuery = {};
 
@@ -481,6 +483,16 @@ export function SectionsTasksPage() {
       if (values) options[field] = values;
     });
     return options;
+  }, [boardColumnValuesQueries]);
+  // Сколько значений в домене до нарезки: попапер печатает «показаны первые
+  // N из M» вместо молчаливой обрезки (D1, #211).
+  const boardFilterValueTotals = useMemo(() => {
+    const totals: Partial<Record<TaskSortField, number>> = {};
+    BOARD_SERVER_VALUE_FIELDS.forEach((field, index) => {
+      const total = boardColumnValuesQueries[index]?.data?.total;
+      if (total !== undefined) totals[field] = total;
+    });
+    return totals;
   }, [boardColumnValuesQueries]);
   const { data: dailyPlans, isLoading: dailyPlansLoading } = useQuery({
     queryKey: queryKeys.dailyPlans.list(sectionId as number),
@@ -997,6 +1009,24 @@ export function SectionsTasksPage() {
       : displayedTasks),
     [tasks, displayedTasks, selectedPlanIds, creatingDailyPlan],
   );
+  /**
+   * Задания листа печати. Кнопка одна на обе вкладки, но набор у них разный.
+   *
+   * «План» отдаёт `planBoardTasks`: там завершённые уже отрезаны, а в составе
+   * выбранного плана показываются осознанно.
+   *
+   * «Задания» печатают ровно то, что видит оператор. `displayedTasks` — это вся
+   * страница доски, а «Активные/Ожидают» и фильтры колонок живут внутри доски
+   * и публикуются её `visibleTaskIds`. Без этого среза на лист попадали
+   * завершённые задания с «Осталось 0»: экран их скрывал, бумага печатала —
+   * лист расходился со своим же экраном.
+   */
+  const printTasks = useMemo(
+    () => (sectionContentMode === "plan"
+      ? planBoardTasks
+      : displayedTasks.filter((task) => visibleTaskIds.has(task.id))),
+    [sectionContentMode, planBoardTasks, displayedTasks, visibleTaskIds],
+  );
   const selectedTasks = useMemo(
     () => tasks.filter((t) => bulkSelection.selectedIds.has(t.id)),
     [tasks, bulkSelection.selectedIds],
@@ -1261,6 +1291,9 @@ export function SectionsTasksPage() {
           <div className="space-y-4">
             {isTasksPanelVisible(sectionContentMode) && (
               <>
+                {!selectedSectionIsStock && (
+                  <SectionPlanProgress progress={board?.plan_progress} />
+                )}
                 <div className={cn("grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_280px]", bulkMode && bulkSelection.selectedCount > 0 && !creatingDailyPlan && "pb-44")}>
                   {/* `key` — чтобы поиск, фильтры и сортировка прежнего участка
                       умирали вместе с ним, а не жили под шапкой нового (ADR-0060 п.1). */}
@@ -1282,6 +1315,7 @@ export function SectionsTasksPage() {
                     total={displayedTasks.length}
                     isLoading={boardPending || selectedCompositionsLoading}
                     filterValueOptions={boardFilterValueOptions}
+                    filterValueTotals={boardFilterValueTotals}
                     mode={viewMode}
                     onModeChange={setViewMode}
                     onAction={openActionDialog}
@@ -1525,7 +1559,7 @@ export function SectionsTasksPage() {
         sectionName={selectedSection?.name || "—"}
         sectionCode={selectedSection?.code || null}
         hasPackaging={selectedSection?.has_packaging}
-        tasks={sectionContentMode === "plan" ? planBoardTasks : displayedTasks}
+        tasks={printTasks}
         availableOperations={board?.available_operations || []}
       />
       {/* Daily plans are created inline in the plans panel. */}

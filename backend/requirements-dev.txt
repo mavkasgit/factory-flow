@@ -46,6 +46,10 @@ ruff==0.17.4
 # останавливается до записи и просит поставить этот файл.
 pillow==13.0.0
 
+# pypdfium2 — снимок PDF-чертежей в `scripts/build-lamination-drawings-review.py`:
+# PDF в карточке не показывается (#463), а снимок 200 dpi — обычная картинка.
+pypdfium2==5.15.2
+
 # Coverage-гейт CI (`backend tests`: `coverage run --source=app -m pytest`,
 # `coverage report --fail-under=73`). Пин = решётка #245 Q21: бейзлайн 73%
 # снят именно на 7.16.2 (docs/night/BASELINE.md), поэтому версия — часть

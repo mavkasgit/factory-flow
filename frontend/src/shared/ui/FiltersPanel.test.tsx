@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FiltersPanel, type FiltersPanelField } from "./FiltersPanel";
 
@@ -94,5 +95,64 @@ describe("FiltersPanel", () => {
     expect(html).toContain("Сбросить");
     expect(html).not.toContain("Сбросить фильтры");
     expect(html).toContain("Активных фильтров: 1");
+  });
+
+  it("печатает размер выделяемого набора и выделяет его кликом", () => {
+    const onSelectAll = vi.fn();
+    const onClearSelection = vi.fn();
+    const fields: FiltersPanelField[] = [
+      { kind: "bulk", key: "bulk", enabled: false, onChange: () => {} },
+    ];
+
+    render(
+      <FiltersPanel
+        fields={fields}
+        onSelectAll={onSelectAll}
+        onClearSelection={onClearSelection}
+        totalRowCount={50}
+        allSelected={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Выделить все (50)" }));
+
+    expect(onSelectAll).toHaveBeenCalledWith(true);
+    expect(onClearSelection).not.toHaveBeenCalled();
+  });
+
+  it("переключается в «Снять выделение», когда выделен весь набор", () => {
+    const onSelectAll = vi.fn();
+    const onClearSelection = vi.fn();
+    const fields: FiltersPanelField[] = [
+      { kind: "bulk", key: "bulk", enabled: true, onChange: () => {} },
+    ];
+
+    render(
+      <FiltersPanel
+        fields={fields}
+        onSelectAll={onSelectAll}
+        onClearSelection={onClearSelection}
+        totalRowCount={50}
+        allSelected
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Снять выделение" }));
+
+    expect(onClearSelection).toHaveBeenCalledTimes(1);
+    expect(onSelectAll).not.toHaveBeenCalled();
+  });
+
+  it("не переключается без обработчика очистки", () => {
+    const fields: FiltersPanelField[] = [
+      { kind: "bulk", key: "bulk", enabled: true, onChange: () => {} },
+    ];
+
+    const html = renderToStaticMarkup(
+      <FiltersPanel fields={fields} onSelectAll={() => {}} totalRowCount={50} allSelected />,
+    );
+
+    expect(html).toContain("Выделить все (50)");
+    expect(html).not.toContain("Снять выделение");
   });
 });

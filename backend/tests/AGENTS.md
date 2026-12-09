@@ -33,6 +33,15 @@
 327s → 287s, результаты идентичны (`1945 passed`). Свой `--dist` в аргументах
 имеет приоритет над этим дефолтом.
 
+CI (`.github/workflows/backend-tests.yml`) гоняет полный набор тем же способом:
+`-n 4 --dist loadfile`, coverage воркеров сводится через `COVERAGE_PROCESS_START`.
+Для ручного замера стены CI там есть `workflow_dispatch.pytest_mode`
+(`parallel` — боевой, `serial` — без xdist): чередование 2+2 запускает **человек
+с правами администратора репозитория**, агент такие прогоны не инициирует.
+Локальный A/B среза C (2026-11-23) — в
+[`docs/night/tickets/T-20261123-C-378.md`](../../docs/night/tickets/T-20261123-C-378.md);
+его цифры — локальные и не являются CI-результатом.
+
 Внутри run-DB:
 
 1. **Схема на модуль**: одна схема `t_<uuid8>` на модуль,
@@ -152,10 +161,15 @@ ktm_mig_<10 hex>` работает **без** `--force`. Сам `--force` ост
 ## Правила написания тестов
 
 - **Динамические ID** — не полагайтесь на `id = 1, 2, 3`; читайте `product.id`, `task.id` из объекта.
+
 - **Изоляция базы** — сессию берём у Cleaner'а (`async with cleaner.session() as db`); руками транзакцию для изоляции теста не открываем. `session.commit()` в тесте фиксирует только savepoint, не основную транзакцию (стратегия `Transaction`).
+
 - **Исключение — миграционные пакеты** (`test_migrations.py`, `test_hanger_norm_key_migration_218.py`): они гоняют alembic на своей базе `ktm_mig_*` и открывают транзакции сами. Это роль `ScratchDatabase` (своя база на проверку), а не изоляция теста.
+
 - **Не мутируйте module-scope данные** — общие фикстуры `scope="module"` только для чтения.
+
 - **Integrity helper** — после Transfer/StockTransaction:
+
   ```python
   from tests.test_integrity_invariants import assert_no_invariants_violations
   await assert_no_invariants_violations(session, context="your-context")

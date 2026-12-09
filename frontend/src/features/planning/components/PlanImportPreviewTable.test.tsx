@@ -77,7 +77,7 @@ describe("PlanImportPreviewTable", () => {
       expect(spanClass, label).toContain(`text-${tone}-700`);
       expect(spanClass, label).toContain(`border-${tone}-300`);
       expect(spanClass, label).toContain("inline-block");
-      expect(spanClass, label).toContain("rounded border ");
+      expect(spanClass, label).toContain("rounded-sm border ");
       expect(spanClass, label).toContain("px-1");
       expect(spanClass, label).toContain("font-semibold");
 
@@ -154,6 +154,24 @@ describe("PlanImportPreviewTable — колонка «Кол-во» и марш�
   });
 });
 
+describe("PlanImportPreviewTable — data-testid для e2e", () => {
+  it("помечает строку, маршрут и ячейки сообщений стабильными testid", () => {
+    const html = messageRowHtml({
+      errors: ["unknown_color"],
+      warnings: ["color_partial_match"],
+    });
+
+    // Строка и её статус: спека e2e не читает CSS-классы и индексы колонок.
+    expect(html).toContain('data-testid="plan-preview-row"');
+    expect(html).toContain('data-status="warning"');
+    // Колонки адресуются по testid, а не по порядку `td`.
+    expect(html).toContain('data-testid="plan-preview-quantity"');
+    expect(html).toContain('data-testid="plan-preview-route"');
+    expect(html).toContain('data-testid="plan-preview-errors"');
+    expect(html).toContain('data-testid="plan-preview-warnings"');
+  });
+});
+
 /** Ячейка сообщений в отрендеренной разметке: `colSpan` и текст без тегов. */
 function messageCell(html: string, tone: "red" | "amber"): { colSpan: number; text: string } | null {
   const match = html.match(
@@ -221,6 +239,20 @@ describe("PlanImportPreviewTable — пара «Ошибки»/«Предупр.
     expect(cells.errors).toBeNull();
     expect(cells.warnings).toMatch(/^2\|/);
     expect(cells.warnings).toContain("Не задано количество на подвес");
+  });
+
+  it("предупреждение баланса раскроя переводится вместе с параметрами", () => {
+    // #473/#553: подпись берётся по базе кода, хвост с метрами и разницей остаётся.
+    const cells = messageCells({
+      errors: [],
+      warnings: [
+        "plan_cut_balance_shortfall:вход 630 м, выход 360 м (недостаёт 270 м)",
+      ],
+    });
+
+    expect(cells.warnings).toContain(
+      "Недостаток раскроя по метрам: вход 630 м, выход 360 м (недостаёт 270 м)",
+    );
   });
 
   it("только ошибка занимает обе колонки пары", () => {

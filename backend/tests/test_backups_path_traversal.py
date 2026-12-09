@@ -35,7 +35,12 @@ def _make_escape_link(link: Path, target: Path) -> None:
     completed = subprocess.run(
         ["cmd", "/c", "mklink", "/J", str(link), str(target)],
         capture_output=True,
+        # cmd.exe пишет вывод в консольной кодировке ОС (cp866/cp1252), не в
+        # UTF-8. text=True берёт кодировку локали, а errors="replace" не даёт
+        # _readerthread упасть на недекодируемых байтах: сообщение skip'а
+        # остаётся читаемым, тест не роняется.
         text=True,
+        errors="replace",
         check=False,
     )
     if completed.returncode != 0:

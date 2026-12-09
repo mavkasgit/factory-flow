@@ -26,6 +26,17 @@ class DailyPlanNotFound(Exception):
     """The daily plan or requested membership does not exist."""
 
 
+def _is_closed(tasks: list[WorkTask]) -> bool:
+    """Закрытый план — все его задания в терминальном статусе.
+
+    Пустой план открыт: его только что создали, закрывать нечего. То же
+    правило считает дашборд загрузки (`get_plant_overview`) — там оно
+    выражено SQL-агрегатом, но опирается на тот же набор статусов
+    (`CLOSED_WORK_TASK_STATUSES`), поэтому расходиться по статусам не может.
+    """
+    return bool(tasks) and all(task.status in TERMINAL_TASK_STATUSES for task in tasks)
+
+
 async def _task_progress(db: AsyncSession, tasks: list[WorkTask]) -> dict[int, int]:
     if not tasks:
         return {}
@@ -105,6 +116,7 @@ async def list_plans_for_section(db: AsyncSession, section_id: int) -> list[dict
             "created_by": plan.created_by,
             "item_count": len(by_plan.get(plan.id, [])),
             "progress_percent": round(sum(progress.get(task.id, 0) for task in by_plan.get(plan.id, [])) / len(by_plan[plan.id])) if by_plan.get(plan.id) else 0,
+            "is_closed": _is_closed(by_plan.get(plan.id, [])),
         }
         for plan in plans
     ]
@@ -158,6 +170,7 @@ async def create_plan(
         "created_by": plan.created_by,
         "item_count": len(tasks),
         "progress_percent": round(sum(progress.values()) / len(tasks)) if tasks else 0,
+        "is_closed": _is_closed(tasks),
     }
 
 

@@ -1,10 +1,5 @@
 {
   "steps": {
-    "codegraph-age": {
-      "proven_at": "2026-11-03",
-      "note": "индекс отброшен в 2000-й год; без --strict шаг только предупреждает",
-      "how": "npm run prove-checks -- --heavy (полный прогон)"
-    },
     "labels-check": {
       "proven_at": "2026-11-03",
       "note": "сгенерированный файл правится руками — сверка обязана покраснеть",
@@ -46,9 +41,9 @@
       "how": "npm run prove-checks -- --heavy (полный прогон)"
     },
     "registry": {
-      "proven_at": "2026-11-03",
+      "proven_at": "2026-11-20",
       "note": "сгенерированный тулчейн поправили руками — сверка с реестром обязана покраснеть",
-      "how": "npm run prove-checks -- --heavy (полный прогон)"
+      "how": "npm run prove-checks -- --only=docs-lint,registry"
     },
     "docs-links": {
       "proven_at": "2026-11-03",
@@ -124,12 +119,47 @@
       "proven_at": "2026-11-18",
       "note": "статический импорт страницы и её элемент в роутере возвращают раздел в начальный пакет — порог обязан покраснеть (#364)",
       "how": "npm run prove-checks -- --only=ci-lint,osv-allowlist,frontend-build"
+    },
+    "docs-lint": {
+      "proven_at": "2026-11-20",
+      "note": "новый Markdown с fence без языка: rumdl отдаёт MD040 и exit 1",
+      "how": "npm run prove-checks -- --only=docs-lint,registry"
+    },
+    "typos": {
+      "proven_at": "2026-12-01",
+      "note": "новый файл с латинской опечаткой: typos печатает её и отдаёт exit 2 (#520)",
+      "how": "npm run prove-checks -- --only=typos"
+    },
+    "catalog-register": {
+      "proven_at": "2026-12-02",
+      "note": "генератор снова пишет размер из имени артикула",
+      "how": "npm run prove-checks -- --only=catalog-register,catalog-reviews --record"
+    },
+    "catalog-reviews": {
+      "proven_at": "2026-12-02",
+      "note": "теги карточек разошлись с кнопками фильтра — проверка рендера краснеет",
+      "how": "npm run prove-checks -- --only=catalog-register,catalog-reviews --record"
     }
   },
   "exempt": {
-    "alembic-drift": "локально не запускается (накатывает миграции на dev-БД живого стенда); способность падать показана в CI migrations.yml",
-    "e2e-smoke": "берёт слот семафора и свой стенд; отдельный ярус gate:e2e, красные ходы — в истории прогонов frontend/e2e",
-    "test-hygiene": "сам шаг возвращает 0 при находках (report-only, T-0012) — краснеть не на чем; блокирует ruff F401, см. пробник шага ruff"
+    "alembic-drift": {
+      "reason": "локально накатывает миграции на dev-БД живого стенда владельца — доказательство испортило бы рабочую базу, а не показало отказ",
+      "becomes_possible": "когда появится клон стенда (#379): шаг накатывает миграции на клон, и `gate --only=alembic-drift` становится обычным шагом гейта с падающим пробником (разошедшийся head в ветке миграций)",
+      "reviewed": "2026-11-20",
+      "expires": "2027-05-01"
+    },
+    "e2e-smoke": {
+      "reason": "берёт слот машинного семафора и поднимает свой стенд (Postgres :5441, backend, frontend) — прогон доказательства занимает машину и блокирует соседние агенты",
+      "becomes_possible": "когда стенд e2e можно поднять без слота (выделенный раннер или последовательный прогон по расписанию): пробник вносит падающий спек и гоняет `gate --only=e2e-smoke --strict`",
+      "reviewed": "2026-11-20",
+      "expires": "2027-05-01"
+    },
+    "test-hygiene": {
+      "reason": "сам шаг возвращает 0 при находках (report-only по решению владельца, T-0012) — краснеть ему не на чем, блокирующую часть ловит ruff F401",
+      "becomes_possible": "когда report-only снимается и шаг отдаёт ненулевой код на находке: тогда пробник вносит мёртвый импорт в тест и требует красного выхода именно от test-hygiene",
+      "reviewed": "2026-11-20",
+      "expires": "2027-05-01"
+    }
   },
-  "updated": "2026-11-18"
+  "updated": "2026-12-02"
 }

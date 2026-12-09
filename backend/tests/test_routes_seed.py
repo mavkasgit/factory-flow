@@ -18,7 +18,13 @@ from app.models.production_plan import (
 )
 from app.models.release_batch import ReleaseBatch, ReleaseBatchPosition
 from app.models.rework_task import ReworkTask
-from app.models.route import RouteRuleProfile, RouteSelectionRule, SectionOperation
+from app.models.route import (
+    ProductionRoute,
+    RouteRuleProfile,
+    RouteSelectionRule,
+    RouteStage,
+    SectionOperation,
+)
 from app.models.section import Section
 from app.models.transfer import Transfer
 from app.models.work_task import WorkTask
@@ -31,6 +37,7 @@ from app.seeds.selection_rules import SELECTION_RULES
 from app.services.route_selection import select_route_for_payload
 from app.stock.models import StockBalance, StockTransaction
 from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
 
 
 def _declared_rule_codes() -> set[str]:
@@ -227,6 +234,58 @@ async def test_seed_lands_the_declared_sawing_and_packing_operations(client, ses
 
     rule_codes = await _seeded_rule_codes(session)
     assert rule_codes >= SAWING_LENGTH_RULES | PACKING_ROUTE_RULES | PACKING_TYPE_RULES
+
+
+@pytest.mark.asyncio
+async def test_seed_lands_lamination_dynamic_route_in_profile_order(client, session) -> None:
+    """#499: динамический маршрут ``dynamic_lamination_plan`` — 8 этапов.
+
+    Порядок этапов — порядок ``route_sections`` профиля: сверло после
+    ламинации, затем пила, упаковка и складская цепочка.
+    """
+    await _seed_default_sections(session)
+    assert (await client.post("/api/routes-seed")).status_code == 201
+
+    profile = await session.scalar(
+        select(RouteRuleProfile).where(RouteRuleProfile.code == "lamination_plan")
+    )
+    assert profile is not None, "профиль lamination_plan не засеян"
+
+    route = await session.scalar(
+        select(ProductionRoute).where(ProductionRoute.code == "dynamic_lamination_plan")
+    )
+    assert route is not None, "динамический маршрут dynamic_lamination_plan не создан"
+    assert route.name == "Dynamic: План ламинации"
+    assert route.is_active is True
+
+    stages = (await session.execute(
+        select(RouteStage)
+        .where(RouteStage.route_id == route.id)
+        .order_by(RouteStage.sequence)
+        .options(
+            selectinload(RouteStage.section),
+            selectinload(RouteStage.storage_section),
+        )
+    )).scalars().all()
+
+    expected_sections = [
+        "RAW_STOCK",
+        "LAMINATION",
+        "DRILLING",
+        "SAWING",
+        "PACKING",
+        "FINISHED_STOCK",
+        "SHIPMENT",
+        "SHIPPED",
+    ]
+    assert list(profile.route_sections) == expected_sections
+    assert len(stages) == 8
+
+    actual_sections = [
+        (stage.section.code if stage.section_id is not None else stage.storage_section.code)
+        for stage in stages
+    ]
+    assert actual_sections == expected_sections
 
 
 @pytest.mark.asyncio

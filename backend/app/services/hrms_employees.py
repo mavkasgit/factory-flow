@@ -20,6 +20,7 @@ from app.schemas.employees import (
     SyncDiffOut,
     SyncPreviewOut,
 )
+from app.services import column_values
 
 
 class HrmsSyncError(Exception):
@@ -214,18 +215,17 @@ _SORT_NULLS_LAST_FIELDS = ("tab_number", "position", "department")
 _SORT_DEFAULT = SortClause("name", "asc")
 
 
-async def list_employees(
-    db: AsyncSession,
+def _apply_employee_filters(
+    stmt,
     *,
-    limit: int = 50,
-    offset: int = 0,
     search: str | None = None,
-    sort: str | None = None,
     department: str | None = None,
-) -> tuple[list[HrmsEmployee], int, datetime | None]:
-    """List cached employees with pagination, search, sort, department filter."""
-    stmt = select(HrmsEmployee)
+):
+    """Фильтры списка сотрудников — один раз на список и справочник значений.
 
+    Справочник обязан учитывать ровно те же фильтры, что и строки: иначе
+    выбранное в поповере значение не сузит таблицу.
+    """
     if department:
         stmt = stmt.where(HrmsEmployee.department.ilike(f"%{department}%"))
 
@@ -240,6 +240,22 @@ async def list_employees(
                 cast(HrmsEmployee.hrms_id, String).ilike(search_like),
             )
         )
+    return stmt
+
+
+async def list_employees(
+    db: AsyncSession,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+    search: str | None = None,
+    sort: str | None = None,
+    department: str | None = None,
+) -> tuple[list[HrmsEmployee], int, datetime | None]:
+    """List cached employees with pagination, search, sort, department filter."""
+    stmt = _apply_employee_filters(
+        select(HrmsEmployee), search=search, department=department
+    )
 
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total = (await db.execute(count_stmt)).scalar() or 0
@@ -263,3 +279,52 @@ async def list_employees(
     synced_at = await db.scalar(select(func.max(HrmsEmployee.synced_at)))
 
     return employees, total, synced_at
+
+
+# ─── Справочник значений колонки (#540) ──────────────────────────────
+#
+# Попапер фильтра заполнялся из загруженной страницы, поэтому подразделение с
+# соседней страницы выглядело несуществующим. Значения берутся из того же
+# источника, что и строки, но без пагинации и без фильтра самой колонки.
+#
+# Колонка здесь одна — «Подразделение»: только её сервер фильтрует
+# (`list_employees` принимает `department`). Остальные четыре поля списка
+# сортируются, но фильтра не имеют (ADR-0038 §4), попапера у них нет, и
+# справочник для них был бы мёртвым списком.
+_COLUMN_VALUE_EXPRESSIONS: dict[str, object] = {
+    # Пустое подразделение печатается «—» (`cellValue: department ?? "—"`),
+    # и в списке это значение, а не отсутствие строки.
+    "department": func.coalesce(HrmsEmployee.department, "—"),
+}
+
+#: Колонки, для которых сервер отдаёт справочник значений. Выводится из
+#: таблицы выражений: объявить колонку и не резолвить её нельзя.
+EMPLOYEE_COLUMN_VALUE_FIELDS = frozenset(_COLUMN_VALUE_EXPRESSIONS)
+
+
+async def get_employee_column_values(
+    db: AsyncSession,
+    *,
+    column: str,
+    limit: int,
+    search: str | None = None,
+    department: str | None = None,
+) -> dict:
+    """Справочник значений колонки списка сотрудников под фильтрами списка.
+
+    ``department`` — фильтр самой колонки, поэтому он снимается: выбранное
+    значение не должно схлопывать список до себя.
+    """
+    expression = _COLUMN_VALUE_EXPRESSIONS.get(column)
+    if expression is None:
+        raise column_values.UnknownColumnValueField(
+            f"колонка {column!r} не отдаёт справочник значений"
+        )
+    stmt = _apply_employee_filters(select(HrmsEmployee), search=search, department=None)
+    return await column_values.get_column_values(
+        db,
+        stmt=stmt,
+        value_expr=expression,
+        limit=limit,
+    )
+

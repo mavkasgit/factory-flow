@@ -40,6 +40,9 @@ function getSnapshotPairQuantity(payload: Record<string, unknown>): number | nul
  * Для обычных профилей источник — ``quantity_per_hanger``.
  */
 export function getQtyPerHanger(task: SectionBoardTask): number | null {
+  // Маршрут без анодирования — подвеса нет вовсе (ADR-0085): payload-норма
+  // и снапшот пары не должны просачиваться в печать/доску.
+  if (task.route_has_anodizing === false) return null;
   const payload = task.source_payload as Record<string, unknown> | null;
   if (!payload) return null;
 

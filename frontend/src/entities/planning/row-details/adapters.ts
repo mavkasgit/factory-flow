@@ -67,6 +67,9 @@ export function adaptPlanPositionOut(pos: PlanPositionOut): RowDetailsData {
     quantityPerHanger: pos.quantity_per_hanger ?? null,
     quantityPerHangerSource: pos.quantity_per_hanger_source ?? null,
     quantityPerHangerOverridden: payload.quantity_per_hanger != null,
+    // Отсутствие поля — «маршрут неизвестен», а не «анодирования нет»:
+    // прежнее поведение (норма есть). Ложное false здесь стёрло бы норму.
+    routeHasAnodizing: pos.route_has_anodizing ?? undefined,
     productId: pos.product_id,
     originalQuantity: (payload.original_quantity as string | undefined) ?? null,
   }
@@ -93,6 +96,8 @@ export function adaptExecutionDetail(detail: ProductionPlanningRowDetail): RowDe
     productionPlanId: detail.production_plan_id,
     stages: detail.stages,
     statusHistory: detail.status_history ?? [],
+    // null/нет поля — маршрут неизвестен, а не «анодирования нет».
+    routeHasAnodizing: detail.route_has_anodizing ?? undefined,
     rawExcelRows: buildRawExcelRows(detail.raw_excel_row, detail.payload),
     currentStageSectionId: (detail as any).current_stage_section_id,
     currentStageSectionName: (detail as any).current_stage_section_name,

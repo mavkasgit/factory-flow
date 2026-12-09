@@ -72,6 +72,19 @@ export function HangerCalcTable({
 
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
+  // Раскрытые строки: несколько одновременно, ключ — идентичность строки
+  // (`product.id` / `pairId`), а не индекс: сортировка и фильтр переставляют
+  // строки, и раскрытие по индексу переехало бы на чужой артикул. Состояние
+  // живёт на экране и сбрасывается перезагрузкой (ADR-0050, поправка #532).
+  const [expandedRows, setExpandedRows] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleRow = useCallback((key: string) => {
+    setExpandedRows((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
   const {
     bindColumn,
     buildFilterPredicate,
@@ -435,7 +448,12 @@ export function HangerCalcTable({
               <tbody className="divide-y">
                 {visibleRows.map((row) =>
                   row.kind === "paired" ? (
-                    <PairedHangerRowView key={`pair-${row.pairId}`} row={row} />
+                    <PairedHangerRowView
+                      key={`pair-${row.pairId}`}
+                      row={row}
+                      expanded={expandedRows.has(`pair-${row.pairId}`)}
+                      onToggleExpanded={() => toggleRow(`pair-${row.pairId}`)}
+                    />
                   ) : (
                     <HangerCalcRowView
                       key={row.product.id}
@@ -444,6 +462,8 @@ export function HangerCalcTable({
                       readOnly={readOnly}
                       onEdit={onEdit}
                       onCommit={commitField}
+                      expanded={expandedRows.has(`product-${row.product.id}`)}
+                      onToggleExpanded={() => toggleRow(`product-${row.product.id}`)}
                     />
                   ),
                 )}

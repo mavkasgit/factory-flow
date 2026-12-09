@@ -30,6 +30,7 @@ VALIDATION_ERROR_MESSAGES: dict[str, str] = {
     "product_inactive": "Продукт неактивен",
     "product_pair_not_found": "Пара таких профилей не создана в справочнике сырья",
     "route_not_found": "Не найден маршрут для позиции",
+    "route_snapshot_stale": "Сохранённый маршрут позиции устарел: подбор дал другой — позицию нужно пересчитать",
     "no_route_candidate": "Не найден маршрут, удовлетворяющий правилам выбора",
     "route_rule_conflict": "Правила выбора маршрута конфликтуют",
     "route_contains_excluded_step": "Маршрут содержит запрещенный правилами участок",
@@ -49,12 +50,20 @@ VALIDATION_ERROR_MESSAGES: dict[str, str] = {
     "manual_route_inactive": "Ручной маршрут неактивен",
     "auto_fallback": "Маршрут скорректирован автоматически — проверьте корректность",
     "hanger_calc_zero": "Авторасчёт количества на подвес невозможен — для этой длины получается 0 штук",
-    "normal_length_not_found": "Нормальная длина из Excel не найдена в реестре длин артикула — добавьте её в карточку артикула",
+    "normal_length_not_found": "Длина из Excel не совпадает с нормальной длиной артикула",
     "route_operation_not_recognized": "Операция из файла не распознана ни одним правилом маршрута — исправьте значение в колонке «Пробивка/сверловка» или добавьте правило в профиль",
+    "color_not_set": "Цвет не заполнен — укажите код или название цвета",
+    "unknown_color": "Цвет не распознан — укажите код или название цвета ламинации из справочника",
+    "ambiguous_color": "Цвет неоднозначен — в значении найдены разные цвета, оставьте один",
+    "plan_cut_balance_overflow": "Излишек раскроя по метрам: выходы длиннее входа",
+    "cut_without_transform_stage": "Выход другой длины, а в маршруте нет резки",
 }
 
 PAIRED_PROCESSING_VALUE: str = "paired_processing"
-STANDART_PROCESSING_VALUE: str = "standart_processing"
+# Значение оставлено с опечаткой: это default колонки `processing_type`
+# (миграция 002), уже записанный в БД. Переименование — отдельная миграция
+# данных, а не правка орфографии; имя константы исправлено.
+STANDARD_PROCESSING_VALUE: str = "standart_processing"
 
 HANGER_ROUNDING_RULE: dict[str, bool | str] = {
     "enabled": True,

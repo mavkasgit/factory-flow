@@ -13,6 +13,7 @@ from app.domain.dimensions import (
     DimensionsValidationError,
     canonicalize_dimensions,
     dimensions_equal,
+    format_mm_as_meters,
     parse_length_m_to_mm,
 )
 from app.services.color_extraction import resolve_payload_color
@@ -99,6 +100,12 @@ def detect_workbook_format(content: bytes, filename: str) -> str:
     return Path(filename).suffix.lower().lstrip(".") or "unknown"
 
 
+def _template_config(column_mapping: dict[str, Any] | None) -> dict[str, Any]:
+    """Служебный блок ``_config`` шаблона: ``None``/битый — пустой конфиг."""
+    config = (column_mapping or {}).get("_config")
+    return config if isinstance(config, dict) else {}
+
+
 def _plan_resolver_mapping(column_mapping: dict[str, Any] | None) -> dict[str, Any]:
     """Resolver-конфиг плана: базовые заголовки HEADER_ALIASES + данные шаблона.
 
@@ -142,6 +149,10 @@ def parse_factory_plan_workbook(
         raise ValueError("Workbook sheet is empty")
 
     resolver_mapping = _plan_resolver_mapping(column_mapping)
+    # Спека §7: шаблон может запретить fallback цвета по наименованию
+    # (``_config.color_from_name = False`` у «Плана ламинации»). Без ключа —
+    # прежнее поведение, прямые вызовы парсера не меняются.
+    color_from_name = _template_config(column_mapping).get("color_from_name") is not False
     detected = detect_header_row(rows, resolver_mapping)
     header_index = detected if detected is not None else _find_header_row(
         rows, {k: cfg.get("header", k) for k, cfg in resolver_mapping.items() if cfg}
@@ -157,6 +168,7 @@ def parse_factory_plan_workbook(
         headers,
         column_map,
         merged_anchors,
+        color_from_name=color_from_name,
     )
     selected_rows = parse_row_selection(row_selection) if row_selection else None
     auto_included_rows: set[int] = set()
@@ -278,6 +290,8 @@ def _parse_rows(
     headers: list[str],
     column_map: dict[str, int],
     merged_anchors: dict[tuple[int, int], int] | None = None,
+    *,
+    color_from_name: bool = True,
 ) -> list[ParsedPlanRow]:
     parsed: list[ParsedPlanRow] = []
     last_full_by_sku: dict[str, dict[str, Any]] = {}
@@ -292,6 +306,7 @@ def _parse_rows(
 
     for row_number, row in enumerate(rows[header_index + 1 :], start=header_index + 2):
         raw = {key: _cell(row, index) for key, index in column_map.items()}
+        _fill_merged_name(raw, row_number, column_map, rows, merged_anchors)
         raw_columns = _raw_columns(headers, row)
         raw_columns_meta = _raw_columns_meta(headers, row)
         sku = _cell_text(raw.get("sku"))
@@ -346,6 +361,7 @@ def _parse_rows(
             raw_columns_meta,
             quantity,
             inherited,
+            color_from_name=color_from_name,
         )
 
         # Артикулы пары не склеиваются (#312): каждая строка листа — своя
@@ -357,7 +373,7 @@ def _parse_rows(
         open_group = candidate
         open_group_raws = [_jsonable(enriched)]
 
-    _check_group_balances(parsed)
+    _check_cut_balances(parsed)
     return parsed
 
 
@@ -388,6 +404,33 @@ def _merged_cell_anchors(sheet: Any) -> dict[tuple[int, int], int]:
     return anchors
 
 
+def _fill_merged_name(
+    raw: dict[str, Any],
+    row_number: int,
+    column_map: dict[str, int],
+    rows: list[list[Any]],
+    merged_anchors: dict[tuple[int, int], int],
+) -> None:
+    """Подставить «Наименование» из merged-ячейки, если строка — её продолжение.
+
+    Excel хранит значение объединённой ячейки только в левом верхнем углу, а
+    оператор видит его на всём диапазоне. В файле заказчика наименование пары
+    объединено на две строки (2616 подписана, 2604 — вторая): без подстановки
+    вторая строка получала ложный ``product_name_missing``, хотя имя у пары
+    общее и записано прямо в этом же объединении. Заполняем только имя:
+    входные ячейки merged-диапазона — признак группы (ADR-0003), и подстановка
+    их значений сломала бы сборку строк-продолжений.
+    """
+    column = column_map.get("product_name")
+    if column is None or _cell_text(raw.get("product_name")):
+        return
+    row0 = row_number - 1
+    anchor = merged_anchors.get((row0, column))
+    if anchor is None or anchor == row0:
+        return
+    raw["product_name"] = _cell(rows[anchor], column)
+
+
 def _has_own_input(raw: dict[str, Any]) -> bool:
     return bool(_cell_text(raw.get("input_quantity")) or _cell_text(raw.get("input_length")))
 
@@ -400,8 +443,6 @@ def _is_merged_continuation(
     merged_anchors: dict[tuple[int, int], int],
 ) -> bool:
     """Строка накрыта merged-диапазоном входа/артикула, якорь которого — в группе."""
-    if group.payload.get("paired_profile"):
-        return False
     if _has_own_input(raw):
         return False
     row0 = row_number - 1
@@ -431,8 +472,6 @@ def _is_adjacent_continuation(
       группы, выходы 0,9 и 1,8 — #279). Мусор в длине продолжением не делает:
       строка станет своей позицией с warning, как раньше.
     """
-    if group.payload.get("paired_profile"):
-        return False
     if not sku or sku != group.source_sku:
         return False
     if row_number != group.source_row_numbers[-1] + 1:
@@ -523,15 +562,16 @@ def _append_group_output(
     )
 
 
-def _check_group_balances(parsed: list[ParsedPlanRow]) -> None:
-    """Баланс группы: вход × длина = Σ(выход × длина) — всегда сходится точно
-    (ADR-0003). Расхождение — warning, не ошибка: импорт терпим к аномалиям
-    данных завода, решение остаётся за оператором на предпросмотре.
-    Проверяем только группы (2+ выхода): у одиночных строк входное количество
-    может быть унаследовано из контекста и не обязано биться с выходом."""
+def _check_cut_balances(parsed: list[ParsedPlanRow]) -> None:
+    """Баланс раскроя по метрам: Σ(вход × длина) = Σ(выход × длина) (ADR-0091).
+
+    Проверяются и одиночные строки, и группы. Излишек метров — ошибка строки:
+    материал не может появиться из воздуха. Недостаток — предупреждение с
+    точной разницей: план теряет материал, но блокировать импорт существующих
+    планов сразу нельзя. Строки без входа или размеров пропускаются — баланс
+    проверить нечем.
+    """
     for row in parsed:
-        if len(row.outputs) < 2:
-            continue
         if row.input_quantity is None or not row.input_dimensions:
             continue
         input_length = row.input_dimensions.get(LENGTH_MM)
@@ -550,10 +590,26 @@ def _check_group_balances(parsed: list[ParsedPlanRow]) -> None:
         if not complete:
             continue
         total_in = row.input_quantity * Decimal(str(input_length))
-        if total_in != total_out:
-            marker = f"plan_group_balance_mismatch:in={total_in.normalize()}mm,out={total_out.normalize()}mm"
-            if marker not in row.warnings:
-                row.warnings.append(marker)
+        if total_in == total_out:
+            continue
+        if total_out > total_in:
+            overflow_marker = (
+                "plan_cut_balance_overflow:"
+                f"вход {format_mm_as_meters(total_in)} м, "
+                f"выход {format_mm_as_meters(total_out)} м "
+                f"(излишек {format_mm_as_meters(total_out - total_in)} м)"
+            )
+            if overflow_marker not in row.errors:
+                row.errors.append(overflow_marker)
+        else:
+            shortfall_marker = (
+                "plan_cut_balance_shortfall:"
+                f"вход {format_mm_as_meters(total_in)} м, "
+                f"выход {format_mm_as_meters(total_out)} м "
+                f"(недостаёт {format_mm_as_meters(total_in - total_out)} м)"
+            )
+            if shortfall_marker not in row.warnings:
+                row.warnings.append(shortfall_marker)
 
 
 def _inherit_same_sku_context(raw: dict[str, Any], previous: dict[str, Any] | None) -> tuple[dict[str, Any], bool]:
@@ -585,11 +641,14 @@ def _make_plan_row(
     raw_columns_meta: list[dict[str, Any]],
     quantity: Decimal,
     inherited: bool,
+    *,
+    color_from_name: bool = True,
 ) -> ParsedPlanRow:
     component = _component_from_raw(row_number, raw)
     raw_operation = _cell_text(raw.get("operation")) or None
     raw_output_kind = _cell_text(raw.get("output_kind")) or None
     product_name = _cell_text(raw.get("product_name")) or None
+    raw_color = _cell_text(raw.get("color")) or None
     # Габариты операции (ADR-0003): Excel-метры → мм через доменный парсер.
     input_quantity = _decimal_or_none(raw.get("input_quantity"))
     input_dims, input_length_warning = _parse_length_cell(raw.get("input_length"))
@@ -612,7 +671,7 @@ def _make_plan_row(
         "row_numbers": [row_number],
         "components": [component],
         "source_name": product_name,
-        "color": resolve_payload_color(_cell_text(raw.get("color")) or None, product_name),
+        "color": resolve_payload_color(raw_color, product_name if color_from_name else None),
         "input_length": _decimal_to_str(_decimal_or_none(raw.get("input_length"))),
         "operation": raw_operation,
         "operation_code": None,

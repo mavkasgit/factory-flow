@@ -46,9 +46,55 @@ describe("FullscreenPhoto", () => {
     const overlay = container.firstElementChild as HTMLElement;
 
     fireEvent.click(screen.getByTitle("Приблизить (+)"));
+
     expect(container.querySelector("img")?.style.transform).toMatch(/scale\(1\.5\)$/);
 
     fireEvent.doubleClick(overlay);
     expect(container.querySelector("img")?.style.transform).toMatch(/scale\(1\)$/);
+  });
+
+  it("не перехватывает правый клик — открывается меню браузера", () => {
+    const { container } = render(<FullscreenPhoto src="/photo.jpg" alt="Фото" onClose={() => {}} />);
+
+    // fireEvent возвращает false, если кто-то вызвал preventDefault.
+    expect(fireEvent.contextMenu(container.firstElementChild as HTMLElement)).toBe(true);
+  });
+
+  it("открывает фото в новой вкладке", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    render(<FullscreenPhoto src="/photo.jpg" alt="Фото" onClose={() => {}} />);
+
+    fireEvent.click(screen.getByTitle("Открыть в новой вкладке"));
+
+    expect(open).toHaveBeenCalledWith("/photo.jpg", "_blank", "noopener,noreferrer");
+  });
+
+  it("без Clipboard API кнопки копирования нет — остаются правый клик и новая вкладка", () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    try {
+      render(<FullscreenPhoto src="/photo.jpg" alt="Фото" onClose={() => {}} />);
+
+      expect(screen.queryByTitle("Копировать фото")).toBeNull();
+      expect(screen.getByTitle("Открыть в новой вкладке")).toBeTruthy();
+      expect(screen.getByTitle("Скачать фото")).toBeTruthy();
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+    }
+  });
+
+  it("с Clipboard API кнопка копирования показывается", () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { write: vi.fn().mockResolvedValue(undefined) },
+    });
+    try {
+      render(<FullscreenPhoto src="/photo.jpg" alt="Фото" onClose={() => {}} />);
+
+      expect(screen.getByTitle("Копировать фото")).toBeTruthy();
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+    }
   });
 });

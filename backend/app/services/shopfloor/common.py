@@ -42,6 +42,29 @@ def format_quantity(value: Decimal | float | str) -> str:
     return format(normalized, "f").replace(".", ",")
 
 
+def format_quantity_json(value: Decimal | float | str | None) -> str:
+    """Каноническое количество для JSON: точка, без хвостовых нулей.
+
+    ``Decimal("100.000")`` → ``"100"``, ``Decimal("0.500")`` → ``"0.5"``,
+    ``None`` → ``"0"``. Один формат на все API-строки количества: дробная
+    точность не теряется, а шкала БД (``Numeric(..., 3)``) не протекает в
+    ответ.
+    """
+    if value is None:
+        return "0"
+    quantity = _to_decimal(value)
+    if quantity == quantity.to_integral_value():
+        return str(quantity.to_integral_value())
+    text = format(quantity, "f")
+    # Срезаем хвостовые нули дробной части; точка остаётся только если после
+    # неё есть значимые цифры. Знак «-» без цифр — это ноль.
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+        if not text or text == "-":
+            text = "0"
+    return text
+
+
 async def get_section_name(db: AsyncSession, section_id: int | None) -> str:
     """Название участка для текстов отказов; ``None``/нет строки → «неизвестный участок»."""
     if section_id is None:

@@ -35,6 +35,7 @@ ADMIN_ONLY = frozenset({UserRole.admin})
 #: без записи, снятый или ослабленный гейт) валит прогон.
 EXPECTED_GUARDS: dict[tuple[str, str], frozenset[UserRole]] = {
     ("GET", "/api/backups"): ADMIN_ONLY,
+    ("GET", "/api/backups/column-values"): ADMIN_ONLY,
     ("POST", "/api/backups"): ADMIN_ONLY,
     ("POST", "/api/backups/jobs"): ADMIN_ONLY,
     ("GET", "/api/backups/jobs/{job_id}"): ADMIN_ONLY,
@@ -146,7 +147,7 @@ async def test_admin_passes_backups_gate(
 
     listing = await client.get("/api/backups", headers=headers)
     assert listing.status_code == 200, listing.text
-    assert listing.json() == {"items": [], "total": 0, "limit": 50, "offset": 0}
+    assert listing.json() == {"items": [], "total": 0, "limit": 200, "offset": 0}
 
     config = await client.get("/api/backups/config", headers=headers)
     assert config.status_code == 200, config.text
