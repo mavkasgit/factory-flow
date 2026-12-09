@@ -22,7 +22,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "./popover"
-import * as L from "lucide-react"
+import { Loader2 } from "lucide-react"
+import { LUCIDE_ICONS } from "./lucide-icons"
 
 const COLOR_PRESETS = [
   "#065F46", "#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6",
@@ -67,7 +68,7 @@ function LetterSh({ className, style }: { className?: string; style?: React.CSSP
   )
 }
 
-const LUCIDE = L as unknown as Record<string, React.ComponentType<{ className?: string; style?: React.CSSProperties }>>
+const LUCIDE = LUCIDE_ICONS
 const CUSTOM_ICONS: Record<string, React.ComponentType<{ className?: string; style?: React.CSSProperties }>> = {
   LetterO,
   LetterSh,
@@ -714,7 +715,7 @@ export function EntityDialog({
               <Button onClick={handleSave} disabled={isSaving}>
                 {isSaving ? (
                   <>
-                    <L.Loader2 className="mr-2 size-4 animate-spin" />
+                    <Loader2 className="mr-2 size-4 animate-spin" />
                     Сохранение...
                   </>
                 ) : (
