@@ -65,14 +65,14 @@
       "name": "Ruff",
       "repo": "astral-sh/ruff",
       "category": "linter",
-      "version": "0.17.4",
+      "version": "0.17.6",
       "pinned_in": "backend/requirements-dev.txt",
       "runs_at": [
         "gate",
         "ci"
       ],
       "blocking": true,
-      "last_reviewed": "2026-11-19",
+      "last_reviewed": "2026-12-09",
       "rationale": "Единственный линтер backend; после #377 пин живёт в requirements-dev.txt, workflow лишь устанавливает его."
     },
     {
@@ -137,13 +137,13 @@
       "name": "coverage.py",
       "repo": "coveragepy/coveragepy",
       "category": "coverage",
-      "version": "7.17.2",
+      "version": "7.18.0",
       "pinned_in": "backend/requirements-dev.txt",
       "runs_at": [
         "ci"
       ],
       "blocking": true,
-      "last_reviewed": "2026-11-09",
+      "last_reviewed": "2026-12-09",
       "rationale": "Порог coverage --fail-under=73 краснеет только в CI, но версия часть замера: бейзлайн снят именно на 7.16.2."
     },
     {
@@ -261,14 +261,14 @@
       "name": "pytest-asyncio",
       "repo": "pytest-dev/pytest-asyncio",
       "category": "test-runner",
-      "version": "1.4.1.post1",
+      "version": "1.5.0",
       "pinned_in": "backend/requirements-dev.txt",
       "runs_at": [
         "gate",
         "ci"
       ],
       "blocking": true,
-      "last_reviewed": "2026-11-09",
+      "last_reviewed": "2026-12-09",
       "rationale": "Все async-тесты backend идут через него; версия закреплена в dev-слое."
     },
     {
@@ -276,13 +276,13 @@
       "name": "pytest-testmon",
       "repo": "tarpas/pytest-testmon",
       "category": "test-runner",
-      "version": "2.3.0",
+      "version": "2.4.1",
       "pinned_in": "backend/requirements-dev.txt",
       "runs_at": [
         "manual"
       ],
       "blocking": false,
-      "last_reviewed": "2026-11-09",
+      "last_reviewed": "2026-12-09",
       "rationale": "Только test:pytest:mon (--testmon); в гейте и CI не участвует."
     },
     {

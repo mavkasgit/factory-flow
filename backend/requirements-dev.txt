@@ -1,8 +1,8 @@
 # Dev-инструменты backend (#377): чем проверяем, а не на чём крутится приложение.
 #
 # Почему отдельный файл. До #377 версии инструментов жили только в телах
-# workflow: `pip install ruff==0.17.4` — `.github/workflows/ruff.yml:45`,
-# `pip install coverage==7.17.2` — `.github/workflows/backend-tests.yml:73`
+# workflow: `pip install ruff==0.17.6` — `.github/workflows/ruff.yml:45`,
+# `pip install coverage==7.18.0` — `.github/workflows/backend-tests.yml:73`
 # (решение #245 Q21: «отдельным pip install, requirements/Docker не трогаем»).
 # Локально у этих версий не было источника: `ruff` из PATH и `ruff` из CI могли
 # разойтись, а «какой версией снят ноль находок» был видно только из CI. Теперь
@@ -36,10 +36,10 @@
 
 -r requirements.txt
 
-# Линтер backend. Пин совпадает с `ruff.yml` (`pip install ruff==0.17.4`):
+# Линтер backend. Пин совпадает с `ruff.yml` (`pip install ruff==0.17.6`):
 # на 0.16.9 снят ноль находок и посчитан скоуп `ruff.toml`, на другой версии
 # «красный/зелёный» может разойтись с CI.
-ruff==0.17.4
+ruff==0.17.6
 
 # Pillow — перекодирование фото в `scripts/sync-ekranchik.py`: в «Экранчике»
 # имена всегда `*.jpg`, а прод-хранилище KTM отдаёт и PNG. Без Pillow синк
@@ -54,13 +54,13 @@ pypdfium2==5.15.2
 # `coverage report --fail-under=73`). Пин = решётка #245 Q21: бейзлайн 73%
 # снят именно на 7.16.2 (docs/night/BASELINE.md), поэтому версия — часть
 # замера, а не деталь окружения.
-coverage==7.17.2
+coverage==7.18.0
 
 # Тестовый раннер и плагины. В `requirements.txt` они объявлены нижними
 # границами; здесь закреплены те версии, на которых снят канон pytest
 # (`backend/tests/AGENTS.md`), потому что от них зависит и дефолт `--dist
 # loadfile`, и `-p no:pytest-testmon` в CI.
 pytest==9.2.0
-pytest-asyncio==1.4.1.post1
+pytest-asyncio==1.5.0
 pytest-xdist==3.8.0
-pytest-testmon==2.3.0
+pytest-testmon==2.4.1
