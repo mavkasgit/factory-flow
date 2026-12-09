@@ -24,7 +24,7 @@
 | id | чем | закреплено где | версия | где исполняется | блокирует | последний обзор |
 | --- | --- | --- | --- | --- | --- | --- |
 | `action-checkout` | actions/checkout (actions/checkout) | `.github/workflows` | `@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1` | ci | да | 2026-11-18 |
-| `action-setup-node` | actions/setup-node (actions/setup-node) | `.github/workflows` | `@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0` | ci | да | 2026-11-18 |
+| `action-setup-node` | actions/setup-node (actions/setup-node) | `.github/workflows` | `@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0` | ci | да | 2026-11-18 |
 | `action-setup-python` | actions/setup-python (actions/setup-python) | `.github/workflows` | `@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0` | ci | да | 2026-11-18 |
 | `action-upload-artifact` | actions/upload-artifact (actions/upload-artifact) | `.github/workflows` | `@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2` | ci | нет | 2026-11-18 |
 | `ajv` | Ajv (ajv-validator/ajv) | `package.json` | `^8.20.0` | gate, ci | да | 2026-11-03 |
