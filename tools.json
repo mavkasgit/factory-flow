@@ -321,13 +321,13 @@
       "name": "concurrently",
       "repo": "open-cli-tools/concurrently",
       "category": "dev-tool",
-      "version": "^10.0.7",
+      "version": "^10.1.0",
       "pinned_in": "package.json",
       "runs_at": [
         "manual"
       ],
       "blocking": false,
-      "last_reviewed": "2026-11-09",
+      "last_reviewed": "2026-12-09",
       "rationale": "npm run dev поднимает стек тремя процессами; к проверкам отношения не имеет.",
       "npm_package": "concurrently"
     },
@@ -366,14 +366,14 @@
       "name": "Lefthook",
       "repo": "evilmartians/lefthook",
       "category": "hook",
-      "version": "2.2.2",
+      "version": "^2.2.4",
       "pinned_in": "package.json",
       "runs_at": [
         "commit",
         "push"
       ],
       "blocking": true,
-      "last_reviewed": "2026-11-03",
+      "last_reviewed": "2026-12-09",
       "rationale": "Хуки по staged-файлам: ответ до коммита. Ничего нового не проверяет — каждый command уже живёт в gate и CI, поэтому отсутствие хуков не делает дерево менее проверенным (docs/quality/hooks.md).",
       "npm_package": "lefthook"
     },

@@ -30,11 +30,11 @@
 | `ajv` | Ajv (ajv-validator/ajv) | `package.json` | `^8.20.0` | gate, ci | да | 2026-11-03 |
 | `alembic` | Alembic (sqlalchemy-org/alembic) | `backend/requirements.txt` | `>=1.13.0` | ci, manual | да | 2026-11-03 |
 | `commitlint` | commitlint (conventional-changelog/commitlint) | `mise.toml` | `21.2.4` | commit | да | 2026-11-20 |
-| `concurrently` | concurrently (open-cli-tools/concurrently) | `package.json` | `^10.0.7` | manual | нет | 2026-11-09 |
+| `concurrently` | concurrently (open-cli-tools/concurrently) | `package.json` | `^10.1.0` | manual | нет | 2026-12-09 |
 | `coverage` | coverage.py (coveragepy/coveragepy) | `backend/requirements-dev.txt` | `7.17.2` | ci | да | 2026-11-09 |
 | `eslint` | ESLint (eslint/eslint) | `frontend/package.json` | `^9.39.5` | gate, ci | да | 2026-11-03 |
 | `jactionlint` | jactionlint (jdx/jactionlint) | `mise.toml` | `2.4.0` | gate, ci | да | 2026-11-18 |
-| `lefthook` | Lefthook (evilmartians/lefthook) | `package.json` | `2.2.2` | commit, push | да | 2026-11-03 |
+| `lefthook` | Lefthook (evilmartians/lefthook) | `package.json` | `^2.2.4` | commit, push | да | 2026-12-09 |
 | `mise` | mise-en-place (jdx/mise) | `mise.toml` | `2026.10.12` | manual | нет | 2026-11-03 |
 | `node` | Node.js (nodejs/node) | `mise.toml` | `26.13.0` | gate, ci | да | 2026-11-09 |
 | `npm` | npm (npm/cli) | `package.json` | `>=11` | gate, ci | да | 2026-11-09 |
