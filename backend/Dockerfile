@@ -1,4 +1,4 @@
-FROM python:3.14-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 # Ревизия для `npm run prod:status`: её передаёт `scripts/prod-up.mjs`
 # через `build.args` (OCI-метка, канон provenance).

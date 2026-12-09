@@ -168,14 +168,14 @@
       "name": "ESLint",
       "repo": "eslint/eslint",
       "category": "linter",
-      "version": "^9.39.5",
+      "version": "^10.16.0",
       "pinned_in": "frontend/package.json",
       "runs_at": [
         "gate",
         "ci"
       ],
       "blocking": true,
-      "last_reviewed": "2026-11-03",
+      "last_reviewed": "2026-12-09",
       "rationale": "Вместе с eslint-plugin-boundaries держит правила FSD; без него границы feature режутся молча.",
       "npm_package": "eslint"
     },
@@ -200,13 +200,13 @@
       "name": "@vitest/coverage-v8",
       "repo": "vitest-dev/vitest",
       "category": "coverage",
-      "version": "^5.1.0",
+      "version": "^5.1.2",
       "pinned_in": "frontend/package.json",
       "runs_at": [
         "ci"
       ],
       "blocking": false,
-      "last_reviewed": "2026-11-09",
+      "last_reviewed": "2026-12-09",
       "rationale": "report-only: порога coverage у frontend пока нет — блокировать нечего.",
       "npm_package": "@vitest/coverage-v8"
     },
@@ -215,14 +215,14 @@
       "name": "Playwright",
       "repo": "microsoft/playwright",
       "category": "e2e",
-      "version": "^1.65.0",
+      "version": "^1.65.2",
       "pinned_in": "frontend/package.json",
       "runs_at": [
         "gate",
         "ci"
       ],
       "blocking": true,
-      "last_reviewed": "2026-11-09",
+      "last_reviewed": "2026-12-09",
       "rationale": "E2E-канон; отдельный ярус gate:e2e, потому что прогон берёт слот семафора и свой клон БД.",
       "npm_package": "@playwright/test"
     },
@@ -321,13 +321,13 @@
       "name": "concurrently",
       "repo": "open-cli-tools/concurrently",
       "category": "dev-tool",
-      "version": "^10.0.7",
+      "version": "^10.1.0",
       "pinned_in": "package.json",
       "runs_at": [
         "manual"
       ],
       "blocking": false,
-      "last_reviewed": "2026-11-09",
+      "last_reviewed": "2026-12-09",
       "rationale": "npm run dev поднимает стек тремя процессами; к проверкам отношения не имеет.",
       "npm_package": "concurrently"
     },
@@ -366,14 +366,14 @@
       "name": "Lefthook",
       "repo": "evilmartians/lefthook",
       "category": "hook",
-      "version": "2.2.2",
+      "version": "^2.2.4",
       "pinned_in": "package.json",
       "runs_at": [
         "commit",
         "push"
       ],
       "blocking": true,
-      "last_reviewed": "2026-11-03",
+      "last_reviewed": "2026-12-09",
       "rationale": "Хуки по staged-файлам: ответ до коммита. Ничего нового не проверяет — каждый command уже живёт в gate и CI, поэтому отсутствие хуков не делает дерево менее проверенным (docs/quality/hooks.md).",
       "npm_package": "lefthook"
     },
@@ -396,7 +396,7 @@
       "name": "actions/setup-node",
       "repo": "actions/setup-node",
       "category": "ci-action",
-      "version": "@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0",
+      "version": "@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0",
       "pinned_in": ".github/workflows",
       "runs_at": [
         "ci"

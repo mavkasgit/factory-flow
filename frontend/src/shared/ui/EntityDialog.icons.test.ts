@@ -14,6 +14,7 @@
 import { describe, expect, it } from "vitest"
 import * as L from "lucide-react"
 import EntityDialogSource from "./EntityDialog.tsx?raw"
+import { LUCIDE_ICONS } from "./lucide-icons"
 
 const CUSTOM_ICON_NAMES = ["LetterO", "LetterSh"]
 
@@ -63,6 +64,13 @@ describe("сквозной контур иконок (backend → renderIcon →
   it("все имена пикера ICON_LIST резолвятся", () => {
     const missing = [...picker].filter((n) => !resolves(n))
     expect(missing, "иконки пикера без резолва").toEqual([])
+  })
+
+  it("каждая lucide-иконка пикера есть в явной карте", () => {
+    const missing = [...picker].filter(
+      (n) => !CUSTOM_ICON_NAMES.includes(n) && !(n in LUCIDE_ICONS),
+    )
+    expect(missing, "иконки ICON_LIST без записи в lucide-icons.ts").toEqual([])
   })
 
   it("пикер покрывает все backend-имена (нет потерянных при сохранении)", () => {
