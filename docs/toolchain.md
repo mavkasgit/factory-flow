@@ -32,14 +32,14 @@
 | `commitlint` | commitlint (conventional-changelog/commitlint) | `mise.toml` | `21.2.4` | commit | да | 2026-11-20 |
 | `concurrently` | concurrently (open-cli-tools/concurrently) | `package.json` | `^10.0.7` | manual | нет | 2026-11-09 |
 | `coverage` | coverage.py (coveragepy/coveragepy) | `backend/requirements-dev.txt` | `7.17.2` | ci | да | 2026-11-09 |
-| `eslint` | ESLint (eslint/eslint) | `frontend/package.json` | `^9.39.5` | gate, ci | да | 2026-11-03 |
+| `eslint` | ESLint (eslint/eslint) | `frontend/package.json` | `^10.16.0` | gate, ci | да | 2026-12-09 |
 | `jactionlint` | jactionlint (jdx/jactionlint) | `mise.toml` | `2.4.0` | gate, ci | да | 2026-11-18 |
 | `lefthook` | Lefthook (evilmartians/lefthook) | `package.json` | `2.2.2` | commit, push | да | 2026-11-03 |
 | `mise` | mise-en-place (jdx/mise) | `mise.toml` | `2026.10.12` | manual | нет | 2026-11-03 |
 | `node` | Node.js (nodejs/node) | `mise.toml` | `26.13.0` | gate, ci | да | 2026-11-09 |
 | `npm` | npm (npm/cli) | `package.json` | `>=11` | gate, ci | да | 2026-11-09 |
 | `osv-scanner` | osv-scanner (google/osv-scanner) | `mise.toml` | `2.7.0` | ci | нет | 2026-11-18 |
-| `playwright` | Playwright (microsoft/playwright) | `frontend/package.json` | `^1.65.0` | gate, ci | да | 2026-11-09 |
+| `playwright` | Playwright (microsoft/playwright) | `frontend/package.json` | `^1.65.2` | gate, ci | да | 2026-12-09 |
 | `postgres` | PostgreSQL (postgres/postgres) | `infra/compose` | `15-alpine` | gate, ci, manual | да | 2026-11-03 |
 | `pytest` | pytest (pytest-dev/pytest) | `backend/requirements-dev.txt` | `9.2.0` | gate, ci | да | 2026-11-09 |
 | `pytest-asyncio` | pytest-asyncio (pytest-dev/pytest-asyncio) | `backend/requirements-dev.txt` | `1.4.1.post1` | gate, ci | да | 2026-11-09 |
@@ -51,5 +51,5 @@
 | `typescript` | TypeScript (microsoft/TypeScript) | `frontend/package.json` | `^5.9.3` | commit, gate, ci | да | 2026-11-09 |
 | `typos` | typos (crate-ci/typos) | `mise.toml` | `1.52.0` | gate | да | 2026-12-01 |
 | `vitest` | Vitest (vitest-dev/vitest) | `frontend/package.json` | `^5.1.0` | gate, ci | да | 2026-11-09 |
-| `vitest-coverage-v8` | @vitest/coverage-v8 (vitest-dev/vitest) | `frontend/package.json` | `^5.1.0` | ci | нет | 2026-11-09 |
+| `vitest-coverage-v8` | @vitest/coverage-v8 (vitest-dev/vitest) | `frontend/package.json` | `^5.1.2` | ci | нет | 2026-12-09 |
 <!-- tools:end -->
