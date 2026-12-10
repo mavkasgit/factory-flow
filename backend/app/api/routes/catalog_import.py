@@ -56,7 +56,7 @@ from app.services.hanger_quantity_calc import (
 )
 from app.services.import_normalization import sku_loose, sku_loose_sql
 from app.services.photo_copy import copy_photo_if_changed
-from app.services.photo_slots import safe_sku_token
+from app.services.photo_slots import PhotoKind, photo_slot_name
 from app.services.position_route_snapshot import refresh_product_route_snapshots
 
 router = APIRouter(prefix="/catalog-import", tags=["catalog-import"])
@@ -82,6 +82,28 @@ def _normalize_photo_path(path: str | None) -> str | None:
         return None
     normalized = path.replace("\\", "/")
     return normalized
+
+
+async def _store_zip_photo(
+    product_id: int, sku: str, kind: PhotoKind, source: Path | None
+) -> str | None:
+    """Скопировать фото из архива ZIP в слот ``<safe sku>_<id>_<kind>.jpg``.
+
+    `product_id` в имени обязателен: артикулы из ZIP могут различаться только
+    символом, который санитайзер заменяет на ``_`` (``Ш-15,6*8,8*6`` и
+    ``Ш-15,6_8,8_6``), и без id они писали бы в один файл.
+    """
+    if source is None:
+        return None
+    destination = Path(settings.PRODUCT_PHOTO_DIR) / photo_slot_name(
+        sku, product_id, kind, "jpg"
+    )
+    # #404: неизменённое фото не перезаписываем — его mtime/версия остаются
+    # прежними, кэш не сбрасывается. Чтение файлов уводим из event loop.
+    await asyncio.to_thread(copy_photo_if_changed, source, destination)
+    return _normalize_photo_path(
+        str(destination.relative_to(Path(settings.PRODUCT_PHOTO_DIR).parent))
+    )
 
 
 def _zip_should_update_length(product: Product, length: float | None) -> bool:
@@ -158,9 +180,9 @@ async def import_catalog_from_zip(
         updated = 0
         skipped = 0
         errors = []
-        # Новые продукты + их длина — строки product_lengths заводятся
-        # после flush, когда известен product.id.
-        new_products: list[tuple[Product, float | None]] = []
+        # Новые продукты + их длина и исходники фото: строки product_lengths и
+        # имена слотов заводятся после flush, когда известен product.id.
+        new_products: list[tuple[Product, float | None, dict[PhotoKind, Path]]] = []
 
         for row in rows:
             sku, qty, length, notes, photo_thumb, photo_full = row
@@ -174,37 +196,31 @@ async def import_catalog_from_zip(
                 continue
 
             # Prepare photo paths
+            photo_sources: dict[PhotoKind, Path] = {}
+            if photo_thumb:
+                src_thumb = images_dir / Path(photo_thumb).name
+                if src_thumb.exists():
+                    photo_sources["thumb"] = src_thumb
+            if photo_full:
+                src_full = images_dir / Path(photo_full).name
+                if src_full.exists():
+                    photo_sources["full"] = src_full
+
             new_thumb = None
             new_full = None
-            try:
-                if photo_thumb:
-                    src_thumb = images_dir / Path(photo_thumb).name
-                    if src_thumb.exists():
-                        dst_thumb = photo_dir / f"{safe_sku_token(sku)}_thumb.jpg"
-                        # #404: неизменённое фото не перезаписываем — его
-                        # mtime/версия остаются прежними, кэш не сбрасывается.
-                        # filecmp/copy2 читают файлы — уводим из event loop.
-                        await asyncio.to_thread(
-                            copy_photo_if_changed, src_thumb, dst_thumb
-                        )
-                        new_thumb = _normalize_photo_path(
-                            str(dst_thumb.relative_to(Path(settings.PRODUCT_PHOTO_DIR).parent))
-                        )
-                if photo_full:
-                    src_full = images_dir / Path(photo_full).name
-                    if src_full.exists():
-                        dst_full = photo_dir / f"{safe_sku_token(sku)}_full.jpg"
-                        await asyncio.to_thread(
-                            copy_photo_if_changed, src_full, dst_full
-                        )
-                        new_full = _normalize_photo_path(
-                            str(dst_full.relative_to(Path(settings.PRODUCT_PHOTO_DIR).parent))
-                        )
-            except (OSError, ValueError) as e:
-                # Копирование фото — best-effort: `copy_photo_if_changed`
-                # бросает `OSError` (нет файла/прав), `relative_to` —
-                # `ValueError`. Строка импорта не должна падать из-за фото.
-                errors.append(f"{sku}: photo copy failed - {e}")
+            if existing:
+                try:
+                    new_thumb = await _store_zip_photo(
+                        existing.id, existing.sku, "thumb", photo_sources.get("thumb")
+                    )
+                    new_full = await _store_zip_photo(
+                        existing.id, existing.sku, "full", photo_sources.get("full")
+                    )
+                except (OSError, ValueError) as e:
+                    # Копирование фото — best-effort: `copy_photo_if_changed`
+                    # бросает `OSError` (нет файла/прав), `relative_to` —
+                    # `ValueError`. Строка импорта не должна падать из-за фото.
+                    errors.append(f"{sku}: photo copy failed - {e}")
 
             if existing:
                 # Update existing
@@ -261,14 +277,24 @@ async def import_catalog_from_zip(
                     is_catalog_item=True,
                 )
                 db.add(product)
-                new_products.append((product, length))
+                new_products.append((product, length, photo_sources))
                 imported += 1
 
-        # id новых продуктов нужен для строк длин — flush после цикла.
+        # id новых продуктов нужен для строк длин и имён слотов фото — flush
+        # после цикла: имя слота содержит product_id и не может быть угадано.
         await db.flush()
-        for product, length in new_products:
+        for product, length, photo_sources in new_products:
             if length is not None:
                 db.add(ProductLength(product_id=product.id, length_mm=length, is_primary=True))
+            try:
+                product.photo_thumb = await _store_zip_photo(
+                    product.id, product.sku, "thumb", photo_sources.get("thumb")
+                )
+                product.photo_full = await _store_zip_photo(
+                    product.id, product.sku, "full", photo_sources.get("full")
+                )
+            except (OSError, ValueError) as e:
+                errors.append(f"{product.sku}: photo copy failed - {e}")
         await db.commit()
 
     return {

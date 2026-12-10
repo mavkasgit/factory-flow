@@ -23,13 +23,12 @@
    `#461-aliases-1c`, `#462-changesets`. `<label>` одинаков для каталога, имён
    снимков и `meta.json`.
 2. Каталог артефактов — `<KTM_BACKUP_ROOT>/changesets/<label>/` и для dev, и
-   для prod. Дефолт `KTM_BACKUP_ROOT` —
-   `C:\Users\LogoPrint\VibeCoding\_backups\ktm2000`, то есть на хосте
-   `C:\Users\LogoPrint\VibeCoding\_backups\ktm2000\changesets\<label>\`; путь
+   для prod. Дефолт корня — в [`docs/deployment.md`](../deployment.md); путь
    переопределяется переменной окружения. `data/backups/` — легаси: старые
    артефакты оттуда читаются, новые туда не пишутся.
 3. В shell метку берите в кавычки: `#` иначе начинает комментарий —
-   `mkdir "C:\Users\LogoPrint\VibeCoding\_backups\ktm2000\changesets\#462-changesets"`.
+   PowerShell `mkdir "$env:KTM_BACKUP_ROOT\changesets\#462-changesets"`,
+   bash `mkdir -p "$KTM_BACKUP_ROOT/changesets/#462-changesets"`.
 
 ## 1. До изменения
 
@@ -115,9 +114,10 @@
 
 `docs/catalog/ktm-profile-register.json` — не отчёт «как выглядел каталог», а
 логический дамп каталога в git. Из него восстанавливаются артикулы, длины,
-размеры, атрибуты, флаги обработки и пары (таблицы `products`,
+размеры, атрибуты, флаги обработки, пары, состав и слоты изображений
+(`drawing_full`/`visual_origin` входят в отпечаток) — таблицы `products`,
 `product_lengths`, `product_dimensions`, `product_processing_flags`,
-`product_pairs`, `product_compositions`); планы, задания и остатки он не
+`product_pairs`, `product_compositions`; планы, задания и остатки он не
 трогает. Это важно после сноса `data/`: реестр остаётся единственным полным
 источником каталога, а не отчётом о нём.
 
@@ -140,11 +140,12 @@ python scripts/restore-catalog-from-register.py --emit-sql catalog-restore.sql
 отстала от реестра»; round-trip доказывает обратное направление — реестр
 поднимает БД.
 
-Фото — отдельная известная дыра: 25 файлов из реестра отсутствуют в
-`assets/catalog-photos/` после инцидента. Отчёт (не падение сборки):
+Фото — проверяемый инвариант: каждое фото реестра обязано лежать в
+`assets/catalog-photos/` (единственная копия в git; `data/` переживает не всё).
+Шаг гейта `catalog-photos` краснеет на нехватке; вручную —
 
 ```bash
-node scripts/check-catalog-photos.mjs
+node scripts/check-catalog-photos.mjs --strict
 ```
 
 ## Шаблон `meta.json`

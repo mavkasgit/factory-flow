@@ -127,7 +127,8 @@ ADR 0013 `ekranchik-modern/docs/adr/0013-color-dictionary-owner.md` и
 чтобы на нём работать; при `--apply` они всё равно заменяются прод-данными.
 
 Перед восстановлением скрипт снимает снапшот dev-БД
-(`data/backups/snapshots/pre-sync-<дата>.sql`). Вернуть прежнее состояние:
+(`<KTM_BACKUP_ROOT>/snapshots/pre-sync-<дата>.sql`, корень — `scripts/backup_root.py`).
+Вернуть прежнее состояние:
 
 ```bash
 npm run db:snapshot -- restore pre-sync-20261104-105622

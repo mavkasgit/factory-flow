@@ -151,6 +151,32 @@ test("GIT_DIR из-под хука не помечает чужое дерево
   }
 });
 
+test("data/ — junction на чужое дерево: красной строкой, а не «ок» (инцидент 2026-12-10)", () => {
+  const root = scratchRoot([".env.dev", ".env.test", ".env.e2e"]);
+  const shared = scratchRoot([]);
+  const link = join(root, "data");
+  try {
+    symlinkSync(shared, link, process.platform === "win32" ? "junction" : "dir");
+    const out = run(root);
+    const line = out.checks.find((c) => c.name === "data/ (junction)");
+    assert.ok(line, `строки про data нет: ${out.checks.map((c) => c.name).join(", ")}`);
+    assert.equal(line.state, "нет");
+    assert.match(line.detail, /worktree remove --force/);
+    assert.ok(
+      out.blockers.some((b) => b.startsWith("data/ (junction):")),
+      "junction на data обязан быть блокером: иначе снос worktree снова унесёт БД",
+    );
+  } finally {
+    try {
+      rmdirSync(link);
+    } catch {
+      /* ссылки уже нет */
+    }
+    rmSync(root, { recursive: true, force: true });
+    rmSync(shared, { recursive: true, force: true });
+  }
+});
+
 test("общие node_modules — красной строкой именно они, а не «есть» (#530)", () => {
   const root = scratchRoot([".env.dev", ".env.test", ".env.e2e"]);
   const shared = scratchRoot([]);

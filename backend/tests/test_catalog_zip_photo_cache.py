@@ -13,6 +13,7 @@ from pathlib import Path
 
 from app.core.config import settings
 from app.models.product import Product
+from app.services.photo_slots import photo_slot_name
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,12 +56,13 @@ async def test_zip_reimport_keeps_version_of_unchanged_photo(
     client: AsyncClient, session: AsyncSession, tmp_path: Path
 ) -> None:
     sku = "ЮП-ZIP-PHOTO"
-    stored = Path(settings.PRODUCT_PHOTO_DIR) / f"{sku}_full.jpg"
 
     await _upload(client, _zip_with_photo(tmp_path, sku, b"same-photo"))
     product_id = await session.scalar(select(Product.id).where(Product.sku == sku))
     assert product_id is not None
+    stored = Path(settings.PRODUCT_PHOTO_DIR) / photo_slot_name(sku, product_id, "full", "jpg")
     first = (await client.get(f"/api/products/{product_id}")).json()
+    assert first["photo_full"] == f"products/{stored.name}"
     first_mtime = stored.stat().st_mtime_ns
 
     await _upload(client, _zip_with_photo(tmp_path, sku, b"same-photo"))

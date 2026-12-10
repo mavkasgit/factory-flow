@@ -29,7 +29,7 @@ sku,verdict,confidence,note,evidence,cells_2024
 У2020,no_better,high,Минимальный контур уголка ГОСТ 20×20; общая ячейка 1515/2020/2525/3030 заменена.,candidates/У2020_full.jpg; sheets/_sheet-7.jpg,
 У2525,no_better,high,Минимальный контур уголка ГОСТ 25×25; кадр «в углу» заменён.,candidates/У2525_full.jpg; candidates/У2525_thumb.jpg; sheets/_sheet-7.jpg,
 У3030,no_better,high,Минимальный контур уголка ГОСТ 30×30; общая ячейка заменена.,candidates/У3030_full.jpg; sheets/_sheet-7.jpg,
-"Ш-15,6*8,8*6",upgrade_full,high,Та же П/Ш-ячейка 2025 резче; thumb Ш-сечения верный.,"candidates/Ш-15,6_8,8_full.jpg; sheets/_sheet-8.jpg",
+"Ш-15,6*8,8*6",upgrade_full,high,Та же П/Ш-ячейка 2025 резче; thumb Ш-сечения верный.,"candidates/Ш-15,6_8,8_6_full.jpg; sheets/_sheet-8.jpg",
 ЮП-3035,upgrade_thumb,high,"Чертёж 597x843 с печатным периметром — лучший источник; алиас ALS-1103 имеет другой периметр 94,71.",candidates/ЮП-3035_thumb.jpg; sheets/_sheet-8.jpg; drawings:РП/ЮП-3035.pdf,
 ЮП-3077,no_better,high,"Чертёж 1237x873 читается, периметр подтверждён; фото лучше нет.","sources проверены, замены нет; drawings:РП/ЮП-3077.pdf",
 ЮП-3094,no_better,high,"Чертёж 1235x875 читается, периметр подтверждён; фото лучше нет.","sources проверены, замены нет; drawings:РП/ЮП-3094.pdf",

@@ -37,7 +37,7 @@
 * **dev-стенд** — БД целиком и storage (``products`` + ``imports``). Dev по
   определению копия прода, поэтому переносится всё, а не только каталог:
   «изменилось в проде — поменяли и в dev». Перед восстановлением БД скрипт
-  снимает снапшот (``data/backups/snapshots/pre-sync-<дата>.sql``), который
+  снимает снапшот (``<KTM_BACKUP_ROOT>/snapshots/pre-sync-<дата>.sql``), который
   возвращается штатным ``npm run db:snapshot -- restore <имя>``.
 
 Режимы:
@@ -81,6 +81,10 @@ import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+
+# Точки восстановления (`<KTM_BACKUP_ROOT>/snapshots`) — тот же модуль, что у
+# `db:snapshot`: правило «где лежат слепки» не живёт во второй копии.
+from backup_root import BACKUP_ROOT_ENV, snapshot_dir
 
 try:  # Pillow нужен для PNG/WebP: проверка размера и перекодирование в JPEG.
     from PIL import Image
@@ -1211,14 +1215,15 @@ def snapshot_dev(dev: DevTarget) -> Path:
     """Снапшот dev-БД перед переливкой — тот же артефакт, что у ``db:snapshot``.
 
     Формат и имя совпадают с ``npm run db:snapshot -- dump``: файл
-    ``data/backups/snapshots/pre-sync-<дата>.sql`` возвращается оттуда же через
-    ``npm run db:snapshot -- restore pre-sync-<дата>``.
+    ``<KTM_BACKUP_ROOT>/snapshots/pre-sync-<дата>.sql`` возвращается оттуда же
+    через ``npm run db:snapshot -- restore pre-sync-<дата>``. Корень берётся из
+    ``scripts/backup_root.py`` — второго правила «куда писать слепок» нет.
     """
-    snapshot_dir = ROOT / "data" / "backups" / "snapshots"
-    snapshot_dir.mkdir(parents=True, exist_ok=True)
+    directory = snapshot_dir()
+    directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")  # noqa: DTZ005 — имя читает человек
     name = f"pre-sync-{stamp}"
-    target = snapshot_dir / f"{name}.sql"
+    target = directory / f"{name}.sql"
     result = subprocess.run(
         ["docker", "exec", dev.pg.container, "pg_dump", "-U", dev.pg.user,
          "-d", dev.pg.database, "--clean", "--if-exists", "--no-owner"],
@@ -1231,7 +1236,7 @@ def snapshot_dev(dev: DevTarget) -> Path:
             "восстановление отменено"
         )
     target.write_bytes(result.stdout)
-    (snapshot_dir / f"{name}.meta.txt").write_text(
+    (directory / f"{name}.meta.txt").write_text(
         "\n".join(
             [
                 f"name={name}",
@@ -1239,6 +1244,7 @@ def snapshot_dev(dev: DevTarget) -> Path:
                 f"created_at={datetime.now().isoformat(timespec='seconds')}",  # noqa: DTZ005
                 f"database={dev.pg.database}",
                 f"container={dev.pg.container}",
+                f"{BACKUP_ROOT_ENV}={directory.parent}",
                 "",
             ]
         ),

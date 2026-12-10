@@ -43,6 +43,7 @@ from tests.helpers.mig_db import (
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REGISTER = REPO_ROOT / "docs" / "catalog" / "ktm-profile-register.json"
+REGISTER_META = REPO_ROOT / "docs" / "catalog" / "ktm-profile-register.meta.json"
 RESTORE_SCRIPT = REPO_ROOT / "scripts" / "restore-catalog-from-register.py"
 REGISTER_SCRIPT = REPO_ROOT / "scripts" / "build-profile-register.py"
 TEST_CONTAINER = os.environ.get("KTM_TEST_CONTAINER", "ktm2000-postgres-test")
@@ -232,3 +233,102 @@ def test_build_profile_register_check_matches_register(restored_catalog: dict[st
     )
     assert result.returncode == 0, result.stderr or result.stdout
     assert document["db_fingerprint"] in result.stdout
+
+
+def test_apply_path_matches_register(tmp_path: Path) -> None:
+    """`--apply` (asyncpg-путь) поднимает реестр так же, как `--emit-sql`.
+
+    Отдельный тест нужен потому, что фильтры «чужой id / чужой артикул» и
+    обновление строк в SQL и в `apply` — разные реализации одного правила.
+    """
+    if not migration_db_reachable():
+        pytest.skip("тестовый Postgres недоступен (TEST_DATABASE_URL / localhost:5441)")
+    db_name, target_url = asyncio.run(create_migration_db())
+    try:
+        run_alembic(("upgrade", "head"), alembic_env(target_url, tmp_path))
+        asyncio.run(_seed_dimension_types(target_url))
+        module = _restore_module()
+        plan = module.build_plan(REGISTER, REGISTER_META)
+        asyncio.run(module.apply(_plain_dsn(target_url), plan))
+        rows = asyncio.run(_fetch_product_rows(target_url, module.PRODUCT_SQL))
+        assert module.fingerprint(rows) == _register()["db_fingerprint"]
+    finally:
+        asyncio.run(drop_migration_db(db_name))
+
+
+def _register_copy_with_drawing(tmp_path: Path, product_id: int) -> Path:
+    """Копия реестра с чертежом у одного артикула и честным отпечатком."""
+    module = _restore_module()
+    document = _register()
+    for product in document["products"]:
+        if int(product["id"]) == product_id:
+            product["drawing_full"] = "products/probe_drawing.png"
+            product["visual_origin"] = "own"
+    meta = json.loads((REPO_ROOT / "docs" / "catalog" / "ktm-profile-register.meta.json").read_text(encoding="utf-8"))
+    overrides = meta.get("alias_overrides") or {}
+    rows = [
+        module.raw_row(product, set((overrides.get(product["sku"]) or {}).get("add") or []))
+        for product in document["products"]
+    ]
+    document["db_fingerprint"] = module.fingerprint(rows)
+    target = tmp_path / "register-with-drawing.json"
+    target.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    return target
+
+
+async def _seed_dependent_state(url: str, product_id: int) -> None:
+    conn = await asyncpg.connect(_plain_dsn(url))
+    try:
+        # Строка вне каталога: `TRUNCATE ... CASCADE` снёс бы её вместе с products.
+        await conn.execute(
+            "INSERT INTO product_1c_codes (product_id, code, source)"
+            " VALUES ($1, 'PROBE-RESTORE', 'probe') ON CONFLICT (code) DO NOTHING",
+            product_id,
+        )
+    finally:
+        await conn.close()
+
+
+async def _dependent_state(url: str, product_id: int) -> tuple[int, str | None, str | None]:
+    conn = await asyncpg.connect(_plain_dsn(url))
+    try:
+        row = await conn.fetchrow(
+            "SELECT (SELECT count(*) FROM product_1c_codes"
+            "  WHERE product_id = $1 AND code = 'PROBE-RESTORE') AS probe,"
+            " drawing_full, visual_origin FROM products WHERE id = $1",
+            product_id,
+        )
+    finally:
+        await conn.close()
+    assert row is not None
+    return int(row["probe"]), row["drawing_full"], row["visual_origin"]
+
+
+def test_restore_keeps_dependents_and_carries_drawing_slots(
+    restored_catalog: dict[str, str], tmp_path: Path
+) -> None:
+    """Ломает ровно два бага: `TRUNCATE ... CASCADE` и потерю `drawing_full`.
+
+    Тест последний в модуле: он меняет строку каталога в общей БД фикстуры,
+    поэтому отпечаток из соседних тестов должен быть снят до него.
+    """
+    url = restored_catalog["target_url"]
+    product_id = int(_register()["products"][0]["id"])
+    sql_path = tmp_path / "catalog-drawing.sql"
+    emitted = _run_restore(
+        [
+            "--register",
+            str(_register_copy_with_drawing(tmp_path, product_id)),
+            "--emit-sql",
+            str(sql_path),
+        ]
+    )
+    assert emitted.returncode == 0, emitted.stderr or emitted.stdout
+
+    asyncio.run(_seed_dependent_state(url, product_id))
+    asyncio.run(_apply_sql(url, sql_path.read_text(encoding="utf-8")))
+
+    probe, drawing, origin = asyncio.run(_dependent_state(url, product_id))
+    assert probe == 1, "строка product_1c_codes исчезла — это CASCADE, а не каталог"
+    assert drawing == "products/probe_drawing.png"
+    assert origin == "own"

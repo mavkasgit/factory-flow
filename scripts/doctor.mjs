@@ -14,6 +14,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveBackupRoot } from "./backup-root.mjs";
 import { inspectDependency } from "./worktree-deps-core.mjs";
 
 const SELF = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -117,9 +118,10 @@ for (const envFile of [".env.dev", ".env.test", ".env.e2e"]) {
 //     лежать вне репозитория и вне data/. Инцидент 2026-12-10: `git worktree
 //     remove --force` через junction снёс data целиком вместе с
 //     data/backups/snapshots — предохранитель внутри зоны поражения не спасает.
-const DEFAULT_BACKUP_ROOT = "C:\\Users\\LogoPrint\\VibeCoding\\_backups\\ktm2000";
+//     Дефолт и разбор KTM_BACKUP_ROOT — scripts/backup-root.mjs (та же пара с
+//     Python-скриптами).
 const backupRootRaw = (process.env.KTM_BACKUP_ROOT || "").trim();
-const backupRoot = backupRootRaw ? resolve(ROOT, backupRootRaw) : resolve(DEFAULT_BACKUP_ROOT);
+const backupRoot = resolveBackupRoot(ROOT);
 const insidePath = (child, parent) => {
   const rel = relative(parent, child);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
@@ -140,6 +142,23 @@ if (insidePath(backupRoot, dataDir)) {
   );
 } else {
   add("корень бэкапов", "ок", `${backupRoot} (${backupRootOrigin})`);
+}
+
+// 3c. `data/` — не ссылка на чужое дерево. Именно так 2026-12-10 пропали
+//     БД и storage-prod: `data` в worktree был junction'ом на основное дерево,
+//     а `git worktree remove --force` удалил содержимое цели. node_modules
+//     проверяется выше по той же причине.
+const dataDependency = inspectDependency({ root: ROOT, dir: dataDir });
+if (dataDependency.state === "shared") {
+  add(
+    "data/ (junction)",
+    "нет",
+    `data — ссылка на ${dataDependency.target} вне ${ROOT}: git worktree remove --force удалит содержимое цели (инцидент 2026-12-10); сделай data настоящим каталогом worktree`,
+  );
+} else if (dataDependency.state === "missing") {
+  add("data/ (junction)", "ок", "каталога нет — появится при npm run dev");
+} else {
+  add("data/ (junction)", "ок", "настоящий каталог внутри worktree");
 }
 
 // 4. Postgres-инстансы должны отвечать, порты приложения — быть свободны.

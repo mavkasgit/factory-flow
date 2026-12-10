@@ -1,9 +1,10 @@
 """История артикула по артефактам change-set'ов (read-only).
 
-Собирает состояния одного артикула из `data/backups/changesets/*` в
-хронологическом порядке: до/после каждой правки, длины (нормальная/сырьевая/
-основная), коды 1С, имя и алиасы. Полные дампы БД печатаются рядом — по ним
-состояние восстанавливается, даже если построчного снимка у правки нет.
+Собирает состояния одного артикула из `<KTM_BACKUP_ROOT>/changesets/*` (и
+легаси `data/backups/changesets/*`) в хронологическом порядке: до/после каждой
+правки, длины (нормальная/сырьевая/основная), коды 1С, имя и алиасы. Полные
+дампы БД печатаются рядом — по ним состояние восстанавливается, даже если
+построчного снимка у правки нет.
 
     python scripts/article-history.py "Кр.труба 10мм"
     python scripts/article-history.py 1212
@@ -15,8 +16,23 @@ import json
 import sys
 from pathlib import Path
 
+from backup_root import resolve_backup_root
+
 ROOT = Path(__file__).resolve().parents[1]
-CHANGESETS = ROOT / "data/backups/changesets"
+#: Легаси-место артефактов: читается, но новое туда не пишется (changesets.md §0).
+LEGACY_CHANGESETS = ROOT / "data/backups/changesets"
+
+
+def changeset_dirs() -> list[Path]:
+    """Каталоги меток из внешнего корня и легаси `data/backups/changesets`."""
+    found: dict[str, Path] = {}
+    for base in (LEGACY_CHANGESETS, resolve_backup_root() / "changesets"):
+        if not base.is_dir():
+            continue
+        for directory in sorted(base.iterdir()):
+            if directory.is_dir():
+                found[directory.name] = directory
+    return [found[name] for name in sorted(found)]
 
 
 def norm(value: object) -> str:
@@ -166,7 +182,7 @@ def main() -> None:
     needle = norm(args.sku)
 
     entries = []
-    for directory in sorted(CHANGESETS.iterdir()):
+    for directory in changeset_dirs():
         if not directory.is_dir():
             continue
         meta_path = directory / "meta.json"
@@ -233,7 +249,7 @@ def main() -> None:
 
     if not found:
         print(f"Артикул {args.sku!r} не найден в построчных артефактах change-set'ов.")
-        print(f"Полные дампы: {ROOT / 'data/backups/prod'} и {ROOT / 'data/backups/snapshots'}")
+        print(f"Полные дампы: {resolve_backup_root()} (snapshots/ и changesets/<метка>/)")
         sys.exit(2)
 
 

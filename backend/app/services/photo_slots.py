@@ -14,6 +14,12 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
+#: Слот изображения артикула. Отдельный тип, чтобы `kind` не был «голой строкой»:
+#: опечатка в имени слота ломает путь в БД, а не падает.
+PhotoKind = Literal["full", "thumb", "drawing"]
+
 #: Символы, запрещённые в имени файла на Windows (и в NTFS через bind-mount).
 FILESYSTEM_UNSAFE_CHARS = frozenset('<>:"/\\|?*')
 
@@ -31,7 +37,7 @@ def safe_sku_token(sku: str) -> str:
     return token or "sku"
 
 
-def photo_slot_name(sku: str, product_id: int, kind: str, ext: str) -> str:
+def photo_slot_name(sku: str, product_id: int, kind: PhotoKind, ext: str) -> str:
     """Имя файла слота: ``<safe sku>_<id>_<kind>.<ext>``."""
     suffix = str(ext or "").lstrip(".")
     return f"{safe_sku_token(sku)}_{product_id}_{kind}.{suffix or 'jpg'}"

@@ -10,6 +10,7 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 
+from app.core.config import settings
 from app.models.product import Product, ProductLength, ProductType
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -134,6 +135,44 @@ async def test_zip_reimport_keeps_manual_length_rows(
         {"length_mm": 1800.0, "raw_length_mm": None, "is_primary": False},
         {"length_mm": 2400.0, "raw_length_mm": None, "is_primary": False},
     ]
+
+
+async def test_zip_photo_slots_include_product_id_for_star_sku(
+    client: AsyncClient, session: AsyncSession, tmp_path: Path
+) -> None:
+    """`*` и `_` дают один санитизированный токен — id обязан развести слоты."""
+    skus = ["Ш-15,6*8,8*6", "Ш-15,6_8,8_6"]
+    db_path = tmp_path / "profiles.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("DROP TABLE IF EXISTS profiles")
+    conn.execute(
+        "CREATE TABLE profiles ("
+        "name TEXT, quantity_per_hanger REAL, length REAL, notes TEXT, "
+        "photo_thumb TEXT, photo_full TEXT)"
+    )
+    conn.executemany(
+        "INSERT INTO profiles VALUES (?, 5, 2700, '', 'img.jpg', 'img.jpg')",
+        [(sku,) for sku in skus],
+    )
+    conn.commit()
+    conn.close()
+
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("profiles.db", db_path.read_bytes())
+        zf.writestr("images/img.jpg", b"same-photo")
+    await _upload(client, buf.getvalue(), tmp_path)
+
+    names = {}
+    for sku in skus:
+        product_id = await _product_id(session, sku)
+        product = await _product(client, product_id)
+        name = Path(product["photo_full"]).name
+        assert name == f"Ш-15,6_8,8_6_{product_id}_full.jpg"
+        assert (Path(settings.PRODUCT_PHOTO_DIR) / name).is_file()
+        names[sku] = name
+
+    assert names[skus[0]] != names[skus[1]]
 
 
 async def test_zip_import_updates_existing_product_on_dash_spelling(

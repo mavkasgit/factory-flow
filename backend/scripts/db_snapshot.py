@@ -3,11 +3,11 @@
 
 Слепок снимается ``pg_dump`` внутри dev-контейнера и кладётся в
 ``<KTM_BACKUP_ROOT>/snapshots`` — внешний корень точек восстановления, вне
-репозитория и вне ``data/`` (ADR-0026, поправка 2026-12-10). Дефолт —
-``C:\\Users\\LogoPrint\\VibeCoding\\_backups\\ktm2000``; переопределяется
-переменной окружения ``KTM_BACKUP_ROOT``. Внутри — полный дамп: справочники +
-оперативка, то есть ровно то состояние, которое нужно для ручного покликивания
-по «Участкам».
+репозитория и вне ``data/`` (ADR-0026, поправка 2026-12-10). Дефолт и разбор
+переменной ``KTM_BACKUP_ROOT`` живут в ``scripts/backup_root.py`` — там же их
+берёт ``sync-ekranchik.py``. Внутри — полный дамп: справочники + оперативка,
+то есть ровно то состояние, которое нужно для ручного покликивания по
+«Участкам».
 
     npm run db:snapshot -- dump demo-packing
     npm run db:snapshot -- restore demo-packing-20260926-214516
@@ -22,7 +22,6 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
@@ -31,36 +30,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.services.import_pinned import is_pinned_stored_path
 
-ROOT = Path(__file__).resolve().parents[2]
+# scripts/backup_root.py — единственный дефолт и разбор `KTM_BACKUP_ROOT`:
+# тот же модуль читает `sync-ekranchik.py`, чтобы второй писатель слепков не
+# завёл своё правило. Точки восстановления живут вне репозитория и вне `data/`:
+# инцидент 2026-12-10 сне́с `data` целиком вместе с `data/backups/snapshots`.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from backup_root import (  # noqa: F401 — DEFAULT/resolve реэкспорт для теста
+    DEFAULT_BACKUP_ROOT,
+    ROOT,
+    resolve_backup_root,
+    snapshot_dir,
+)
+
 ENV_FILE = ROOT / ".env.dev"
-BACKUP_ROOT_ENV = "KTM_BACKUP_ROOT"
-# Точки восстановления живут вне репозитория и вне `data/`. Инцидент
-# 2026-12-10: `git worktree remove --force` через junction снёс `data` целиком
-# вместе с `data/backups/snapshots`, поэтому предохранитель внутри зоны
-# поражения не считается предохранителем.
-DEFAULT_BACKUP_ROOT = Path(r"C:\Users\LogoPrint\VibeCoding\_backups\ktm2000")
 PROD_ENVS = {"prod", "production"}
 USAGE = "Использование: db_snapshot.py dump <label> | restore <name>"
-
-
-def resolve_backup_root(env: Mapping[str, str] | None = None) -> Path:
-    """Корень точек восстановления: ``KTM_BACKUP_ROOT`` или дефолт хоста.
-
-    Чистая функция: окружение приходит аргументом (или ``os.environ``), файлов
-    не трогает. Пустое значение — дефолт; относительный путь считается от корня
-    репозитория.
-    """
-    source = os.environ if env is None else env
-    raw = source.get(BACKUP_ROOT_ENV, "").strip()
-    if not raw:
-        return DEFAULT_BACKUP_ROOT
-    path = Path(raw).expanduser()
-    return path if path.is_absolute() else (ROOT / path).resolve()
-
-
-def snapshot_dir(env: Mapping[str, str] | None = None) -> Path:
-    """Каталог слепков внутри корня точек восстановления."""
-    return resolve_backup_root(env) / "snapshots"
 
 
 def _env_value(name: str, default: str = "") -> str:

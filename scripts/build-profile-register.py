@@ -160,7 +160,8 @@ def load_db() -> tuple[list[dict], list[dict]]:
         p.id, p.sku, p.code, p.name, p.type::text as type, p.unit,
         p.is_active, p.is_catalog_item, p.profile_type, p.alloy, p.color,
         p.anod_type, p.dimension_state::text as dimension_state,
-        p.aliases, p.attributes, p.photo_full, p.photo_thumb, p.source, p.notes,
+        p.aliases, p.attributes, p.photo_full, p.photo_thumb,
+        p.drawing_full, p.visual_origin, p.source, p.notes,
         coalesce((
           select json_agg(json_build_object(
             'length_mm', l.length_mm,
@@ -1034,6 +1035,8 @@ def build():
             "n_auto_by_raw": n_auto_by_raw,
             "photo_full": item.get("photo_full") or "",
             "photo_thumb": item.get("photo_thumb") or "",
+            "drawing_full": item.get("drawing_full") or "",
+            "visual_origin": item.get("visual_origin") or "",
             "photo_full_exists": full_exists,
             "photo_thumb_exists": thumb_exists,
             "photo_full_px": full_px,

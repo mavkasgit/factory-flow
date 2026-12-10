@@ -11,8 +11,14 @@
 
 **Границы.** Скрипт восстанавливает только каталог. Планы, задания, остатки,
 маршруты, импорт-историю, пользователей и прочие доменные данные он не
-трогает: их в реестре нет, и `TRUNCATE` касается только перечисленных таблиц
-каталога.
+трогает. Строки каталога не сносятся `CASCADE`-ом: дочерние таблицы каталога
+чистятся явным `DELETE`, а `products` восстанавливается upsert-ом по `id`.
+Поэтому ссылки из планов, заданий и ledger остаются, а `drawing_full` /
+`visual_origin` у уже существующих артикулов не обнуляются.
+
+Артикул, которого нет в реестре, — не «мусор»: скрипт называет его и
+останавливается, потому что удаление такого `products` утащило бы связанные
+строки. Осознанная чистка — флаг `--allow-prune`.
 
 Проверка верности — отпечаток БД из реестра (`db_fingerprint`): скрипт
 пересчитывает его ровно тем же запросом и тем же каноническим JSON, что и
@@ -54,6 +60,8 @@ NULLABLE_TEXT = (
     "anod_type",
     "photo_full",
     "photo_thumb",
+    "drawing_full",
+    "visual_origin",
     "source",
     "notes",
 )
@@ -65,7 +73,8 @@ from (
     p.id, p.sku, p.code, p.name, p.type::text as type, p.unit,
     p.is_active, p.is_catalog_item, p.profile_type, p.alloy, p.color,
     p.anod_type, p.dimension_state::text as dimension_state,
-    p.aliases, p.attributes, p.photo_full, p.photo_thumb, p.source, p.notes,
+    p.aliases, p.attributes, p.photo_full, p.photo_thumb,
+    p.drawing_full, p.visual_origin, p.source, p.notes,
     coalesce((
       select json_agg(json_build_object(
         'length_mm', l.length_mm,
@@ -101,6 +110,43 @@ from (
 ) t;
 """
 
+#: Колонки `products`, которые восстанавливаются из реестра, в порядке вставки.
+#: Второй элемент — приведение типа: одно и то же и для SQL-литералов
+#: (`--emit-sql`), и для параметров (`--apply`).
+PRODUCT_FIELDS: tuple[tuple[str, str | None], ...] = (
+    ("id", None),
+    ("sku", None),
+    ("code", None),
+    ("name", None),
+    ("type", "product_type"),
+    ("unit", None),
+    ("is_active", None),
+    ("notes", None),
+    ("profile_type", None),
+    ("alloy", None),
+    ("color", None),
+    ("anod_type", None),
+    ("photo_thumb", None),
+    ("photo_full", None),
+    ("drawing_full", None),
+    ("visual_origin", None),
+    ("source", None),
+    ("is_catalog_item", None),
+    ("dimension_state", "product_dimension_state"),
+    ("attributes", "jsonb"),
+    ("aliases", "varchar[]"),
+)
+
+#: Чистка дочерних таблиц каталога. Без `CASCADE`: `products` не сносится,
+#: поэтому связанные планы, задания и ledger не задеваются.
+CATALOG_CLEAR = (
+    "DELETE FROM product_compositions;\n"
+    "DELETE FROM product_processing_flags;\n"
+    "DELETE FROM product_dimensions;\n"
+    "DELETE FROM product_lengths;\n"
+    "DELETE FROM product_pairs;\n"
+)
+
 
 def fingerprint(rows) -> str:
     canonical = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -132,6 +178,8 @@ def raw_row(product: dict, adds: set[str]) -> dict:
         "attributes": product["attributes_json"],
         "photo_full": product["photo_full"],
         "photo_thumb": product["photo_thumb"],
+        "drawing_full": product["drawing_full"],
+        "visual_origin": product["visual_origin"],
         "source": product["source"],
         "notes": product["notes"],
         "lengths": product["lengths"],
@@ -215,43 +263,111 @@ def sql_json(value) -> str:
     return sql_literal(json.dumps(value, ensure_ascii=False)) + "::jsonb"
 
 
-def emit_sql(plan: dict) -> str:
+def product_literal(name: str, value) -> str:
+    """SQL-литерал значения колонки `products` (атрибуты — JSON, алиасы — массив)."""
+    if name == "attributes":
+        return sql_literal(json.dumps(value, ensure_ascii=False))
+    if name == "aliases":
+        return "ARRAY[" + ", ".join(sql_literal(alias) for alias in value) + "]"
+    return sql_literal(value)
+
+
+def product_param(name: str, value):
+    """Значение для параметра `asyncpg`: jsonb уходит строкой JSON."""
+    if name == "attributes":
+        return json.dumps(value, ensure_ascii=False)
+    return value
+
+
+def upsert_products_sql(row: dict) -> str:
+    """`INSERT ... ON CONFLICT (id) DO UPDATE` для одной строки реестра.
+
+    `ON CONFLICT` — вместо `TRUNCATE`: существующая строка остаётся на месте,
+    поэтому её `id` и колонки, которых нет в реестре, не теряются.
+    """
+    columns = ", ".join(name for name, _ in PRODUCT_FIELDS)
+    values = ", ".join(
+        product_literal(name, row[name]) + (f"::{cast}" if cast else "")
+        for name, cast in PRODUCT_FIELDS
+    )
+    updates = ", ".join(
+        f"{name} = EXCLUDED.{name}" for name, _ in PRODUCT_FIELDS if name != "id"
+    )
+    return (
+        f"INSERT INTO products ({columns}) OVERRIDING SYSTEM VALUE VALUES ({values})"
+        f" ON CONFLICT (id) DO UPDATE SET {updates};"
+    )
+
+
+PRODUCT_UPSERT_SQL = (
+    "INSERT INTO products ("
+    + ", ".join(name for name, _ in PRODUCT_FIELDS)
+    + ") OVERRIDING SYSTEM VALUE VALUES ("
+    + ", ".join(
+        f"${index}" + (f"::{cast}" if cast else "")
+        for index, (_, cast) in enumerate(PRODUCT_FIELDS, start=1)
+    )
+    + ") ON CONFLICT (id) DO UPDATE SET "
+    + ", ".join(
+        f"{name} = EXCLUDED.{name}" for name, _ in PRODUCT_FIELDS if name != "id"
+    )
+)
+
+
+def prune_sql(product_ids: list[int], allow_prune: bool) -> str:
+    """Убрать артикулы вне реестра — только осознанно, иначе назвать их.
+
+    `products` — единственная таблица каталога, которую нельзя просто вычистить:
+    на неё ссылаются планы, задания и ledger. Поэтому лишний артикул — остановка
+    с перечнем SKU, а не `CASCADE`.
+    """
+    listed = ", ".join(str(product_id) for product_id in product_ids)
+    if allow_prune:
+        return f"DELETE FROM products WHERE id NOT IN ({listed});"
+    return (
+        "DO $$\nDECLARE extra text;\nBEGIN\n"
+        f"  SELECT string_agg(sku, ', ' ORDER BY sku) INTO extra FROM products WHERE id NOT IN ({listed});\n"
+        "  IF extra IS NOT NULL THEN\n"
+        "    RAISE EXCEPTION 'в БД есть артикулы вне реестра: %; удалите их вручную или запустите с --allow-prune', extra;\n"
+        "  END IF;\nEND $$;"
+    )
+
+
+def mismatched_sql(plan: dict) -> list[str]:
+    """Строки, где `id` в БД занят другим артикулом, а не тем, что в реестре.
+
+    Так выглядит БД, собранная миграциями: 090 заводит карточку `1212` и получает
+    на пустой базе `id=1`, а в реестре `id=1` — другой артикул. Upsert по `id`
+    молча переписал бы карточку и оставил бы её коды 1С чужому артикулу, поэтому
+    такие строки сначала удаляются (их каталоговые дочерние строки уходят
+    каскадом, а ссылка из планов/ledger роняет удаление — это и нужно).
+    """
+    pairs = ", ".join(f"({row['id']}, {sql_literal(row['sku'])})" for row in plan["rows"])
+    join = (
+        "products p JOIN (VALUES " + pairs + ") AS r(id, sku) ON r.id = p.id"
+    )
+    mismatch = f"SELECT p.id FROM {join} WHERE p.sku <> r.sku"
+    return [
+        "-- строки с другим артикулом на том же id: удаляются перед восстановлением",
+        "DO $$\nDECLARE n int;\nBEGIN\n"
+        f"  IF EXISTS (SELECT 1 FROM {join} WHERE p.sku <> r.sku) THEN\n"
+        f"    SELECT count(*) INTO n FROM stock_import_rows WHERE product_id IN ({mismatch});\n"
+        "    IF n > 0 THEN\n"
+        "      RAISE EXCEPTION 'на id из реестра есть строки импорта остатков (%): эти артикулы уже в истории, восстановление остановлено', n;\n"
+        "    END IF;\n"
+        "  END IF;\nEND $$;",
+        f"DELETE FROM products WHERE id IN ({mismatch});",
+    ]
+
+
+def emit_sql(plan: dict, allow_prune: bool = False) -> str:
     out = ["SET client_encoding = 'UTF8';", "BEGIN;"]
-    out.append("TRUNCATE product_compositions, product_processing_flags, product_dimensions,"
-               " product_lengths, product_pairs, products RESTART IDENTITY CASCADE;")
+    out.extend(mismatched_sql(plan))
+    out.append(prune_sql([row["id"] for row in plan["rows"]], allow_prune))
+    out.append(CATALOG_CLEAR)
 
     for r in plan["rows"]:
-        aliases = "ARRAY[" + ", ".join(sql_literal(a) for a in r["aliases"]) + "]::varchar[]"
-        out.append(
-            "INSERT INTO products (id, sku, code, name, type, unit, is_active, notes, profile_type,"
-            " alloy, color, anod_type, photo_thumb, photo_full, source, is_catalog_item,"
-            " dimension_state, attributes, aliases)"
-            " OVERRIDING SYSTEM VALUE VALUES ("
-            + ", ".join(
-                [
-                    str(r["id"]),
-                    sql_literal(r["sku"]),
-                    sql_literal(r["code"]),
-                    sql_literal(r["name"]),
-                    sql_literal(r["type"]) + "::product_type",
-                    sql_literal(r["unit"]),
-                    sql_literal(r["is_active"]),
-                    sql_literal(r["notes"]),
-                    sql_literal(r["profile_type"]),
-                    sql_literal(r["alloy"]),
-                    sql_literal(r["color"]),
-                    sql_literal(r["anod_type"]),
-                    sql_literal(r["photo_thumb"]),
-                    sql_literal(r["photo_full"]),
-                    sql_literal(r["source"]),
-                    sql_literal(r["is_catalog_item"]),
-                    sql_literal(r["dimension_state"]) + "::product_dimension_state",
-                    sql_json(r["attributes"]),
-                    aliases,
-                ]
-            )
-            + ");"
-        )
+        out.append(upsert_products_sql(r))
 
     for product_id, entry in plan["lengths"]:
         out.append(
@@ -312,29 +428,59 @@ def dsn_from_env(path: Path) -> str:
     raise SystemExit(f"нет DATABASE_URL в {path}")
 
 
-async def apply(dsn: str, plan: dict) -> None:
+async def apply(dsn: str, plan: dict, allow_prune: bool = False) -> None:
     import asyncpg
 
+    ids = [row["id"] for row in plan["rows"]]
     conn = await asyncpg.connect(dsn)
     try:
+        extras = await conn.fetch(
+            "SELECT sku FROM products WHERE id <> ALL($1::bigint[]) ORDER BY sku", ids
+        )
+        if extras:
+            names = ", ".join(row["sku"] for row in extras)
+            if not allow_prune:
+                raise SystemExit(
+                    f"в БД есть артикулы вне реестра: {names}. Их удаление утащило бы "
+                    "связанные строки; удалите вручную или запустите с --allow-prune"
+                )
+            print(f"--allow-prune: удаляются артикулы вне реестра: {names}")
+
+        mismatched = await conn.fetch(
+            "SELECT p.id, p.sku FROM products p"
+            " JOIN unnest($1::bigint[], $2::varchar[]) AS r(id, sku) ON r.id = p.id"
+            " WHERE p.sku <> r.sku ORDER BY p.id",
+            ids,
+            [row["sku"] for row in plan["rows"]],
+        )
+        if mismatched:
+            import_rows = await conn.fetchval(
+                "SELECT count(*) FROM stock_import_rows WHERE product_id = ANY($1::bigint[])",
+                ids,
+            )
+            if import_rows:
+                raise SystemExit(
+                    "на id из реестра есть строки импорта остатков "
+                    f"({import_rows}) — артикулы уже в истории, восстановление остановлено"
+                )
+            print(
+                "заменяются строки с другим артикулом на том же id: "
+                + ", ".join(f"{row['id']}={row['sku']}" for row in mismatched)
+            )
         async with conn.transaction():
             await conn.execute("SET client_encoding = 'UTF8'")
-            await conn.execute(
-                "TRUNCATE product_compositions, product_processing_flags, product_dimensions,"
-                " product_lengths, product_pairs, products RESTART IDENTITY CASCADE"
-            )
+            if mismatched:
+                await conn.execute(
+                    "DELETE FROM products WHERE id = ANY($1::bigint[])",
+                    [row["id"] for row in mismatched],
+                )
+            if extras:
+                await conn.execute("DELETE FROM products WHERE id <> ALL($1::bigint[])", ids)
+            await conn.execute(CATALOG_CLEAR)
             for r in plan["rows"]:
                 await conn.execute(
-                    "INSERT INTO products (id, sku, code, name, type, unit, is_active, notes,"
-                    " profile_type, alloy, color, anod_type, photo_thumb, photo_full, source,"
-                    " is_catalog_item, dimension_state, attributes, aliases)"
-                    " OVERRIDING SYSTEM VALUE VALUES ($1,$2,$3,$4,$5::product_type,$6,$7,$8,$9,$10,"
-                    "$11,$12,$13,$14,$15,$16,$17::product_dimension_state,$18::jsonb,$19)",
-                    r["id"], r["sku"], r["code"], r["name"], r["type"], r["unit"], r["is_active"],
-                    r["notes"], r["profile_type"], r["alloy"], r["color"], r["anod_type"],
-                    r["photo_thumb"], r["photo_full"], r["source"], r["is_catalog_item"],
-                    r["dimension_state"], json.dumps(r["attributes"], ensure_ascii=False),
-                    r["aliases"],
+                    PRODUCT_UPSERT_SQL,
+                    *(product_param(name, r[name]) for name, _ in PRODUCT_FIELDS),
                 )
             for product_id, entry in plan["lengths"]:
                 await conn.execute(
@@ -396,11 +542,18 @@ def main() -> int:
     parser.add_argument("--apply", action="store_true", help="записать в БД")
     parser.add_argument("--env", type=Path, default=ROOT / ".env.dev", help="env-файл с DATABASE_URL")
     parser.add_argument("--emit-sql", type=Path, help="записать SQL-файл вместо записи в БД")
+    parser.add_argument(
+        "--allow-prune",
+        action="store_true",
+        help="удалить артикулы, которых нет в реестре (по умолчанию — остановка с перечнем)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="только отчёт")
     args = parser.parse_args()
 
     plan = build_plan(args.register, args.meta)
     rows = plan["rows"]
+    if not rows:
+        raise SystemExit("реестр пуст: восстанавливать нечего, а удалять каталог нельзя")
     local = fingerprint(rows)
     print(f"реестр: {args.register}")
     print(f"артикулов {len(rows)}, длин {len(plan['lengths'])}, размеров {len(plan['dimensions'])}")
@@ -413,11 +566,11 @@ def main() -> int:
         args.emit_sql.parent.mkdir(parents=True, exist_ok=True)
         # newline="" — иначе Windows превратит \n внутри строковых значений в \r\n
         with args.emit_sql.open("w", encoding="utf-8", newline="") as fh:
-            fh.write(emit_sql(plan))
+            fh.write(emit_sql(plan, allow_prune=args.allow_prune))
         print(f"SQL записан: {args.emit_sql}")
         return 0
     if args.apply:
-        asyncio.run(apply(dsn_from_env(args.env), plan))
+        asyncio.run(apply(dsn_from_env(args.env), plan, allow_prune=args.allow_prune))
         return 0
     print("dry-run: в БД ничего не писали; планы и задания не затрагиваются")
     return 0

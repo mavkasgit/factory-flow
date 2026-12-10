@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import subprocess
 from pathlib import Path
 
@@ -32,6 +33,19 @@ REVISION_AFTER = "093_sh_profile_star_sku"
 
 OLD_SKU = "Ш-15,6_8,8"
 NEW_SKU = "Ш-15,6*8,8*6"
+
+MIGRATION_PATH = BACKEND_DIR / "alembic" / "versions" / "093_sh_profile_star_sku.py"
+
+
+def _load_migration():
+    spec = importlib.util.spec_from_file_location("migration_093", MIGRATION_PATH)
+    assert spec and spec.loader, f"не загрузился {MIGRATION_PATH}"
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+MODULE = _load_migration()
 
 pytestmark = pytest.mark.skipif(
     not migration_db_reachable(),
@@ -189,3 +203,17 @@ async def test_migration_093_fails_loudly_on_target_collision(tmp_path: Path) ->
 
 async def _connect(target_url: str) -> asyncpg.Connection:
     return await asyncpg.connect(_dsn(target_url))
+
+
+def test_migration_file_token_matches_photo_slots_service() -> None:
+    """Копия правила в миграции не разъезжается с `safe_sku_token`.
+
+    Миграции не импортируют код приложения (он меняется, ревизия — нет), поэтому
+    правило `* -> _` там записано литералом. Тест держит копию и сервис вместе:
+    если санитайзер научится новому символу, это место покраснеет.
+    """
+    from app.services.photo_slots import safe_sku_token
+
+    assert safe_sku_token(NEW_SKU) == MODULE._NEW_FILE_TOKEN
+    assert safe_sku_token(OLD_SKU) == MODULE._OLD_FILE_TOKEN
+
