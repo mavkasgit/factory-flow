@@ -2,9 +2,12 @@
 """Снапшот dev-БД: ``dump`` — снять слепок, ``restore`` — вернуть его.
 
 Слепок снимается ``pg_dump`` внутри dev-контейнера и кладётся в
-``data/backups/snapshots`` (вне git, тем же корнем хранения, что и бэкапы
-приложения, ADR-0026). Внутри — полный дамп: справочники + оперативка, то есть
-ровно то состояние, которое нужно для ручного покликивания по «Участкам».
+``<KTM_BACKUP_ROOT>/snapshots`` — внешний корень точек восстановления, вне
+репозитория и вне ``data/`` (ADR-0026, поправка 2026-12-10). Дефолт —
+``C:\\Users\\LogoPrint\\VibeCoding\\_backups\\ktm2000``; переопределяется
+переменной окружения ``KTM_BACKUP_ROOT``. Внутри — полный дамп: справочники +
+оперативка, то есть ровно то состояние, которое нужно для ручного покликивания
+по «Участкам».
 
     npm run db:snapshot -- dump demo-packing
     npm run db:snapshot -- restore demo-packing-20260926-214516
@@ -19,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
@@ -29,9 +33,34 @@ from app.services.import_pinned import is_pinned_stored_path
 
 ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = ROOT / ".env.dev"
-SNAPSHOT_DIR = ROOT / "data" / "backups" / "snapshots"
+BACKUP_ROOT_ENV = "KTM_BACKUP_ROOT"
+# Точки восстановления живут вне репозитория и вне `data/`. Инцидент
+# 2026-12-10: `git worktree remove --force` через junction снёс `data` целиком
+# вместе с `data/backups/snapshots`, поэтому предохранитель внутри зоны
+# поражения не считается предохранителем.
+DEFAULT_BACKUP_ROOT = Path(r"C:\Users\LogoPrint\VibeCoding\_backups\ktm2000")
 PROD_ENVS = {"prod", "production"}
 USAGE = "Использование: db_snapshot.py dump <label> | restore <name>"
+
+
+def resolve_backup_root(env: Mapping[str, str] | None = None) -> Path:
+    """Корень точек восстановления: ``KTM_BACKUP_ROOT`` или дефолт хоста.
+
+    Чистая функция: окружение приходит аргументом (или ``os.environ``), файлов
+    не трогает. Пустое значение — дефолт; относительный путь считается от корня
+    репозитория.
+    """
+    source = os.environ if env is None else env
+    raw = source.get(BACKUP_ROOT_ENV, "").strip()
+    if not raw:
+        return DEFAULT_BACKUP_ROOT
+    path = Path(raw).expanduser()
+    return path if path.is_absolute() else (ROOT / path).resolve()
+
+
+def snapshot_dir(env: Mapping[str, str] | None = None) -> Path:
+    """Каталог слепков внутри корня точек восстановления."""
+    return resolve_backup_root(env) / "snapshots"
 
 
 def _env_value(name: str, default: str = "") -> str:
@@ -66,15 +95,16 @@ def _credentials() -> tuple[str, str]:
 
 
 def dump(label: str) -> Path:
-    """Снять слепок БД в `data/backups/snapshots/<label>-<timestamp>.sql`."""
+    """Снять слепок БД в ``<KTM_BACKUP_ROOT>/snapshots/<label>-<timestamp>.sql``."""
     _assert_not_production("dump")
     # Локальное время — осознанно: snapshots — dev-артефакт, имя читает человек
     # в своём поясе, файлы не сортируются по имени (порядок задаёт label).
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")  # noqa: DTZ005
     name = f"{label}-{stamp}"
     user, database = _credentials()
-    SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
-    target = SNAPSHOT_DIR / f"{name}.sql"
+    directory = snapshot_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f"{name}.sql"
     result = subprocess.run(
         [
             "docker", "exec", _container(),
@@ -87,7 +117,7 @@ def dump(label: str) -> Path:
         capture_output=True,
     )
     target.write_bytes(result.stdout)
-    (SNAPSHOT_DIR / f"{name}.meta.txt").write_text(
+    (directory / f"{name}.meta.txt").write_text(
         "\n".join(
             [
                 f"name={name}",
@@ -167,9 +197,10 @@ def _purge_wiped_import_files(before: set[str], after: set[str]) -> list[str]:
 def restore(name: str) -> None:
     """Залить слепок обратно в dev-БД (база сносится и собирается заново)."""
     _assert_not_production("restore")
-    source = SNAPSHOT_DIR / f"{name}.sql"
+    directory = snapshot_dir()
+    source = directory / f"{name}.sql"
     if not source.exists():
-        available = ", ".join(sorted(path.stem for path in SNAPSHOT_DIR.glob("*.sql"))) or "—"
+        available = ", ".join(sorted(path.stem for path in directory.glob("*.sql"))) or "—"
         raise SystemExit(f"Снапшот {name} не найден. Доступны: {available}")
     user, database = _credentials()
     # #288: до пересоздания базы — снимок записей импортов; после — сравнение.

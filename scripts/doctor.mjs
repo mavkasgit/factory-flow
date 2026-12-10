@@ -12,7 +12,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { createConnection } from "node:net";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspectDependency } from "./worktree-deps-core.mjs";
 
@@ -111,6 +111,35 @@ for (const envFile of [".env.dev", ".env.test", ".env.e2e"]) {
     state(present, "ок", "нет"),
     present ? "есть" : `${envFile} нет — в новом worktree их надо копировать из основного дерева`,
   );
+}
+
+// 3b. Корень точек восстановления: слепки dev-БД и артефакты changeset должны
+//     лежать вне репозитория и вне data/. Инцидент 2026-12-10: `git worktree
+//     remove --force` через junction снёс data целиком вместе с
+//     data/backups/snapshots — предохранитель внутри зоны поражения не спасает.
+const DEFAULT_BACKUP_ROOT = "C:\\Users\\LogoPrint\\VibeCoding\\_backups\\ktm2000";
+const backupRootRaw = (process.env.KTM_BACKUP_ROOT || "").trim();
+const backupRoot = backupRootRaw ? resolve(ROOT, backupRootRaw) : resolve(DEFAULT_BACKUP_ROOT);
+const insidePath = (child, parent) => {
+  const rel = relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+};
+const dataDir = join(ROOT, "data");
+const backupRootOrigin = backupRootRaw ? "KTM_BACKUP_ROOT" : "дефолт";
+if (insidePath(backupRoot, dataDir)) {
+  add(
+    "корень бэкапов",
+    "нет",
+    `${backupRoot} (${backupRootOrigin}) — внутри ${dataDir}: слепок погибнет вместе с data, задай KTM_BACKUP_ROOT вне репозитория`,
+  );
+} else if (insidePath(backupRoot, ROOT)) {
+  add(
+    "корень бэкапов",
+    "нет",
+    `${backupRoot} (${backupRootOrigin}) — внутри репозитория ${ROOT}: задай KTM_BACKUP_ROOT вне репозитория`,
+  );
+} else {
+  add("корень бэкапов", "ок", `${backupRoot} (${backupRootOrigin})`);
 }
 
 // 4. Postgres-инстансы должны отвечать, порты приложения — быть свободны.

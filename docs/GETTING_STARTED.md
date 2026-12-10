@@ -229,9 +229,11 @@ npm run db:snapshot -- dump demo-packing                     # снять сле
 npm run db:snapshot -- restore demo-packing-20260926-214516  # вернуть слепок
 ```
 
-Дамп кладётся в `data/backups/snapshots/` (вне git) и снимается `pg_dump` внутри
-dev-контейнера. `restore` пересобирает базу целиком, поэтому после него нужен
-повторный вход в приложение.
+Дамп кладётся в `<KTM_BACKUP_ROOT>/snapshots/` (по умолчанию
+`C:\Users\LogoPrint\VibeCoding\_backups\ktm2000\snapshots`, вне git, репозитория
+и `data/`) и снимается `pg_dump` внутри dev-контейнера. Путь переопределяется
+переменной `KTM_BACKUP_ROOT`. `restore` пересобирает базу целиком, поэтому после
+него нужен повторный вход в приложение.
 
 ### Защита от прода
 

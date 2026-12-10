@@ -86,6 +86,27 @@ test("неизвестный аргумент — красное usage и код
   assert.match(r.stderr, /неизвестный аргумент/);
 });
 
+test("KTM_BACKUP_ROOT внутри data — красной строкой именно корень бэкапов", () => {
+  const root = scratchRoot([".env.dev", ".env.test", ".env.e2e"]);
+  try {
+    const r = spawnSync(process.execPath, [DOCTOR, `--root=${root}`, "--json"], {
+      encoding: "utf8",
+      env: cleanGitEnv({ KTM_BACKUP_ROOT: join(root, "data", "backups") }),
+    });
+    const out = JSON.parse(r.stdout);
+    const line = out.checks.find((c) => c.name === "корень бэкапов");
+    assert.ok(line, `строки про корень бэкапов нет: ${out.checks.map((c) => c.name).join(", ")}`);
+    assert.equal(line.state, "нет");
+    assert.match(line.detail, /внутри .*data/);
+    assert.ok(
+      out.blockers.some((b) => b.startsWith("корень бэкапов:")),
+      "корень внутри data обязан быть блокером, а не предупреждением",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("чужой KTM_WORKTREE — красной строкой именно «своё дерево» (#354 в доке)", () => {
   const root = scratchRoot([".env.dev", ".env.test", ".env.e2e"]);
   const foreign = scratchRoot([".env.dev"]);

@@ -11,17 +11,25 @@
 `changeset` здесь — каталог артефактов приёмки (`changesets/<label>`), это не
 `plan_change_sets` импорта плана.
 
+**Почему restore point лежит снаружи.** 2026-12-10 `git worktree remove --force`
+прошёл через junction и удалил `data` целиком: БД, `data/storage-prod` и
+`data/backups/{snapshots,changesets}` исчезли одним движением. Предохранитель
+внутри зоны поражения не предохранитель, поэтому артефакты приёмки и слепки
+живут в `<KTM_BACKUP_ROOT>` — вне репозитория и вне `data/`.
+
 ## 0. Метка и каталог
 
 1. `<label> = #<тикет>-<slug>` — номер тикета и короткий латинский slug:
    `#461-aliases-1c`, `#462-changesets`. `<label>` одинаков для каталога, имён
    снимков и `meta.json`.
-2. Каталог артефактов:
-   - dev — `data/backups/changesets/<label>/` (`data/` вне git);
-   - prod — `<STORAGE_ROOT>/backups/changesets/<label>/`, то есть на хосте
-     `data/storage-prod/backups/changesets/<label>/` (bind-mount хранилища).
+2. Каталог артефактов — `<KTM_BACKUP_ROOT>/changesets/<label>/` и для dev, и
+   для prod. Дефолт `KTM_BACKUP_ROOT` —
+   `C:\Users\LogoPrint\VibeCoding\_backups\ktm2000`, то есть на хосте
+   `C:\Users\LogoPrint\VibeCoding\_backups\ktm2000\changesets\<label>\`; путь
+   переопределяется переменной окружения. `data/backups/` — легаси: старые
+   артефакты оттуда читаются, новые туда не пишутся.
 3. В shell метку берите в кавычки: `#` иначе начинает комментарий —
-   `mkdir "data/backups/changesets/#462-changesets"`.
+   `mkdir "C:\Users\LogoPrint\VibeCoding\_backups\ktm2000\changesets\#462-changesets"`.
 
 ## 1. До изменения
 
@@ -29,11 +37,15 @@
       `"status": "before"`.
 - [ ] **БД prod:** ручной бэкап в разделе «Бэкапы» → «Создать»
       (`POST /api/backups`, тип `manual`, ротацией не удаляется). Имя архива и
-      `sha256` записаны в `meta.json`.
+      `sha256` записаны в `meta.json`. Приложение кладёт архив в
+      `<STORAGE_ROOT>/backups`; restore point — копия архива в
+      `<KTM_BACKUP_ROOT>/changesets/<label>/` (там же `sha256`). Рабочая копия
+      под bind-mount не переживает `git worktree remove` и восстановлением не
+      считается.
 - [ ] **БД dev:** `npm run db:snapshot -- dump "#<тикет>-<slug>-before"`.
-      Дамп ляжет в `data/backups/snapshots/<label>-before-<stamp>.sql` (туда
-      пишет скрипт); имя файла записано в `meta.json` — `restore` берёт имя
-      именно из `snapshots/`.
+      Дамп ляжет в `<KTM_BACKUP_ROOT>/snapshots/<label>-before-<stamp>.sql`
+      (туда пишет скрипт); имя файла записано в `meta.json` — `restore` берёт
+      имя именно из `snapshots/`.
 - [ ] **Каталог** (если меняется): «Справочник сырья» → «Операции» →
       «Экспорт: скачать справочник (Excel)»
       (`GET /api/catalog-import/export-excel`) → `final_catalog_before.xlsx`
@@ -86,7 +98,7 @@
 | Что меняли | Как откатывать |
 |---|---|
 | Прод-БД (миграция, бэкфилл, массовая правка) | Восстановить ручной бэкап «до»: «Бэкапы» → «Восстановить» (`POST /api/backups/{filename}/restore`). Перед восстановлением снять ещё один бэкап текущего состояния — диагностику не теряем. |
-| Dev БД | `npm run db:snapshot -- restore "<label>-before-<stamp>"` (имя без `.sql`, файл ищется в `data/backups/snapshots/`). |
+| Dev БД | `npm run db:snapshot -- restore "<label>-before-<stamp>"` (имя без `.sql`, файл ищется в `<KTM_BACKUP_ROOT>/snapshots/`). |
 | Импорт остатков | «История импортов остатков» → «Откатить». LIFO **по складу**: откатывается только последний импорт на этом складе, у остальных кнопка заблокирована с причиной. Ручка — `POST /api/stock/import/remainders/batches/{batch_id}/rollback` с `plan_token` из preview-отката. |
 | Каталог | Повторно применить `final_catalog_before.xlsx` через `apply-excel` либо точечно поправить артикулы; `final_catalog_after.xlsx` остаётся для сверки. |
 | Миграция схемы | Восстановление бэкапа «до» (данные гарантирует бэкап, не `downgrade`); `alembic downgrade` — только когда он детерминированно возвращает и данные. |
