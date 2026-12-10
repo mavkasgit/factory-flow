@@ -16,18 +16,28 @@ const BACKEND = /^backend\//;
 const FRONTEND = /^frontend\//;
 
 /**
+ * Шаги, которым нужна живая прод-БД и storage (ADR-0078). Они не входят в
+ * pre-push: общий стенд может отсутствовать или быть пустым, и push не должен
+ * требовать обхода хука. Явная точка входа — `npm run gate:data`.
+ */
+export const DATA_STEPS = ["catalog-register", "catalog-reviews"];
+
+export function isDataStep(step) {
+  return DATA_STEPS.includes(step);
+}
+
+/**
  * `typos` входит во все три набора: он сканирует дерево целиком (0,3 с) и
  * проверяет текст, а не зону, поэтому скоуп правки для него не важен.
  */
-/** Шаги для docs-only правки: ~2 с, с прод-БД — ~8 с (реестр и обзоры каталога). */
+/** Шаги для docs-only правки: ~2 с; data-шаги вынимаются из плана отдельно. */
 export const DOCS_STEPS = [
   "docs-links",
   "docs-lint",
   "typos",
   "adr-index",
   "ci-lint",
-  "catalog-register",
-  "catalog-reviews",
+  ...DATA_STEPS,
 ];
 
 /** Шаги для backend: миграционные быстрые проверки + тесты. */
@@ -91,18 +101,21 @@ export function detectScope(files) {
 /**
  * План прогона: `steps === null` означает «полный `npm run gate`».
  * Документация, затронутая вместе с кодом, добавляет свои шаги к шагам зоны.
+ * data-шаги (прод-БД) остаются в плане отдельным списком `dataSteps`: pre-push
+ * их печатает как пропущенные, а не запускает.
  */
 export function planFor(files) {
   const changed = files.map(normalizePath).filter(Boolean);
   const scope = detectScope(changed);
-  if (scope === "full") return { scope, steps: null };
+  if (scope === "full") return { scope, steps: null, dataSteps: DATA_STEPS };
 
   const steps = new Set(scope === "docs" ? DOCS_STEPS : scope === "backend" ? BACKEND_STEPS : FRONTEND_STEPS);
   if (scope !== "docs" && changed.some((file) => DOCS.test(file))) {
     for (const step of DOCS_STEPS) steps.add(step);
   }
 
-  return { scope, steps: [...steps] };
+  const dataSteps = [...steps].filter(isDataStep);
+  return { scope, steps: [...steps].filter((step) => !isDataStep(step)), dataSteps };
 }
 
 function git(args, cwd, exec) {
@@ -155,12 +168,12 @@ export function resolvePlan({
 
   const resolvedBase = base || resolveBase({ cwd, exec });
   if (!resolvedBase) {
-    return { scope: "full", steps: null, files: [], base: null };
+    return { scope: "full", steps: null, dataSteps: DATA_STEPS, files: [], base: null };
   }
 
   const changed = listChangedFiles({ base: resolvedBase, head, cwd, exec });
   if (changed === null) {
-    return { scope: "full", steps: null, files: [], base: resolvedBase };
+    return { scope: "full", steps: null, dataSteps: DATA_STEPS, files: [], base: resolvedBase };
   }
 
   return { ...planFor(changed), files: changed, base: resolvedBase };
@@ -193,6 +206,7 @@ function main() {
   console.log(`base: ${plan.base ?? "—"}`);
   console.log(`files: ${plan.files.length}`);
   console.log(`steps: ${plan.steps === null ? "полный npm run gate" : plan.steps.join(",")}`);
+  console.log(`data: ${plan.dataSteps?.length ? plan.dataSteps.join(",") : "—"}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

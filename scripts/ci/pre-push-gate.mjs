@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { resolvePlan } from "./changed-scopes.mjs";
+import { DATA_STEPS, resolvePlan } from "./changed-scopes.mjs";
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
@@ -35,10 +35,15 @@ export function shouldSkipRefs(refs) {
   return refs.length > 0 && refs.every(isDeleteOrTag);
 }
 
-/** Аргументы `node scripts/gate.mjs` для плана. */
+/**
+ * Аргументы `node scripts/gate.mjs` для плана; data-шаги в pre-push не идут.
+ * Полный план обязан нести `--no-data`: `npm run gate` включает data, и иначе
+ * cross-scope push снова зависел бы от живого прод-стенда.
+ */
 export function buildGateArgs(plan) {
-  if (plan.steps === null) return ["scripts/gate.mjs", "--strict"];
-  return ["scripts/gate.mjs", `--only=${plan.steps.join(",")}`, "--strict"];
+  if (plan.steps === null) return ["scripts/gate.mjs", "--strict", "--no-data"];
+  const steps = plan.steps.filter((step) => !DATA_STEPS.includes(step));
+  return ["scripts/gate.mjs", `--only=${steps.join(",")}`, "--strict"];
 }
 
 function main() {
@@ -69,9 +74,22 @@ function main() {
     : filesArg
       ? "явный список файлов"
       : "база не найдена";
-  const what = plan.steps === null ? "полный npm run gate" : plan.steps.join(", ");
+  const hermeticSteps =
+    plan.steps === null ? null : plan.steps.filter((step) => !DATA_STEPS.includes(step));
+  const what = hermeticSteps === null ? "полный npm run gate" : hermeticSteps.join(", ");
   console.log(`pre-push gate: ${where}; файлов ${plan.files.length}; скоуп ${plan.scope}`);
   console.log(`pre-push gate: ${what}`);
+
+  const dataSteps = plan.dataSteps ?? [];
+  if (dataSteps.length) {
+    console.log(
+      `pre-push gate: data steps skipped: ${dataSteps.join(", ")} — not part of pre-push (npm run gate:data)`,
+    );
+  }
+  if (hermeticSteps !== null && hermeticSteps.length === 0) {
+    console.log("pre-push gate: после исключения data-шагов проверять нечего");
+    return;
+  }
 
   if (plan.files.length === 0 && plan.base) {
     console.log("pre-push gate: изменений относительно базы нет — проверки не нужны");
@@ -80,7 +98,7 @@ function main() {
 
   if (dryRun) return;
 
-  const gateArgs = buildGateArgs(plan);
+  const gateArgs = buildGateArgs({ ...plan, steps: hermeticSteps });
   const started = Date.now();
   const result = spawnSync(process.execPath, gateArgs, { cwd: ROOT, stdio: "inherit" });
   const seconds = ((Date.now() - started) / 1000).toFixed(1);

@@ -60,33 +60,43 @@ test("detectScope: пустой список -> full (fail-safe)", async () => {
   assert.equal(detectScope([]), "full");
 });
 
-test("planFor: docs -> docs-шаги", async () => {
-  const { planFor, DOCS_STEPS } = await load();
-  assert.deepEqual(planFor(["docs/quality/gates.md"]), {
-    scope: "docs",
-    steps: DOCS_STEPS,
-  });
+test("planFor: docs -> docs-шаги без data, data-шаги отдельным списком", async () => {
+  const { planFor, DOCS_STEPS, DATA_STEPS } = await load();
+  const plan = planFor(["docs/quality/gates.md"]);
+  assert.equal(plan.scope, "docs");
+  assert.deepEqual(plan.steps, DOCS_STEPS.filter((step) => !DATA_STEPS.includes(step)));
+  assert.deepEqual(plan.dataSteps, DATA_STEPS);
 });
 
-test("planFor: backend -> backend-шаги + docs при смеси", async () => {
-  const { planFor, BACKEND_STEPS, DOCS_STEPS } = await load();
+test("planFor: backend -> backend-шаги + docs при смеси, data-шаги не бегут", async () => {
+  const { planFor, BACKEND_STEPS, DOCS_STEPS, DATA_STEPS } = await load();
   const plan = planFor(["backend/app/main.py", "docs/quality/gates.md"]);
   assert.equal(plan.scope, "backend");
-  for (const step of [...BACKEND_STEPS, ...DOCS_STEPS]) {
+  for (const step of BACKEND_STEPS) {
     assert.ok(plan.steps.includes(step), step);
+  }
+  for (const step of DOCS_STEPS.filter((s) => !DATA_STEPS.includes(s))) {
+    assert.ok(plan.steps.includes(step), step);
+  }
+  for (const step of DATA_STEPS) {
+    assert.ok(!plan.steps.includes(step), `${step} не должен идти в pre-push`);
+    assert.ok(plan.dataSteps.includes(step), `${step} должен быть назван пропущенным`);
   }
 });
 
-test("planFor: frontend -> frontend-шаги", async () => {
+test("planFor: frontend -> frontend-шаги, data-шагов нет", async () => {
   const { planFor, FRONTEND_STEPS } = await load();
-  assert.deepEqual(planFor(["frontend/src/App.tsx"]).steps, FRONTEND_STEPS);
+  const plan = planFor(["frontend/src/App.tsx"]);
+  assert.deepEqual(plan.steps, FRONTEND_STEPS);
+  assert.deepEqual(plan.dataSteps, []);
 });
 
-test("planFor: full -> steps = null (полный npm run gate)", async () => {
-  const { planFor } = await load();
+test("planFor: full -> steps = null, data-шаги перечислены (полный gate их не берёт)", async () => {
+  const { planFor, DATA_STEPS } = await load();
   assert.deepEqual(planFor(["backend/app/main.py", "frontend/src/App.tsx"]), {
     scope: "full",
     steps: null,
+    dataSteps: DATA_STEPS,
   });
 });
 
@@ -104,20 +114,21 @@ test("resolvePlan: diff от base -> план", async () => {
 });
 
 test("resolvePlan: базы нет -> full", async () => {
-  const { resolvePlan } = await load();
+  const { resolvePlan, DATA_STEPS } = await load();
   const exec = () => {
     throw new Error("no ref");
   };
   assert.deepEqual(resolvePlan({ exec }), {
     scope: "full",
     steps: null,
+    dataSteps: DATA_STEPS,
     files: [],
     base: null,
   });
 });
 
 test("resolvePlan: diff упал -> full (fail-safe)", async () => {
-  const { resolvePlan } = await load();
+  const { resolvePlan, DATA_STEPS } = await load();
   const exec = (command, args) => {
     if (args[0] === "rev-parse") return "abc\n";
     throw new Error("bad diff");
@@ -125,12 +136,15 @@ test("resolvePlan: diff упал -> full (fail-safe)", async () => {
   const plan = resolvePlan({ exec });
   assert.equal(plan.scope, "full");
   assert.equal(plan.steps, null);
+  assert.deepEqual(plan.dataSteps, DATA_STEPS);
 });
 
-test("resolvePlan: явный список файлов минует git", async () => {
-  const { resolvePlan } = await load();
+test("resolvePlan: явный список docs не тащит data-шаги", async () => {
+  const { resolvePlan, DATA_STEPS } = await load();
   const plan = resolvePlan({ files: ["docs/a.md"], exec: () => {
     throw new Error("git не должен вызываться");
   } });
   assert.equal(plan.scope, "docs");
+  assert.deepEqual(plan.dataSteps, DATA_STEPS);
+  for (const step of DATA_STEPS) assert.ok(!plan.steps.includes(step), step);
 });
