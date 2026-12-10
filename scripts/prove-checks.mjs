@@ -369,6 +369,18 @@ const PROBES = [
     note: "новый локальный matchMedia вместо useMediaQuery из ReactUse",
   },
   {
+    step: "catalog-photos",
+    mutate: [
+      {
+        path: "docs/catalog/ktm-profile-register.json",
+        from: '"photo_full": "products/033_205_full.jpg"',
+        to: '"photo_full": "products/_probe357_missing.jpg"',
+      },
+    ],
+    expect: /_probe357_missing|нет в архиве|НЕТ В АРХИВЕ/i,
+    note: "реестр ссылается на файл, которого нет в архиве фото",
+  },
+  {
     step: "catalog-register",
     // Генератор снова помечает размер источником «name» — проверка обязана
     // назвать это догадкой из имени, а не измерением (GLOSSARY → «Габарит

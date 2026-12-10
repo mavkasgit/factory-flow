@@ -37,6 +37,7 @@ export const DOCS_STEPS = [
   "typos",
   "adr-index",
   "ci-lint",
+  "catalog-photos",
   ...DATA_STEPS,
 ];
 

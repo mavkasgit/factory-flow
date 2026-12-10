@@ -18,6 +18,7 @@
 | `freshness` | fast | возраст закреплений реестра: пин-файла нет — fail, пин не смотрели >180 дн. — warn | pre-push, cron freshness.yml (report-only) | только в strict и только по fail | prove-checks 2026-11-03 |
 | `docs-links` | fast | битые ссылки и карды документации | pre-commit, pre-push (docs), CI docs.yml | да | prove-checks 2026-11-03 |
 | `docs-lint` | fast | структурные дефекты Markdown: fence без языка, списки, заголовки, битые относительные ссылки (rumdl, правила — `.rumdl.toml`) | pre-push (docs), локальный гейт | да | prove-checks 2026-11-20 |
+| `catalog-photos` | fast | каждое фото из реестра каталога есть в `assets/catalog-photos` (реестр и архив — в git, БД не нужна) | pre-push (docs), локальный гейт | да | prove-checks 2026-12-10 |
 | `catalog-register` | data | реестр профилей не отстал от прод-БД (отпечаток БД и `review.json`); размер, взятый из имени артикула, — красное | `npm run gate:data` | да на мигрированной прод-БД; без стенда, пустая или немигрированная — not-checked | prove-checks 2026-12-02 |
 | `catalog-reviews` | data | обзоры каталога: разметка ↔ карточка ↔ storage, алиасы, реестр ↔ каталог, кнопки фильтров ↔ теги карточек | `npm run gate:data` | да на мигрированной прод-БД; без стенда, пустая или немигрированная — not-checked | prove-checks 2026-12-02 |
 | `typos` | fast | латинские опечатки во всём дереве (allowlist — `_typos.toml` с причиной на запись; кириллица не проверяется — словарь английский) | pre-commit, pre-push (любой скоуп), локальный гейт | да | prove-checks 2026-12-01 |
@@ -67,7 +68,7 @@ pre-push их не берут; полный `npm run gate` и `gate:e2e` вкл�
 
 | Команда | Состав | Ориентир по времени | Когда |
 |---------|--------|---------------------|-------|
-| `npm run gate:fast` | 21 герметичный шаг яруса fast | бюджет 60 с | `pre-commit` по staged-файлам; шаги fast — внутри `pre-push` по скоупу |
+| `npm run gate:fast` | 22 герметичных шага яруса fast | бюджет 60 с | `pre-commit` по staged-файлам; шаги fast — внутри `pre-push` по скоупу |
 | `npm run gate` | fast/full + tests и data-шаги (data может быть `not-checked`) | минуты | перед merge; CI — фоновый второй взгляд |
 | `npm run gate:data` | только `catalog-register` и `catalog-reviews` | секунды при живом стенде | когда нужно проверить только реестр и обзоры каталога по прод-БД |
 | `npm run gate:e2e` | полный + Playwright smoke + data-шаги | минуты плюс слот семафора | отдельно: поднимает свой стенд |
@@ -118,7 +119,7 @@ docs-links, guard-tree, typos). `pre-push`
 
 | Diff | Скоуп | Что бежит | Замер |
 |------|-------|-----------|-------|
-| `docs/**`, `**.md` | `docs` | `docs-links`, `docs-lint`, `typos`, `adr-index`, `ci-lint` | ~2 с |
+| `docs/**`, `**.md` | `docs` | `docs-links`, `docs-lint`, `typos`, `adr-index`, `ci-lint`, `catalog-photos` | ~2 с |
 | `backend/**` | `backend` | `pins`, `ruff`, `typos`, `backend-tests`, `backend-test-count`, `test-hygiene`, `labels-check`, `seeds-validate`, `profile-settings-manifest` | ~4,5 мин |
 | `frontend/**` | `frontend` | `pins`, `typos`, `frontend-types`, `frontend-types-e2e`, `frontend-lint`, `frontend-unit`, `frontend-test-count`, `frontend-build`, `reactuse-diff`, `modern-web`, `dev-deps` | ~3 мин |
 | обе зоны, `.github/**`, `scripts/**`, зависимости, неизвестный путь, нет базы | `full` | полный `npm run gate -- --strict --no-data` (data-шаги пропускаются) | ~7,6 мин |

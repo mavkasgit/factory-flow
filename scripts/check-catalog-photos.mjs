@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-// Отчёт о фото из реестра каталога, которых нет в архиве git.
+// Проверка: каждое фото из реестра каталога есть в архиве git.
 //
 // `docs/catalog/ktm-profile-register.json` хранит пути фото (`photo_full`,
-// `photo_thumb`), а байты лежат в `assets/catalog-photos/` (это единственная
-// копия в git). После инцидента с `data/` известно 25 файлов, которых в архиве
-// нет: это осознанный пробел, а не повод ронять сборку.
+// `photo_thumb`), а байты лежат в `assets/catalog-photos/` (единственная копия
+// в git). Без этой проверки реестр может ссылаться на файл, которого никто не
+// хранит: после сноса `data/` такие ссылки уже приводили к пустым карточкам.
 //
-// Команда — report-only, exit 0 даже при нехватке. Ненулевой код только у
-// сломанной конфигурации (нет реестра или каталога архива).
+// Шаг гейта `catalog-photos` зовёт `--strict` (нехватка — exit 1). Без флага
+// команда остаётся отчётом: читает, называет, но не роняет сборку.
 //
 // Использование:
 //   node scripts/check-catalog-photos.mjs
+//   node scripts/check-catalog-photos.mjs --strict
 //   node scripts/check-catalog-photos.mjs --json
 //   node scripts/check-catalog-photos.mjs --register <path> --archive <path>
 
@@ -38,6 +39,7 @@ const args = process.argv.slice(2);
 const registerPath = flagValue(args, "--register", DEFAULT_REGISTER);
 const archivePath = flagValue(args, "--archive", DEFAULT_ARCHIVE);
 const asJson = args.includes("--json");
+const strict = args.includes("--strict");
 
 let document;
 try {
@@ -92,13 +94,17 @@ if (asJson) {
   if (missing.length === 0) {
     console.log("все фото из реестра есть в архиве");
   } else {
-    console.log(
-      `нет в архиве: ${missing.length} — известный пробел после инцидента, сборку не роняет`,
-    );
+    console.log(`${strict ? "НЕТ В АРХИВЕ" : "нет в архиве"}: ${missing.length}`);
     for (const file of missing) {
       console.log(`  - ${file} (${references.get(file).join(", ")})`);
+    }
+    if (strict) {
+      console.error(
+        "catalog-photos: реестр ссылается на файл, которого нет в assets/catalog-photos; " +
+          "положи файл в архив (node scripts/catalog-photos.mjs save) или поправь путь в реестре",
+      );
     }
   }
 }
 
-process.exitCode = 0;
+process.exitCode = strict && missing.length > 0 ? 1 : 0;

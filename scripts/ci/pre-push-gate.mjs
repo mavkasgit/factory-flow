@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { DATA_STEPS, resolvePlan } from "./changed-scopes.mjs";
+import { isDataStep, resolvePlan } from "./changed-scopes.mjs";
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
@@ -42,7 +42,7 @@ export function shouldSkipRefs(refs) {
  */
 export function buildGateArgs(plan) {
   if (plan.steps === null) return ["scripts/gate.mjs", "--strict", "--no-data"];
-  const steps = plan.steps.filter((step) => !DATA_STEPS.includes(step));
+  const steps = plan.steps.filter((step) => !isDataStep(step));
   return ["scripts/gate.mjs", `--only=${steps.join(",")}`, "--strict"];
 }
 
@@ -75,7 +75,7 @@ function main() {
       ? "явный список файлов"
       : "база не найдена";
   const hermeticSteps =
-    plan.steps === null ? null : plan.steps.filter((step) => !DATA_STEPS.includes(step));
+    plan.steps === null ? null : plan.steps.filter((step) => !isDataStep(step));
   const what = hermeticSteps === null ? "полный npm run gate" : hermeticSteps.join(", ");
   console.log(`pre-push gate: ${where}; файлов ${plan.files.length}; скоуп ${plan.scope}`);
   console.log(`pre-push gate: ${what}`);

@@ -139,6 +139,11 @@
       "proven_at": "2026-12-02",
       "note": "теги карточек разошлись с кнопками фильтра — проверка рендера краснеет",
       "how": "npm run prove-checks -- --only=catalog-register,catalog-reviews --record"
+    },
+    "catalog-photos": {
+      "proven_at": "2026-12-10",
+      "note": "реестр ссылается на файл, которого нет в архиве фото",
+      "how": "npm run prove-checks -- --only=catalog-photos --record"
     }
   },
   "exempt": {
@@ -161,5 +166,5 @@
       "expires": "2027-05-01"
     }
   },
-  "updated": "2026-12-02"
+  "updated": "2026-12-10"
 }

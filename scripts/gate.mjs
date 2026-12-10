@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { DATA_STEPS } from "./ci/changed-scopes.mjs";
 import { buildStepCommand } from "./gate-command-core.js";
 import { checkProofCoverage, summarize } from "./proof-coverage-core.mjs";
 import { resolvePython } from "./python-core.js";
@@ -34,9 +35,17 @@ const GATES_SHEET = "docs/quality/gates.md";
 const PROVEN_SHEET = "docs/quality/proven-checks.json";
 const GATES_BLOCK = /<!-- gates-steps:start -->([\s\S]*?)<!-- gates-steps:end -->/;
 
-/** Прод-БД, из которой читают шаги каталога; те же имена, что в python-скриптах. */
+/** Прод-БД, из которой читают шаги каталога. Имя контейнера — из INFRA, чтобы
+ *  проба «контейнер жив» и `psql` не расходились при `KTM_PROD_CONTAINER`. */
+const PROD_CONTAINER = process.env.KTM_PROD_CONTAINER || "ktm2000-postgres-prod";
+const INFRA = {
+  "test-postgres": { container: "ktm2000-postgres-test", hint: "npm run test:db:up" },
+  "dev-postgres": { container: "ktm2000-postgres", hint: "docker compose --env-file .env.dev -f infra/compose/docker-compose.dev.yml up -d" },
+  "prod-postgres": { container: PROD_CONTAINER, hint: "docker compose --env-file .env.prod -f infra/compose/docker-compose.prod.yml up -d (прод-БД и storage живут только на dev-машине)" },
+};
+
 const PROD_DB = {
-  container: process.env.KTM_PROD_CONTAINER || "ktm2000-postgres-prod",
+  container: INFRA["prod-postgres"].container,
   user: process.env.KTM_PROD_USER || "ktm2000_user",
   database: process.env.KTM_PROD_DB || "ktm2000_prod",
 };
@@ -93,6 +102,15 @@ const STEPS = [
     tool: "rumdl",
     ci: null,
     what: " структурные дефекты Markdown (fences без языка, списки, заголовки) и битые относительные ссылки",
+  },
+  {
+    name: "catalog-photos",
+    tier: "fast",
+    // Герметично: реестр и архив фото лежат в git, БД и storage не нужны.
+    // Поэтому шаг входит и в docs-скоуп pre-push, в отличие от data-шагов.
+    command: "node scripts/check-catalog-photos.mjs --strict",
+    ci: null,
+    what: " каждое фото из реестра каталога есть в assets/catalog-photos",
   },
   {
     name: "catalog-register",
@@ -331,12 +349,6 @@ const E2E_STEP = {
   env: { CI: "" },
 };
 
-const INFRA = {
-  "test-postgres": { container: "ktm2000-postgres-test", hint: "npm run test:db:up" },
-  "dev-postgres": { container: "ktm2000-postgres", hint: "docker compose --env-file .env.dev -f infra/compose/docker-compose.dev.yml up -d" },
-  "prod-postgres": { container: "ktm2000-postgres-prod", hint: "docker compose --env-file .env.prod -f infra/compose/docker-compose.prod.yml up -d (прод-БД и storage живут только на dev-машине)" },
-};
-
 /**
  * `data` — не ярус и не следующий шаг после `full`: это класс шагов на прод-БД.
  * `fast` и pre-push его не берут; `full` и `e2e` добавляют, потому что
@@ -573,7 +585,20 @@ function checkPins() {
   return { ok: !bad.length, detail: bad.length ? bad.join("; ") : seen.join(", ") };
 }
 
-const DATA_STEPS = STEPS.filter((s) => s.tier === "data").map((s) => s.name);
+// Список data-шагов один на весь гейт — `scripts/ci/changed-scopes.mjs`:
+// pre-push, `gate:data` и ярусы `STEPS` не должны разъезжаться. Расхождение —
+// ошибка конфигурации, а не «предупреждение».
+const derivedDataSteps = STEPS.filter((s) => s.tier === "data").map((s) => s.name);
+if (derivedDataSteps.join(",") !== DATA_STEPS.join(",")) {
+  console.error(
+    `gate: data-шаги в STEPS (${derivedDataSteps.join(", ")}) разошлись со списком ` +
+      `из scripts/ci/changed-scopes.mjs (${DATA_STEPS.join(", ")}); обнови оба`,
+  );
+  process.exit(2);
+}
+
+/** Одинаковый текст «шаг пропущен» и в dry-run, и в пропущенном ярусе. */
+const DATA_SKIP_REASON = "not-checked — data steps are not part of pre-push (npm run gate:data)";
 
 /**
  * `--only` — явный выбор шага: ярус его не отсекает, иначе пробники и CI не
@@ -768,9 +793,7 @@ function main() {
     console.log(`gate --dry-run — ярус ${tier} — ${steps.length} шагов`);
     for (const step of steps) console.log(`  ${step.name} (${step.tier})`);
     for (const name of skippedData) {
-      console.log(
-        `${name.padEnd(28)} ${"      "}  not-checked — data steps are not part of pre-push (npm run gate:data)`,
-      );
+      console.log(`${name.padEnd(28)} ${"      "}  ${DATA_SKIP_REASON}`);
     }
     return 0;
   }
@@ -818,7 +841,7 @@ function main() {
           data_steps: skippedData.map((name) => ({
             name,
             status: "not-checked",
-            reason: "data steps are not part of pre-push (npm run gate:data)",
+            reason: DATA_SKIP_REASON,
           })),
           not_run: notRun,
           reconcile: reconciliation,
@@ -840,9 +863,7 @@ function main() {
       if (r.output) console.log(r.output.split("\n").map((l) => `      ${l}`).join("\n"));
     }
     for (const name of skippedData) {
-      console.log(
-        `${name.padEnd(28)} ${"      "}  not-checked — data steps are not part of pre-push (npm run gate:data)`,
-      );
+      console.log(`${name.padEnd(28)} ${"      "}  ${DATA_SKIP_REASON}`);
     }
     for (const r of notRun) {
       console.log(`${r.name.padEnd(28)} ${"      "}  not-run — ${r.reason} (${r.ci})`);
