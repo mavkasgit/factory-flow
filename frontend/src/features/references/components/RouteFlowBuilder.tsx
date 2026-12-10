@@ -46,6 +46,10 @@ import { renderIcon } from "@/shared/ui/EntityDialog";
 import { RouteFlowNode, type RouteFlowNodeData } from "./RouteFlowNode";
 import { RouteStepOperationSelect } from "./RouteStepOperationSelect";
 
+// @xyflow/react 13: `padding` в fitView — px или процент, а не legacy-доля
+// вьюпорта (в v12 0.12 ≈ 5%). Держим явно, чтобы отступ не схлопнулся в 0.12px.
+const FIT_VIEW_PADDING = "5%";
+
 type PortId = "right" | "left";
 
 type SectionVisual = {
@@ -245,13 +249,13 @@ function FlowCanvas({
     if (!open || nodes.length === 0 || !nodesInitialized) return;
     let raf1 = 0;
     let raf2 = 0;
-    const t1 = setTimeout(() => fitView({ padding: 0.12, duration: 0 }), 80);
-    const t2 = setTimeout(() => fitView({ padding: 0.12, duration: 200 }), 260);
+    const t1 = setTimeout(() => fitView({ padding: FIT_VIEW_PADDING, duration: 0 }), 80);
+    const t2 = setTimeout(() => fitView({ padding: FIT_VIEW_PADDING, duration: 200 }), 260);
 
     raf1 = requestAnimationFrame(() => {
-      fitView({ padding: 0.12, duration: 0 });
+      fitView({ padding: FIT_VIEW_PADDING, duration: 0 });
       raf2 = requestAnimationFrame(() => {
-        fitView({ padding: 0.12, duration: 180 });
+        fitView({ padding: FIT_VIEW_PADDING, duration: 180 });
       });
     });
 
@@ -352,7 +356,7 @@ function FlowCanvas({
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       fitView
-      fitViewOptions={{ padding: 0.12 }}
+      fitViewOptions={{ padding: FIT_VIEW_PADDING }}
       minZoom={0.1}
       maxZoom={1.5}
       defaultEdgeOptions={{
