@@ -99,6 +99,42 @@
 - [ ] `db:snapshot` против prod не запускался (скрипт сам откажется при
       `ENV=prod`); на проде — только ручной бэкап приложения.
 
+## 6. Реестр профилей — артефакт восстановления
+
+`docs/catalog/ktm-profile-register.json` — не отчёт «как выглядел каталог», а
+логический дамп каталога в git. Из него восстанавливаются артикулы, длины,
+размеры, атрибуты, флаги обработки и пары (таблицы `products`,
+`product_lengths`, `product_dimensions`, `product_processing_flags`,
+`product_pairs`, `product_compositions`); планы, задания и остатки он не
+трогает. Это важно после сноса `data/`: реестр остаётся единственным полным
+источником каталога, а не отчётом о нём.
+
+```bash
+python scripts/restore-catalog-from-register.py --dry-run
+python scripts/restore-catalog-from-register.py --apply --env .env.dev
+python scripts/restore-catalog-from-register.py --emit-sql catalog-restore.sql
+```
+
+`--dry-run` сверяет пересчёт реестра с его `db_fingerprint` и ничего не пишет.
+`--apply` восстанавливает БД из env-файла и падает, если отпечаток не совпал.
+`--emit-sql` пишет временный SQL; в git едет реестр, а не SQL.
+
+Доказательство, что путь рабочий, — round-trip тест
+[`backend/tests/test_restore_catalog_from_register.py`](../../backend/tests/test_restore_catalog_from_register.py):
+он поднимает одноразовую Postgres, вливает SQL из реестра, сверяет счётчики
+из самого реестра (сейчас 219 артикулов, 412 длин, 218 размеров, 5 пар) и
+требует от `scripts/build-profile-register.py --check` тот же отпечаток, что
+записан в реестре (`db_fingerprint`). Сам `--check` доказывает только «БД не
+отстала от реестра»; round-trip доказывает обратное направление — реестр
+поднимает БД.
+
+Фото — отдельная известная дыра: 25 файлов из реестра отсутствуют в
+`assets/catalog-photos/` после инцидента. Отчёт (не падение сборки):
+
+```bash
+node scripts/check-catalog-photos.mjs
+```
+
 ## Шаблон `meta.json`
 
 Поля обязательные; лишние можно добавлять, переименовывать — нет: по ним
