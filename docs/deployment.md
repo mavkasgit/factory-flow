@@ -464,18 +464,22 @@ Dev/e2e-стенд работает через `DEV_BYPASS_AUTH`; отдельн
 
 | Окружение | Куда складывать |
 |---|---|
-| dev | `data/backups/changesets/<label>/` (`data/` вне git) |
-| prod | `<STORAGE_ROOT>/backups/changesets/<label>/` — на хосте `data/storage-prod/backups/changesets/<label>/` |
+| dev | `<KTM_BACKUP_ROOT>/changesets/<label>/` |
+| prod | `<KTM_BACKUP_ROOT>/changesets/<label>/` (копия прод-дампа вне bind-mount) |
+
+`KTM_BACKUP_ROOT` по умолчанию — `C:\Users\LogoPrint\VibeCoding\_backups\ktm2000`,
+вне репозитория и вне `data/`. `data/backups/` — легаси: старые артефакты
+читаются, новые туда не пишутся (инцидент 2026-12-10, ADR-0026 §5).
 
 В shell метку берите в кавычки: `#` иначе начинает комментарий —
-`mkdir "data/backups/changesets/#462-changesets"`.
+`mkdir "C:\Users\LogoPrint\VibeCoding\_backups\ktm2000\changesets\#462-changesets"`.
 
 ### Артефакты
 
 | Что | «До» | «После» |
 |---|---|---|
-| БД prod | ручной бэкап: «Бэкапы» → «Создать» (`POST /api/backups`); тип `manual`, ротацией не удаляется — имя архива и `sha256` в `meta.json` | второй ручной бэкап тем же способом |
-| БД dev | `npm run db:snapshot -- dump "#<тикет>-<slug>-before"`; файл ложится в `data/backups/snapshots/<label>-before-<stamp>.sql` — имя в `meta.json` | `...-after` |
+| БД prod | ручной бэкап: «Бэкапы» → «Создать» (`POST /api/backups`); тип `manual`, ротацией не удаляется — имя архива и `sha256` в `meta.json`, копия архива в `<KTM_BACKUP_ROOT>/changesets/<label>/` | второй ручной бэкап тем же способом |
+| БД dev | `npm run db:snapshot -- dump "#<тикет>-<slug>-before"`; файл ложится в `<KTM_BACKUP_ROOT>/snapshots/<label>-before-<stamp>.sql` — имя в `meta.json` | `...-after` |
 | Каталог | «Справочник сырья» → «Операции» → «Экспорт: скачать справочник (Excel)» (`GET /api/catalog-import/export-excel`) → `final_catalog_before.xlsx` | `final_catalog_after.xlsx` |
 | Массовый импорт | ответ preview сохранён как `preview_before.json` (`POST /api/stock/import/remainders/preview`) | id и ссылка батча истории («История импортов остатков», `/spg/import-history`) + `preview_after.json` |
 | Изменения | — | `report.md`: строки `create/update/skip`, «было → стало», счётчики |
@@ -508,7 +512,7 @@ Dev/e2e-стенд работает через `DEV_BYPASS_AUTH`; отдельн
 | Что меняли | Как откатывать |
 |---|---|
 | Прод-БД (миграция, бэкфилл, массовая правка) | Восстановить ручной бэкап «до»: «Бэкапы» → «Восстановить» (`POST /api/backups/{filename}/restore`). Перед восстановлением снять бэкап текущего состояния — иначе диагностика потеряется. |
-| Dev БД | `npm run db:snapshot -- restore "<label>-before-<stamp>"` — имя без `.sql`, файл берётся из `data/backups/snapshots/`. |
+| Dev БД | `npm run db:snapshot -- restore "<label>-before-<stamp>"` — имя без `.sql`, файл берётся из `<KTM_BACKUP_ROOT>/snapshots/`. |
 | Импорт остатков | «История импортов остатков» → «Откатить»: LIFO **по складу**, только последний импорт на этом складе, у остальных кнопка заблокирована с причиной. Компенсируются обе фазы батча (очистка и заливка). |
 | Каталог | Повторно применить `final_catalog_before.xlsx` через `apply-excel` либо точечно поправить артикулы; `final_catalog_after.xlsx` остаётся для сверки. |
 | Миграция схемы | Восстановление бэкапа «до»; данные гарантирует бэкап, а не `downgrade`. |
