@@ -88,7 +88,7 @@ updates:
           - minor
           - patch
 
-  # ─── docker: образы в Dockerfile и compose ───
+  # ─── docker: образы backend и frontend ───
   - package-ecosystem: docker
     directory: /backend
     schedule:
@@ -99,14 +99,6 @@ updates:
 
   - package-ecosystem: docker
     directory: /frontend
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-    open-pull-requests-limit: 3
-
-  - package-ecosystem: docker
-    directory: /infra/compose
     schedule:
       interval: weekly
     cooldown:
