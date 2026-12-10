@@ -8,7 +8,7 @@ pydantic-settings>=2.16.2
 structlog>=26.1.0
 python-jose[cryptography]>=3.5.0
 python-multipart>=0.0.34
-httpx>=0.28.1
+httpx>=0.29.0
 # Прямой импорт в app/api/backups.py (anyio.open_file) — объявляем явно:
 # транзитивно приходит из FastAPI/Starlette, но прямой импорт не должен на это опираться.
 anyio>=4.16.0
