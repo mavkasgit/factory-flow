@@ -1236,6 +1236,22 @@ export async function apiCreateRoute(name: string) {
   return res.json();
 }
 
+/**
+ * Удалить маршрут, созданный тестом. `force=true` — чтобы уборка не зависела
+ * от того, успел ли маршрут получить связи (правила, позиции плана): спека,
+ * упавшая до проверки, не должна оставлять за собой лишний активный маршрут
+ * в общем клоне прогона.
+ */
+export async function apiDeleteRoute(routeId: number) {
+  const res = await fetch(`${BACKEND_URL}/api/routes/${routeId}?force=true`, {
+    method: "DELETE",
+    headers: await authHeaders(),
+  });
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`Delete route ${routeId} failed: ${res.status} ${await res.text()}`);
+  }
+}
+
 export async function apiAddRouteStep(
   routeId: number,
   step: {

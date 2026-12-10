@@ -61,6 +61,9 @@ function RouteFlowNodeComponent({ data, selected }: NodeProps<Node<RouteFlowNode
 
   return (
     <div
+      data-testid="route-flow-node"
+      data-section-code={nodeData.section_code}
+      data-section-id={nodeData.section_id}
       className={`
         relative w-[300px] rounded-lg border-2 bg-card p-3 shadow-xs transition-all
         ${selected ? "border-primary ring-2 ring-primary/20" : "border-border"}
@@ -133,6 +136,7 @@ function RouteFlowNodeComponent({ data, selected }: NodeProps<Node<RouteFlowNode
       {!readOnly && nodeData.isStartNode && (
         <button
           type="button"
+          data-testid="route-insert-start"
           onClick={(e) => {
             e.stopPropagation();
             nodeData.onInsertAtStart?.();
@@ -146,6 +150,7 @@ function RouteFlowNodeComponent({ data, selected }: NodeProps<Node<RouteFlowNode
       {!readOnly && nodeData.isEndNode && (
         <button
           type="button"
+          data-testid="route-insert-end"
           onClick={(e) => {
             e.stopPropagation();
             nodeData.onInsertAtEnd?.();

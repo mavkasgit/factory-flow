@@ -317,6 +317,8 @@ function FlowCanvas({
           <EdgeLabelRenderer>
             <button
               type="button"
+              data-testid="route-insert-edge"
+              data-edge-id={id}
               className="absolute h-5 w-5 rounded-full border bg-background text-muted-foreground hover:text-foreground hover:border-primary shadow-xs text-xs leading-none cursor-pointer"
               style={{
                 transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY + labelYOffset}px)`,
@@ -956,6 +958,8 @@ export function RouteFlowBuilder({ open, onOpenChange, route, onSave, readOnly =
                   return (
                   <div
                     key={section.id}
+                    data-testid="route-palette-item"
+                    data-section-code={section.code}
                     onClick={() => addSectionToRoute(section)}
                     className="group flex items-center gap-2 p-2 rounded-md border bg-card cursor-pointer hover:shadow-md transition-all"
                     style={{
@@ -987,7 +991,7 @@ export function RouteFlowBuilder({ open, onOpenChange, route, onSave, readOnly =
           )}
 
           {/* Canvas */}
-          <div className="flex-1 border rounded-lg overflow-hidden min-h-[400px]">
+          <div data-testid="route-flow-canvas" className="flex-1 border rounded-lg overflow-hidden min-h-[400px]">
             <ReactFlowProvider>
               <FlowCanvas
                 open={open}
@@ -1171,6 +1175,8 @@ export function RouteFlowBuilder({ open, onOpenChange, route, onSave, readOnly =
                   <button
                     key={section.id}
                     type="button"
+                    data-testid="route-insert-option"
+                    data-section-code={section.code}
                     onClick={() => insertNode(String(section.id))}
                     className="w-full text-left flex items-center gap-2 p-1.5 rounded-md border transition-colors border-border bg-card hover:bg-muted/40"
                   >
