@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // Единая точка входа локальной проверки: тот же набор, что гоняет CI (#351).
 //
-// Три яруса, восходя по стоимости:
-//   gate:fast  — то, что обязаны проходить до коммита (бюджет ≤ 60 с)
-//   gate       — fast + тесты (юниты backend и frontend)
-//   gate:e2e   — Playwright smoke (отдельно: берёт слот семафора и свой стенд)
+// Два класса шагов:
+//   герметичные — не зависят от чужих данных и живут в ярусах:
+//     gate:fast  — то, что обязаны проходить до коммита (бюджет ≤ 60 с)
+//     gate       — fast + тесты (юниты backend и frontend)
+//     gate:e2e   — Playwright smoke (отдельно: берёт слот семафора и свой стенд)
+//   data       — требуют живой прод-БД и storage (реестр и обзоры каталога);
+//                в pre-push и gate:fast не входят, только `gate:data`.
 //
 // Шаг, которого нет локально, печатается как `missing` с указанием, живёт ли он
 // уже в CI, — молча опущенных проверок гейт не делает (#351, критерий д).
@@ -13,7 +16,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildStepCommand } from "./gate-command-core.js";
 import { checkProofCoverage, summarize } from "./proof-coverage-core.mjs";
 import { resolvePython } from "./python-core.js";
@@ -30,6 +33,13 @@ const PYTHON = resolvePython({ root: ROOT });
 const GATES_SHEET = "docs/quality/gates.md";
 const PROVEN_SHEET = "docs/quality/proven-checks.json";
 const GATES_BLOCK = /<!-- gates-steps:start -->([\s\S]*?)<!-- gates-steps:end -->/;
+
+/** Прод-БД, из которой читают шаги каталога; те же имена, что в python-скриптах. */
+const PROD_DB = {
+  container: process.env.KTM_PROD_CONTAINER || "ktm2000-postgres-prod",
+  user: process.env.KTM_PROD_USER || "ktm2000_user",
+  database: process.env.KTM_PROD_DB || "ktm2000_prod",
+};
 
 /** Поле `ci` — workflow, в котором шаг уже есть; `null` — в CI шага нет, причина записана комментарием рядом со шагом. */
 const STEPS = [
@@ -86,9 +96,10 @@ const STEPS = [
   },
   {
     name: "catalog-register",
-    tier: "fast",
+    tier: "data",
     // `ci: null` — источник прод-БД и storage есть только на dev-машине
-    // (ADR-0078); без контейнера шаг говорит «не проверено» и не притворяется
+    // (ADR-0078). Шаг зависит от чужих данных, поэтому в pre-push и gate:fast
+    // не входит: без контейнера он говорит «не проверено», а не притворяется
     // защитой, которой здесь нет.
     check: () =>
       catalogCheck("python scripts/build-profile-register.py --check", "реестр профилей"),
@@ -97,10 +108,10 @@ const STEPS = [
   },
   {
     name: "catalog-reviews",
-    tier: "fast",
-    // Та же причина `ci: null`, что у `catalog-register`: прод-БД и storage
-    // локальные. Проверка рендера ловит кнопку фильтра, которая обещает
-    // карточки, но не находит их по тегам (поймано вручную 2026-12-02).
+    tier: "data",
+    // Та же причина `ci: null` и того же класса данных, что у `catalog-register`.
+    // Проверка рендера ловит кнопку фильтра, которая обещает карточки, но не
+    // находит их по тегам (поймано вручную 2026-12-02).
     check: () =>
       catalogCheck("python scripts/build-catalog-reviews.py --check", "обзоры каталога"),
     ci: null,
@@ -326,16 +337,36 @@ const INFRA = {
   "prod-postgres": { container: "ktm2000-postgres-prod", hint: "docker compose --env-file .env.prod -f infra/compose/docker-compose.prod.yml up -d (прод-БД и storage живут только на dev-машине)" },
 };
 
+/**
+ * `data` — не ярус и не следующий шаг после `full`: это класс шагов на прод-БД.
+ * `fast` и pre-push его не берут; `full` и `e2e` добавляют, потому что
+ * `catalogCheck` сам честно вернёт `not-checked` без живого стенда. Отдельный
+ * `--data` оставляет только эти шаги.
+ */
 const TIER_ORDER = { fast: 0, full: 1, e2e: 2 };
 
 function parseArgs(argv) {
-  const args = { tier: "full", json: false, strict: false, only: null, keepGoing: true };
+  const args = {
+    tier: "full",
+    json: false,
+    strict: false,
+    only: null,
+    keepGoing: true,
+    dryRun: false,
+    data: false,
+    noData: false,
+  };
   for (const raw of argv) {
     if (raw === "--fast" || raw === "fast") args.tier = "fast";
     else if (raw === "--json") args.json = true;
     else if (raw === "--strict") args.strict = true;
     else if (raw === "--e2e" || raw === "e2e") args.tier = "e2e";
     else if (raw === "--all") args.tier = "e2e";
+    else if (raw === "--data" || raw === "data") {
+      args.tier = "data";
+      args.data = true;
+    } else if (raw === "--no-data") args.noData = true;
+    else if (raw === "--dry-run") args.dryRun = true;
     else if (raw.startsWith("--only=")) args.only = raw.slice("--only=".length).split(",").filter(Boolean);
     else if (raw === "--help" || raw === "-h") args.help = true;
     else throw new Error(`Неизвестный аргумент: ${raw}`);
@@ -408,23 +439,102 @@ const PINNED = [
 ];
 
 /**
- * Реестр профилей и обзоры каталога собираются из прод-БД и storage: их нет ни
- * в CI, ни в чистом клоне (ADR-0078). На dev-машине шаг обязателен — там, где
- * контейнера нет, он пишет «не проверено», а не притворяется зелёным: иначе
- * шаг выглядел бы защитой, которой на этой машине не было.
+ * Чистое правило состояний прод-БД: только `migrated` разрешает реальный прогон.
+ * Вынесено из проб, чтобы «пустая база — не красное» проверялось тестом, а не
+ * только руками на одной машине.
  */
-function catalogCheck(command, label) {
-  if (!probeInfra()("prod-postgres")) {
+export function classifyCatalogDb({ containerPresent, tablesCount, productsPresent }) {
+  if (!containerPresent) {
     return {
-      ok: true,
-      detail: "не проверено: нет ktm2000-postgres-prod (прод-БД и storage живут на dev-машине)",
+      state: "absent",
+      detail: "нет ktm2000-postgres-prod (прод-БД и storage живут на dev-машине)",
     };
   }
+  if (tablesCount === 0) {
+    return {
+      state: "empty",
+      detail: `база ${PROD_DB.database} пуста: в public 0 таблиц (миграции не накатаны)`,
+    };
+  }
+  if (!productsPresent) {
+    return {
+      state: "unmigrated",
+      detail: `база ${PROD_DB.database} не мигрирована: в public ${tablesCount} таблиц, но нет products`,
+    };
+  }
+  return { state: "migrated", detail: `база ${PROD_DB.database} мигрирована` };
+}
+
+function probeProdDatabase() {
+  if (!probeInfra()("prod-postgres")) {
+    return classifyCatalogDb({ containerPresent: false, tablesCount: 0, productsPresent: false });
+  }
+  const psql = (sql) =>
+    shell(
+      `docker exec ${PROD_DB.container} psql -U ${PROD_DB.user} -d ${PROD_DB.database} -A -t -c "${sql}"`,
+      ".",
+      {},
+    );
+  const tables = psql("select count(*) from information_schema.tables where table_schema='public'");
+  if (tables.code !== 0) {
+    return {
+      state: "unreadable",
+      detail: `psql в ${PROD_DB.container} не ответил: ${tail(tables.out, 3) || "нет вывода"}`,
+    };
+  }
+  const count = Number(tables.out.trim());
+  if (!Number.isInteger(count)) {
+    return { state: "unreadable", detail: `не разобрать число таблиц в public: ${tables.out.trim()}` };
+  }
+  if (count === 0) {
+    return classifyCatalogDb({ containerPresent: true, tablesCount: 0, productsPresent: false });
+  }
+  const products = psql("select to_regclass('public.products') is not null");
+  if (products.code !== 0) {
+    return {
+      state: "unreadable",
+      detail: `psql в ${PROD_DB.container} не ответил на пробу products: ${tail(products.out, 3) || "нет вывода"}`,
+    };
+  }
+  return classifyCatalogDb({
+    containerPresent: true,
+    tablesCount: count,
+    productsPresent: products.out.trim() === "t",
+  });
+}
+
+/**
+ * Реестр профилей и обзоры каталога собираются из прод-БД и storage: их нет ни
+ * в CI, ни в чистом клоне (ADR-0078). Поэтому шаг честно различает три состояния:
+ *
+ *   нет контейнера          -> not-checked (стенда на этой машине нет);
+ *   есть, но база пустая /
+ *     не мигрирована        -> not-checked (public пуст или нет products);
+ *   мигрированная БД        -> реальный прогон: код 0 — ok, иначе fail.
+ *
+ * `not-checked` — не «зелёный»: в выводе он так и написан, а `--strict` на нём
+ * не краснеет. Иначе отсутствие общего стенда заставляло бы обходить pre-push.
+ */
+/**
+ * Отображение состояния БД в статус шага: всё, кроме `migrated`, — not-checked.
+ * `null` означает «можно запускать реальную проверку».
+ */
+export function catalogDbOutcome(db) {
+  if (db.state !== "migrated") {
+    return { status: "not-checked", detail: `не проверено: ${db.detail}` };
+  }
+  return null;
+}
+
+function catalogCheck(command, label) {
+  const db = probeProdDatabase();
+  const precheck = catalogDbOutcome(db);
+  if (precheck) return precheck;
   const { code, out, error } = shell(withProjectPython(command), ".", {});
-  if (error) return { ok: false, detail: String(error.message) };
+  if (error) return { status: "fail", detail: String(error.message) };
   return code === 0
-    ? { ok: true, detail: `${label}: совпадает с прод-БД` }
-    : { ok: false, detail: `${label}: код ${code}\n${tail(out)}` };
+    ? { status: "ok", detail: `${label}: совпадает с прод-БД` }
+    : { status: "fail", detail: `${label}: код ${code}\n${tail(out)}` };
 }
 
 function checkPins() {
@@ -463,12 +573,31 @@ function checkPins() {
   return { ok: !bad.length, detail: bad.length ? bad.join("; ") : seen.join(", ") };
 }
 
-function selectSteps(tier, only) {
-  const max = TIER_ORDER[tier];
-  let steps = STEPS.filter((s) => TIER_ORDER[s.tier] <= max);
-  if (tier === "e2e") steps = [...steps, E2E_STEP];
-  if (only) steps = steps.filter((s) => only.includes(s.name));
-  return steps;
+const DATA_STEPS = STEPS.filter((s) => s.tier === "data").map((s) => s.name);
+
+/**
+ * `--only` — явный выбор шага: ярус его не отсекает, иначе пробники и CI не
+ * могли бы позвать `data`-шаг точечно. Без `only`: `fast` — только герметичное,
+ * `full` и `e2e` — всё вместе с data, `data` — только data-шаги.
+ * `--no-data` убирает data-шаги из любого выбора: так pre-push гоняет полный
+ * герметичный гейт, не завися от живого прод-стенда.
+ */
+function selectSteps(tier, only, noData = false) {
+  let steps;
+  if (only) {
+    const names = new Set(only);
+    steps = [...STEPS, E2E_STEP].filter((s) => names.has(s.name));
+  } else if (tier === "data") {
+    steps = STEPS.filter((s) => s.tier === "data");
+  } else {
+    const max = TIER_ORDER[tier];
+    const includeData = tier === "full" || tier === "e2e";
+    steps = STEPS.filter((s) =>
+      s.tier === "data" ? includeData : TIER_ORDER[s.tier] <= max,
+    );
+    if (tier === "e2e") steps = [...steps, E2E_STEP];
+  }
+  return noData ? steps.filter((s) => s.tier !== "data") : steps;
 }
 
 /** Шаг обязан быть назван в листе гейтов так же, как в STEPS: расхождение красным. */
@@ -546,13 +675,13 @@ function sharedDepsHint(step) {
   return "";
 }
 
-function runStep(step, infraUp, strict) {  if (step.check) {
+function runStep(step, infraUp, strict) {
+  if (step.check) {
     const started = Date.now();
-    const { ok, detail } = step.check();
+    const result = step.check();
     const seconds = (Date.now() - started) / 1000;
-    return ok
-      ? { status: "ok", seconds, reason: detail }
-      : { status: "fail", seconds, reason: detail };
+    const status = result.status ?? (result.ok ? "ok" : "fail");
+    return { status, seconds, reason: result.detail };
   }
   if (step.file && !existsSync(join(ROOT, step.file))) {
     return { status: "missing", seconds: 0, reason: `нет ${step.file}` };
@@ -594,20 +723,58 @@ function main() {
   if (args.help) {
     console.log(
       [
-        "npm run gate          — fast + тесты",
-        "npm run gate:fast     — только быстрая часть (бюджет ≤ 60 с)",
+        "npm run gate          — fast + тесты + data-шаги (data может быть not-checked)",
+        "npm run gate:fast     — только герметичная быстрая часть (бюджет ≤ 60 с)",
+        "npm run gate:data     — шаги на прод-БД и storage (data-ярус)",
         "npm run gate:e2e      — добавить Playwright smoke",
         "",
         "  --json     машиночитаемый тайминг (источник метрики M1)",
         "  --strict   недоступный локально шаг красный; обязателен в CI",
-        "  --only=a,b прогнать выбранные шаги",
+        "  --data     только шаги, которым нужна живая прод-БД",
+        "  --no-data  исключить data-шаги из любого яруса (pre-push)",
+        "  --dry-run  показать план шагов, ничего не запуская",
+        "  --only=a,b прогнать выбранные шаги (включая data-шаги)",
       ].join("\n"),
     );
     return 0;
   }
 
+  if (args.data && args.noData) {
+    console.error("gate: --data и --no-data взаимоисключающие — выберите одно");
+    return 2;
+  }
+
+  const known = new Set([...STEPS, E2E_STEP].map((step) => step.name));
+  if (args.only) {
+    if (args.only.length === 0) {
+      console.error("gate: пустой --only= — назовите шаги через запятую");
+      return 2;
+    }
+    const unknown = args.only.filter((name) => !known.has(name));
+    if (unknown.length) {
+      console.error(
+        `gate: неизвестный шаг в --only: ${unknown.join(", ")}; есть: ${[...known].join(", ")}`,
+      );
+      return 2;
+    }
+  }
+
   const tier = args.tier;
-  const steps = selectSteps(tier, args.only);
+  const steps = selectSteps(tier, args.only, args.noData);
+  const selected = new Set(steps.map((s) => s.name));
+  const skippedData = tier === "data" ? [] : DATA_STEPS.filter((name) => !selected.has(name));
+
+  if (args.dryRun) {
+    console.log(`gate --dry-run — ярус ${tier} — ${steps.length} шагов`);
+    for (const step of steps) console.log(`  ${step.name} (${step.tier})`);
+    for (const name of skippedData) {
+      console.log(
+        `${name.padEnd(28)} ${"      "}  not-checked — data steps are not part of pre-push (npm run gate:data)`,
+      );
+    }
+    return 0;
+  }
+
   const infraUp = probeInfra();
   const results = [];
   for (const step of steps) {
@@ -631,10 +798,11 @@ function main() {
     ok: results.filter((r) => r.status === "ok").length,
     fail: results.filter((r) => r.status === "fail").length,
     missing: results.filter((r) => r.status === "missing").length,
+    notChecked: results.filter((r) => r.status === "not-checked").length,
   };
   if (reconciliation.status === "fail") counts.fail += 1;
   if (coverage.status === "fail") counts.fail += 1;
-  const notCovered = results.filter((r) => r.status === "missing").length;
+  const checked = results.filter((r) => r.status === "ok" || r.status === "fail").length;
 
   if (args.json) {
     console.log(
@@ -647,11 +815,16 @@ function main() {
           tier,
           strict: args.strict,
           steps: results,
+          data_steps: skippedData.map((name) => ({
+            name,
+            status: "not-checked",
+            reason: "data steps are not part of pre-push (npm run gate:data)",
+          })),
           not_run: notRun,
           reconcile: reconciliation,
           proof_coverage: coverage,
           totals: { ...counts, steps: results.length, seconds: Number(seconds.toFixed(2)) },
-          local_coverage: `${results.length - notCovered}/${results.length} шагов реально проверено локально`,
+          local_coverage: `${checked}/${results.length} шагов реально проверено локально`,
         },
         null,
         2,
@@ -666,6 +839,11 @@ function main() {
       console.log(r.reason ? `${line} — ${r.reason}` : line);
       if (r.output) console.log(r.output.split("\n").map((l) => `      ${l}`).join("\n"));
     }
+    for (const name of skippedData) {
+      console.log(
+        `${name.padEnd(28)} ${"      "}  not-checked — data steps are not part of pre-push (npm run gate:data)`,
+      );
+    }
     for (const r of notRun) {
       console.log(`${r.name.padEnd(28)} ${"      "}  not-run — ${r.reason} (${r.ci})`);
     }
@@ -674,8 +852,9 @@ function main() {
     console.log(
       `${"prove-coverage".padEnd(28)} ${"      "}  ${coverage.status} — ${coverage.detail}`,
     );
+    const notChecked = counts.notChecked ? `, ${counts.notChecked} not-checked` : "";
     console.log(
-      `итог: ${results.length} шагов, ${counts.ok} ok, ${counts.fail} fail, ${counts.missing} missing — ${seconds.toFixed(1)} с`,
+      `итог: ${results.length} шагов, ${counts.ok} ok, ${counts.fail} fail, ${counts.missing} missing${notChecked} — ${seconds.toFixed(1)} с`,
     );
     if (counts.missing) {
       const who = results.filter((r) => r.status === "missing").map((r) => `${r.name} (${r.ci ?? "нет и в CI"})`);
@@ -689,4 +868,6 @@ function main() {
   return 0;
 }
 
-process.exitCode = main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = main();
+}

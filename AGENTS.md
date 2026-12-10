@@ -26,7 +26,8 @@ npm run test:e2e              # Playwright на ОТДЕЛЬНОМ стенде:
 npm run test:db:cleanup        # Уборка осиротевших тестовых БД (TTL 24h)
 npm run doctor                 # Предпроверка дерева: GO/NO-GO (ветка, env, .venv, порты, индекс, хуки)
 npm run gate:fast              # Быстрые шаги гейта (в CI зовут `npm run gate -- --strict`)
-npm run gate                   # gate:fast + тесты backend и frontend
+npm run gate                   # gate:fast + тесты + data-шаги (data может быть not-checked)
+npm run gate:data              # Только шаги на живой прод-БД и storage (реестр и обзоры каталога)
 npm run bundle:update          # Осознанно поднять порог начального пакета (шаг frontend-build)
 npm run prove-checks           # Показать, что каждый шаг гейта умеет падать (красный ход, #357); read-only
 npm run prove-checks -- --record  # То же + обновить даты в журнале доказательств (осознанно)
@@ -184,16 +185,27 @@ GitHub Actions — фоновый второй взгляд. Готовност�
 - `commit-msg`: `commitlint` — Conventional Commits до появления коммита;
   merge-коммиты пропускаются.
 - `pre-push`: `git diff origin/main...HEAD` → скоуп `docs` / `backend` / `frontend` /
-  `full`; запускаются только шаги этого скоупа через
-  `npm run gate -- --only=… --strict`. Неизвестный путь, конфиги, обе зоны и
+  `full`; запускаются только герметичные шаги этого скоупа через
+  `npm run gate -- --only=… --strict` (для `full` — `--strict --no-data`). Шаги
+  `catalog-register` и `catalog-reviews` требуют живой прод-БД и storage: в
+  pre-push они не входят, план печатает `data steps skipped`, а отсутствие или
+  пустота стенда не требует обхода. Неизвестный путь, конфиги, обе зоны и
   отсутствие базы — полный `npm run gate`.
+- **Data-шаги** — отдельный класс, не ярус: `gate:fast` и pre-push их не берут,
+  полный `npm run gate` и `gate:e2e` включают, `npm run gate:data` оставляет
+  только их. Без контейнера, при пустой или немигрированной базе шаг печатает
+  `not-checked` с причиной, и только мигрированная БД с падающей проверкой
+  красит гейт. Это не ослабление `--strict`: `missing` по-прежнему красный.
 - **Мелкий фикс:** коммит в `main`, `git push` — pre-push прогоняет затронутый
   скоуп. Ветка и PR не нужны.
 - **Глубокая работа:** локальная ветка или отдельный worktree; перед merge в
-  `main` — полный `npm run gate -- --strict`, затем merge и push.
+  `main` — полный `npm run gate -- --strict` (data-шаги уже внутри), затем merge
+  и push. `npm run gate:data` — когда нужна только проверка каталога.
 - **Агенту запрещены** `git commit --no-verify`, `git push --no-verify`,
   `LEFTHOOK=0` и любой обход хуков. Задача не готова, пока exit code гейта не `0`.
   Красный хук — задача, а не помеха; отключать правило или ослаблять порог нельзя.
+  Человеку `--no-verify` — только аварийный выход с обязательной строкой в PR
+  «почему `--no-verify`» и что проверили вместо гейта; для агента это нарушение.
 - `e2e` в pre-push не входит: отдельный стенд и слот, запускается
   `npm run gate:e2e` перед релизом.
 - Уборка веток: `git branch --merged main` не ловит патч-эквиваленты, перенесённые

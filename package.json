@@ -10,6 +10,7 @@
     "setup": "node scripts/worktree-setup.mjs",
     "gate": "node scripts/gate.mjs",
     "gate:fast": "node scripts/gate.mjs --fast",
+    "gate:data": "node scripts/gate.mjs --data",
     "gate:e2e": "node scripts/gate.mjs --e2e",
     "check:registry": "node scripts/check-registry.mjs",
     "toolchain:write": "node scripts/check-registry.mjs --write-doc",
