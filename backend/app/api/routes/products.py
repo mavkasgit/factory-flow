@@ -64,6 +64,7 @@ from app.services.hanger_quantity_calc import (
     compute_sheet_hanger_quantity,
 )
 from app.services.import_normalization import normalize_sku, sku_loose, sku_loose_sql
+from app.services.photo_slots import photo_slot_name
 from app.services.position_route_snapshot import refresh_product_route_snapshots
 from app.services.product_photo_version import (
     PhotoVersions,
@@ -1869,19 +1870,19 @@ async def upload_product_photo(
     content = await file.read()
 
     if kind == "full":
-        filename = f"{item.sku}_{product_id}_full.{ext}"
+        filename = photo_slot_name(item.sku, product_id, "full", ext)
         full_path = storage_dir / filename
         full_path.write_bytes(content)
         item.photo_full = str(full_path.relative_to(storage_dir.parent))
     elif kind == "drawing":
-        drawing_name = f"{item.sku}_{product_id}_drawing.{ext}"
+        drawing_name = photo_slot_name(item.sku, product_id, "drawing", ext)
         drawing_path = storage_dir / drawing_name
         drawing_path.write_bytes(content)
         item.drawing_full = str(drawing_path.relative_to(storage_dir.parent))
         # Загруженный в эту карточку чертёж — свой, а не алиаса (ADR-0078).
         item.visual_origin = "own"
     else:
-        thumbname = f"{item.sku}_{product_id}_thumb.{ext}"
+        thumbname = photo_slot_name(item.sku, product_id, "thumb", ext)
         thumb_path = storage_dir / thumbname
         thumb_path.write_bytes(content)
         item.photo_thumb = str(thumb_path.relative_to(storage_dir.parent))

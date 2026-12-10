@@ -56,6 +56,7 @@ from app.services.hanger_quantity_calc import (
 )
 from app.services.import_normalization import sku_loose, sku_loose_sql
 from app.services.photo_copy import copy_photo_if_changed
+from app.services.photo_slots import safe_sku_token
 from app.services.position_route_snapshot import refresh_product_route_snapshots
 
 router = APIRouter(prefix="/catalog-import", tags=["catalog-import"])
@@ -179,7 +180,7 @@ async def import_catalog_from_zip(
                 if photo_thumb:
                     src_thumb = images_dir / Path(photo_thumb).name
                     if src_thumb.exists():
-                        dst_thumb = photo_dir / f"{sku}_thumb.jpg"
+                        dst_thumb = photo_dir / f"{safe_sku_token(sku)}_thumb.jpg"
                         # #404: неизменённое фото не перезаписываем — его
                         # mtime/версия остаются прежними, кэш не сбрасывается.
                         # filecmp/copy2 читают файлы — уводим из event loop.
@@ -192,7 +193,7 @@ async def import_catalog_from_zip(
                 if photo_full:
                     src_full = images_dir / Path(photo_full).name
                     if src_full.exists():
-                        dst_full = photo_dir / f"{sku}_full.jpg"
+                        dst_full = photo_dir / f"{safe_sku_token(sku)}_full.jpg"
                         await asyncio.to_thread(
                             copy_photo_if_changed, src_full, dst_full
                         )

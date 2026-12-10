@@ -63,6 +63,24 @@ async def test_upload_photo_writes_file_into_configured_storage(
     assert written.read_bytes() == payload
 
 
+async def test_upload_photo_for_sku_with_asterisk_writes_safe_filename(
+    session: AsyncSession, client
+) -> None:
+    """`*` в SKU из 1С не должен ронять запись на NTFS (Ш-15,6*8,8*6)."""
+    product = await _make_product(session, "Ш-15,6*8,8*6")
+    payload = b"\x89PNG\r\n\x1a\n-star-sku"
+
+    response = await client.post(
+        f"/api/products/{product.id}/photo",
+        files={"file": ("shot.png", payload, "image/png")},
+    )
+
+    assert response.status_code == 200, response.text
+    filename = f"Ш-15,6_8,8_6_{product.id}_full.png"
+    assert response.json()["photo_full"] == str(Path("products") / filename)
+    assert (Path(settings.PRODUCT_PHOTO_DIR) / filename).read_bytes() == payload
+
+
 async def test_upload_drawing_writes_separate_slot_and_marks_own(
     session: AsyncSession, client
 ) -> None:

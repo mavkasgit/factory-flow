@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-06T21:45:45+00:00",
-  "db_fingerprint": "8342279f151ad75a",
+  "generated_at": "2026-12-10T10:16:30+00:00",
+  "db_fingerprint": "eac1018cda426c3f",
   "review_fingerprint": "eadd2afb3886af83",
   "db": {
     "container": "ktm2000-postgres-prod",
@@ -8019,11 +8019,11 @@
       "photo_thumb": "products/ЮП-2384_45_thumb.jpg",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
-      "photo_full_px": "1220x1702",
+      "photo_full_px": "1147x1600",
       "photo_thumb_px": "1250x1241",
-      "photo_full_bytes": 1302022,
+      "photo_full_bytes": 897711,
       "photo_thumb_bytes": 58422,
-      "photo_full_sha12": "be98bd62a51f",
+      "photo_full_sha12": "53bcfee04af5",
       "photo_thumb_sha12": "70e51d3af145",
       "attributes_json": {
         "hanger_mode": "auto",
@@ -8728,10 +8728,10 @@
       "photo_thumb_exists": true,
       "photo_full_px": "1050x1480",
       "photo_thumb_px": "1368x432",
-      "photo_full_bytes": 769533,
-      "photo_thumb_bytes": 170223,
-      "photo_full_sha12": "a193fbe668a2",
-      "photo_thumb_sha12": "3197fdd1851c",
+      "photo_full_bytes": 753533,
+      "photo_thumb_bytes": 146912,
+      "photo_full_sha12": "00c79844eb4c",
+      "photo_thumb_sha12": "058517a27992",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 167.5,
@@ -11954,9 +11954,9 @@
       "photo_full_px": "1134x1551",
       "photo_thumb_px": "777x336",
       "photo_full_bytes": 174888,
-      "photo_thumb_bytes": 159907,
+      "photo_thumb_bytes": 133598,
       "photo_full_sha12": "014dd7bfc3a0",
-      "photo_thumb_sha12": "bcf32e333f45",
+      "photo_thumb_sha12": "fd9f0f3ce694",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 69.3,
@@ -12848,9 +12848,9 @@
       "photo_full_px": "348x200",
       "photo_thumb_px": "381x162",
       "photo_full_bytes": 17682,
-      "photo_thumb_bytes": 4712,
+      "photo_thumb_bytes": 11120,
       "photo_full_sha12": "3ec1de1810c4",
-      "photo_thumb_sha12": "5d96b0b09d17",
+      "photo_thumb_sha12": "b94a6e26648c",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 44.0,
@@ -16983,9 +16983,9 @@
       "photo_full_px": "303x174",
       "photo_thumb_px": "410x190",
       "photo_full_bytes": 12430,
-      "photo_thumb_bytes": 5230,
+      "photo_thumb_bytes": 12600,
       "photo_full_sha12": "e96ad063c7a5",
-      "photo_thumb_sha12": "b5db589541cc",
+      "photo_thumb_sha12": "0334a951e5f1",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 54.0,
@@ -17627,9 +17627,9 @@
       "photo_full_px": "303x174",
       "photo_thumb_px": "426x201",
       "photo_full_bytes": 12430,
-      "photo_thumb_bytes": 4601,
+      "photo_thumb_bytes": 11511,
       "photo_full_sha12": "e96ad063c7a5",
-      "photo_thumb_sha12": "4402b00ad25d",
+      "photo_thumb_sha12": "4e7981dbba38",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 84.0,
@@ -24735,9 +24735,9 @@
       "photo_full_px": "304x172",
       "photo_thumb_px": "479x344",
       "photo_full_bytes": 20190,
-      "photo_thumb_bytes": 5051,
+      "photo_thumb_bytes": 10360,
       "photo_full_sha12": "c968cead27a3",
-      "photo_thumb_sha12": "7c155467c3f6",
+      "photo_thumb_sha12": "2b578d5902b8",
       "attributes_json": {
         "hanger_mode": "manual",
         "quantity_per_hanger": {
@@ -24885,9 +24885,9 @@
       "photo_full_px": "304x172",
       "photo_thumb_px": "490x342",
       "photo_full_bytes": 20190,
-      "photo_thumb_bytes": 6114,
+      "photo_thumb_bytes": 13444,
       "photo_full_sha12": "c968cead27a3",
-      "photo_thumb_sha12": "ab56ac0ae6a4",
+      "photo_thumb_sha12": "776318aa987d",
       "attributes_json": {
         "hanger_mode": "manual",
         "quantity_per_hanger": {
@@ -25035,9 +25035,9 @@
       "photo_full_px": "301x171",
       "photo_thumb_px": "486x341",
       "photo_full_bytes": 20115,
-      "photo_thumb_bytes": 6342,
+      "photo_thumb_bytes": 13576,
       "photo_full_sha12": "15a9a7d907fc",
-      "photo_thumb_sha12": "1825bb42f13c",
+      "photo_thumb_sha12": "c5eba991122d",
       "attributes_json": {
         "hanger_mode": "manual",
         "quantity_per_hanger": {
@@ -28095,9 +28095,9 @@
       "photo_full_px": "304x172",
       "photo_thumb_px": "480x347",
       "photo_full_bytes": 20190,
-      "photo_thumb_bytes": 5062,
+      "photo_thumb_bytes": 10816,
       "photo_full_sha12": "c968cead27a3",
-      "photo_thumb_sha12": "9dc1448df57a",
+      "photo_thumb_sha12": "8f9cdc373ef0",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 57.6,
@@ -28284,9 +28284,9 @@
       "photo_full_px": "295x348",
       "photo_thumb_px": "925x310",
       "photo_full_bytes": 57202,
-      "photo_thumb_bytes": 12080,
+      "photo_thumb_bytes": 31522,
       "photo_full_sha12": "02e0265838b2",
-      "photo_thumb_sha12": "646e97c75a27",
+      "photo_thumb_sha12": "fd3ef10a0573",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 126.9,
@@ -28431,9 +28431,9 @@
       "photo_full_px": "291x343",
       "photo_thumb_px": "779x405",
       "photo_full_bytes": 27520,
-      "photo_thumb_bytes": 16457,
+      "photo_thumb_bytes": 50738,
       "photo_full_sha12": "05ad73c6310b",
-      "photo_thumb_sha12": "e39c5f05ddc9",
+      "photo_thumb_sha12": "335953691130",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 168.6,
@@ -28577,9 +28577,9 @@
       "photo_full_px": "285x328",
       "photo_thumb_px": "735x314",
       "photo_full_bytes": 22713,
-      "photo_thumb_bytes": 7490,
+      "photo_thumb_bytes": 20605,
       "photo_full_sha12": "75d6a3e9218e",
-      "photo_thumb_sha12": "2792a6bbf152",
+      "photo_thumb_sha12": "9138fe4f518f",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 228.5,
@@ -28734,9 +28734,9 @@
       "photo_full_px": "295x350",
       "photo_thumb_px": "994x304",
       "photo_full_bytes": 44266,
-      "photo_thumb_bytes": 9654,
+      "photo_thumb_bytes": 26422,
       "photo_full_sha12": "657259704941",
-      "photo_thumb_sha12": "a9e2a4e2bc7a",
+      "photo_thumb_sha12": "d7ce8da80321",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 225.6,
@@ -28892,10 +28892,10 @@
       "photo_thumb_exists": true,
       "photo_full_px": "1543x872",
       "photo_thumb_px": "400x180",
-      "photo_full_bytes": 100888,
-      "photo_thumb_bytes": 5122,
-      "photo_full_sha12": "6512a48e2599",
-      "photo_thumb_sha12": "cef877fed0dd",
+      "photo_full_bytes": 204408,
+      "photo_thumb_bytes": 12072,
+      "photo_full_sha12": "9d057e43b56f",
+      "photo_thumb_sha12": "6d0d363f2993",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 44.0,
@@ -30672,9 +30672,9 @@
     },
     {
       "id": 186,
-      "sku": "Ш-15,6_8,8",
+      "sku": "Ш-15,6*8,8*6",
       "code": "",
-      "name": "Профиль Ш-обр 15,6*8,8",
+      "name": "Профиль Ш-обр 15,6*8,8*6",
       "type": "component",
       "unit": "шт",
       "is_active": true,
@@ -30684,7 +30684,10 @@
       "color": "",
       "anod_type": "",
       "dimension_state": "length",
-      "aliases": [],
+      "aliases": [
+        "Ш-15,6_8,8",
+        "Ш-15,6*8,8"
+      ],
       "lengths": [
         {
           "length_mm": 1000,
@@ -30725,16 +30728,16 @@
       "n_per_hanger_auto": 53,
       "n_mismatch": true,
       "n_auto_by_raw": true,
-      "photo_full": "products/Ш-15,6_8,8_186_full.png",
-      "photo_thumb": "products/Ш-15,6_8,8_186_thumb.png",
+      "photo_full": "products/Ш-15,6_8,8_6_186_full.png",
+      "photo_thumb": "products/Ш-15,6_8,8_6_186_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1411x803",
       "photo_thumb_px": "419x323",
-      "photo_full_bytes": 146229,
-      "photo_thumb_bytes": 2136,
-      "photo_full_sha12": "cba34e85aa87",
-      "photo_thumb_sha12": "72ed0be4628f",
+      "photo_full_bytes": 280196,
+      "photo_thumb_bytes": 3578,
+      "photo_full_sha12": "551b76b4b011",
+      "photo_thumb_sha12": "73cd6d0b17f3",
       "attributes_json": {
         "hanger_mode": "manual",
         "perimeter_mm": 79.2,
@@ -30821,7 +30824,9 @@
         "perimeter:бд",
         "n-mismatch",
         "confidence:86",
-        "status:probable"
+        "status:probable",
+        "alias:Ш-15,6_8,8",
+        "alias:Ш-15,6*8,8"
       ],
       "relations": [],
       "relation_text": "",
@@ -33542,8 +33547,7 @@
         "status:confirmed",
         "alias:72",
         "alias:ЮП-2630",
-        "shared_photo_full:72",
-        "shared_photo_thumb:72"
+        "shared_photo_full:72"
       ],
       "relations": [
         {
@@ -33577,14 +33581,6 @@
           "status": "confirmed",
           "source": "storage:sha256",
           "note": "31d9aca9ca63"
-        },
-        {
-          "from_sku": "033",
-          "relation": "shared_photo_thumb",
-          "to_sku": "72",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "631c9d88d108"
         }
       ],
       "relation_text": "alias_of→72; alias_of→ЮП-2630",
@@ -33647,11 +33643,11 @@
       "photo_thumb": "products/035_206_thumb.png",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
-      "photo_full_px": "1058x931",
+      "photo_full_px": "1062x1460",
       "photo_thumb_px": "1662x490",
-      "photo_full_bytes": 146860,
+      "photo_full_bytes": 234562,
       "photo_thumb_bytes": 48712,
-      "photo_full_sha12": "26a70c54619a",
+      "photo_full_sha12": "90ba9f844881",
       "photo_thumb_sha12": "6c16c9209346",
       "attributes_json": {
         "hanger_mode": "auto",
@@ -33734,9 +33730,7 @@
         "confidence:98",
         "status:confirmed",
         "alias:70",
-        "alias:АТ-7121",
-        "shared_photo_full:70",
-        "shared_photo_thumb:70"
+        "alias:АТ-7121"
       ],
       "relations": [
         {
@@ -33762,22 +33756,6 @@
           "status": "confirmed",
           "source": "poster2024",
           "note": "ячейка 2024 309,2665,581,3033"
-        },
-        {
-          "from_sku": "035",
-          "relation": "shared_photo_full",
-          "to_sku": "70",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "26a70c54619a"
-        },
-        {
-          "from_sku": "035",
-          "relation": "shared_photo_thumb",
-          "to_sku": "70",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "6c16c9209346"
         }
       ],
       "relation_text": "alias_of→70; alias_of→АТ-7121",
@@ -34426,9 +34404,9 @@
       "photo_full_px": "1134x1592",
       "photo_thumb_px": "656x494",
       "photo_full_bytes": 143136,
-      "photo_thumb_bytes": 16127,
+      "photo_thumb_bytes": 42373,
       "photo_full_sha12": "a8b067ff072e",
-      "photo_thumb_sha12": "883c9190ef8f",
+      "photo_thumb_sha12": "4a3de74a2f61",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 53.4,
@@ -36522,11 +36500,11 @@
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1058x931",
-      "photo_thumb_px": "1662x490",
-      "photo_full_bytes": 146860,
-      "photo_thumb_bytes": 48712,
-      "photo_full_sha12": "26a70c54619a",
-      "photo_thumb_sha12": "6c16c9209346",
+      "photo_thumb_px": "1600x472",
+      "photo_full_bytes": 411518,
+      "photo_thumb_bytes": 94866,
+      "photo_full_sha12": "e06c68588c97",
+      "photo_thumb_sha12": "2270aedd9615",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 75.2,
@@ -36612,9 +36590,7 @@
         "confidence:72",
         "status:needs_review",
         "alias:035",
-        "alias:АТ-7121",
-        "shared_photo_full:035",
-        "shared_photo_thumb:035"
+        "alias:АТ-7121"
       ],
       "relations": [
         {
@@ -36632,22 +36608,6 @@
           "status": "confirmed",
           "source": "db:aliases",
           "note": "DB-алиас: тот же товар под другим кодом"
-        },
-        {
-          "from_sku": "70",
-          "relation": "shared_photo_full",
-          "to_sku": "035",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "26a70c54619a"
-        },
-        {
-          "from_sku": "70",
-          "relation": "shared_photo_thumb",
-          "to_sku": "035",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "6c16c9209346"
         }
       ],
       "relation_text": "alias_of→035; alias_of→АТ-7121",
@@ -36715,11 +36675,11 @@
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1634x1420",
-      "photo_thumb_px": "1844x546",
+      "photo_thumb_px": "1600x474",
       "photo_full_bytes": 409493,
-      "photo_thumb_bytes": 47874,
+      "photo_thumb_bytes": 83834,
       "photo_full_sha12": "31d9aca9ca63",
-      "photo_thumb_sha12": "631c9d88d108",
+      "photo_thumb_sha12": "953af46401c5",
       "attributes_json": {
         "hanger_mode": "auto",
         "perimeter_mm": 97.6,
@@ -36806,8 +36766,7 @@
         "status:needs_review",
         "alias:033",
         "alias:ЮП-2630",
-        "shared_photo_full:033",
-        "shared_photo_thumb:033"
+        "shared_photo_full:033"
       ],
       "relations": [
         {
@@ -36833,14 +36792,6 @@
           "status": "confirmed",
           "source": "storage:sha256",
           "note": "31d9aca9ca63"
-        },
-        {
-          "from_sku": "72",
-          "relation": "shared_photo_thumb",
-          "to_sku": "033",
-          "status": "confirmed",
-          "source": "storage:sha256",
-          "note": "631c9d88d108"
         }
       ],
       "relation_text": "alias_of→033; alias_of→ЮП-2630",
@@ -39539,22 +39490,6 @@
       "note": "31d9aca9ca63"
     },
     {
-      "from_sku": "035",
-      "relation": "shared_photo_full",
-      "to_sku": "70",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "26a70c54619a"
-    },
-    {
-      "from_sku": "70",
-      "relation": "shared_photo_full",
-      "to_sku": "035",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "26a70c54619a"
-    },
-    {
       "from_sku": "АТ-4893",
       "relation": "shared_photo_thumb",
       "to_sku": "ЮП-3485",
@@ -39665,38 +39600,6 @@
       "status": "confirmed",
       "source": "storage:sha256",
       "note": "f93870a718b4"
-    },
-    {
-      "from_sku": "033",
-      "relation": "shared_photo_thumb",
-      "to_sku": "72",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "631c9d88d108"
-    },
-    {
-      "from_sku": "72",
-      "relation": "shared_photo_thumb",
-      "to_sku": "033",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "631c9d88d108"
-    },
-    {
-      "from_sku": "035",
-      "relation": "shared_photo_thumb",
-      "to_sku": "70",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "6c16c9209346"
-    },
-    {
-      "from_sku": "70",
-      "relation": "shared_photo_thumb",
-      "to_sku": "035",
-      "status": "confirmed",
-      "source": "storage:sha256",
-      "note": "6c16c9209346"
     }
   ],
   "families": [
