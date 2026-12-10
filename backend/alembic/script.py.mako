@@ -2,6 +2,9 @@
 
 Эпик: <заполнить при создании>
 Irreversible: no
+Destructive: no
+Idempotent: yes
+Rework: no
 
 Revision ID: ${up_revision}
 Revises: ${down_revision | comma,n}

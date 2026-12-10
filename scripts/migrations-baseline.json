@@ -1,0 +1,378 @@
+{
+  "comment": "Замороженная история до контракта. Правка такой ревизии требует осознанного `--update-baseline` и отдельного объяснения в PR.",
+  "reviewed": "2026-12-10",
+  "frozen": {
+    "001_sections_and_users.py": {
+      "sha256": "18decd59c10ca0f174c0254211a0b8175fa451d3ef39ed2d3ae71d111ff78dfa",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "002_products_and_techcards.py": {
+      "sha256": "c3977312ae670e8bea9fd0fd3e8b74e66c9d3e4b6b07b2c70bfd6a447024da66",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "003_spg_and_balances.py": {
+      "sha256": "f0040c824a4ae96ff6fc3961bcb053911c8ea00730515eeafe31dda54a3939e6",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "004_routes.py": {
+      "sha256": "1c9a9bdcadc406e4d93a294edd09079baed9283cc35214616a693ff21cb98e28",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "005_planning_and_imports.py": {
+      "sha256": "16ec50e65df8d56dcab0fa7eeabc0b865681b137a62e180cfde6035b05d1f094",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "006_release_and_shopfloor.py": {
+      "sha256": "9f1555638fb5dd0a111aee4df8698dbe1d252b637ef48007cf8f71a4901d46e1",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "007_transfers.py": {
+      "sha256": "4796738fdd1c0b865b7255c6671368acd6b34b8f0fee6f1f8423a1731d7b8f78",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "008_stock_ledger.py": {
+      "sha256": "b254535dca0586c2bdd4bd0227ac7bcd5b78029df78d05da5d5f807c6fce3df9",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "009_quality_and_defects.py": {
+      "sha256": "c7c389356016ef95d50a03884f8a38a148df1311fd258bd5abba8c90825a1cb5",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "010_collaboration_and_audit.py": {
+      "sha256": "745c9589c86d64f142187413ebfde947af830e1efa4baa4047d22a41ec6d37d5",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "011_hrms.py": {
+      "sha256": "0711c543fd2b39270a704e776fad894ac3f04b3014fd725918cdfb0ed7127600",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "012_database_triggers.py": {
+      "sha256": "2b60e37a817abbf0a5996eae255663f3f73b3301e80ee54abeea6b68eb77f562",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "013_users_authentik_sub.py": {
+      "sha256": "f91d523b04643e50ebe0795780dd6df9d4989bd1b38792cb4b05a015ddb422ba",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "014_user_sessions.py": {
+      "sha256": "9b284602fb109eb0dffb96e55a7760b50e9336eea4f1e4a6208be0cde037343e",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "015_users_avatar_seed.py": {
+      "sha256": "bba056afeb42423ec9c2667adee311a1a231aa6dc42c05846b91f7381ffbaf1a",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "016_users_locale_theme.py": {
+      "sha256": "12875441c2ad6012a63e50a3dbb9ee7a5e81e9972c2528d454d02ac3423a683c",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "017_users_profile_synced_at.py": {
+      "sha256": "fa802e5f42a1ce3a68f3f12931531333b0af4a6e70fb23b55e23165caa0da99f",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "018_remove_hrms_access_level.py": {
+      "sha256": "331de1145647745b5c0f2059cf486aadde6d708d9a2094f20c1d6bf003f62fb9",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "019_drop_hrms_tables.py": {
+      "sha256": "ef88fa617c5ec0afeacbb92a2c2535df0d4a7f9f1876c25d4ae906c302bb62c0",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "020_create_hrms_employees.py": {
+      "sha256": "5d3352b69f22b39c88ebafa4ded2ccd3205a46b4c86aa2a0c9b8441709c0211d",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "021_backchannel_logout_slo.py": {
+      "sha256": "c99603c64243ae62755028748780df1b2dcaa53b40c743548fb6c370d7afa156",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "022_dimension_types.py": {
+      "sha256": "ac7824ce85e7436a589719191657b451200b11b9e098657b77cb8a5364f9108b",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "023_stock_dimensions.py": {
+      "sha256": "ae580bc5e3527bad2c93910295bfcae81291dbe11a4ae10cfe833c8c52c80f2b",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "024_plan_position_dimensions.py": {
+      "sha256": "1573a697ef5282df57283c15b59e73fd278be513be793ce08768e4b8c3dc9ead",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "025_route_stage_transform.py": {
+      "sha256": "bbe3bb7cca2aed8e4f4608729c37458ad65dbd8417088eadcc1116b7cd81513c",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "026_stock_reason_transform_consume.py": {
+      "sha256": "d287f12a9696ff09d15e81a3447616f021f7450ed4bbdac0049fe25c2aff1f41",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "027_product_flags_to_m2m.py": {
+      "sha256": "93431c6bcf78504f8ef7651f42bc1ec8c7b1043bcd12c71607e5b0bb6271e9f7",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "028_product_attributes_jsonb.py": {
+      "sha256": "e93912f5cc54472f333e520f1bfe48c12fa26a8b52dbaf05a7c776a574b47d46",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "029_drop_users_password_hash.py": {
+      "sha256": "17e2e6debb76f3b219e2212031229a22495a1a9f906c38e8ae7c2eeb2e94fba6",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "030_drop_user_login_tokens.py": {
+      "sha256": "65b7a2461bc08367d7dc2d328c58f0aa5ec5ffc4befde6f3f348778aa2cdf24f",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "031_users_profile_sync_failed_at.py": {
+      "sha256": "c2ad29aef530fd3f192c5ebb75c08125f6dcccd306a11f26f9e4996e5a9718db",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "032_product_quantity_per_hanger_per_length.py": {
+      "sha256": "3506379ec777450f712f219551b8e3b4141c521ab28df0b79b02e0cc4f533770",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "033_product_code.py": {
+      "sha256": "093fc1c8566c21b3ce3b2e0c43042da6274aa7d19ee4b262fc81fd835c82483e",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "034_product_dimension_state.py": {
+      "sha256": "20f1ab23f4d1cc499f8dd6cce9bffbdb43dcf7394a238b6797334efa28b4324d",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "035_internal_notifications.py": {
+      "sha256": "56e7118c09158748e69927cfd4e6ae66ae77b56ea25dab77cdbc74244bfc0a52",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "036_product_length_is_primary.py": {
+      "sha256": "6441695987876c28bd1dd6b26b423ea63fd477719e3c8927d30557be4c3174c7",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "037_notification_state.py": {
+      "sha256": "4475253e66824579d198aba248dd295c9f5d431718d5b4d55cc7b284038c7b53",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "038_paired_techcard_quantity_min.py": {
+      "sha256": "14a5a22519e6ecd0ba6b398c90918c2f100a166d765d4cb4b94f697773f0df05",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "039_work_task_dimensions.py": {
+      "sha256": "740285a640e8b5da7ed307659ee59f93c1665b83182561f2635842837d8c6545",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "040_transfer_dimensions.py": {
+      "sha256": "9b33460c3179e236d1d752d97f2a9031b87be590a9cba8ca5f6ac5000aec500f",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "041_drop_ostaki_ktm_template.py": {
+      "sha256": "239ceb1299fb1d269427aec81ebeb85bb8862982d4459af3d1cdcce72a77cdc9",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "042_sync_unique_code_indexes.py": {
+      "sha256": "9646b33cff4aa07d7267a3b80d955e2704e7dcc64f58bdbaa267d92f3bdcffb6",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "043_action_journal_reverses_id.py": {
+      "sha256": "1a48964b4af1ce74ff6ec2d5c9acab79dad970d5611b58b04dea05b8cba5c1a3",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "044_action_journal_indexes_status.py": {
+      "sha256": "0c2030cb220209390750c297c6d0879a2dcd82c149994fc733e41956c5a70dbf",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "045_hard_purge_status_index.py": {
+      "sha256": "6a2992f93dd961aea9739e9131fe71669fae87efa12437ad0b8b1597bd1a72a8",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "046_action_journal_replay_of_action_id.py": {
+      "sha256": "5c9ca62f06a5037c65495032a6059471f490dee24bbbaa5d92d0b5def7414153",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "047_transfer_status_amended.py": {
+      "sha256": "681997e6c990c76234ac695ea262bb5b2e9f8f035b3e2b5c3e280a439a6ed7fd",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "048_product_hanger_mode_backfill.py": {
+      "sha256": "031d32549833de09b916e53d22efc518deae90910068de88fe52f4459d917a3c",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "049_stock_idempotency_unique.py": {
+      "sha256": "883167ebdcf757183afb3eae73693df5f5ed1df995a930c79687028e25d988ec",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "050_shipped_terminal_section.py": {
+      "sha256": "a43ee3d7a72744f6462a713d4d38e7f24ae1960f463d98d0582727a70caea84d",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "051_section_output_default.py": {
+      "sha256": "890704892ad5d7b926652cd8729f0b65fce601e202db7e2f7f6068444215f895",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "052_idempotency_backstops.py": {
+      "sha256": "f749c51cfcbf2682e8878636f369d6f4c3e02173cbe9dd9b35a09b536ae9b59f",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "053_product_composition.py": {
+      "sha256": "ebf76f309c9234bd9d0319c36eb02fb5fb524347ddf9f54db89e0043f252b76d",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "054_product_pairs.py": {
+      "sha256": "041d60e2f034566f64c970d3318049f5efcf6c61637cb69e80b007e00f9c5fca",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "055_drop_techcards.py": {
+      "sha256": "46a382948600aa5d9c194dea4c72204946d7e6779a56852c2efbf9bb139d7856",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "056_action_journal_status_length.py": {
+      "sha256": "f331a8ed7b2a9ffdae39c9e18abbcc3a958d69bfab4188a7a4435052cfb5bb75",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "057_plan_change_set_applied_at.py": {
+      "sha256": "4fc9ea791d121308d0d55a5ebe7c13a1a0376e22a8d8cf13e534ea7b78bcc135",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "058_product_pair_quantity_norms.py": {
+      "sha256": "faf8119c1c7057735670e9734b901ecd1c923d5b210c5d66741687e4d197b2f4",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "059_product_length_raw_length.py": {
+      "sha256": "2f33dcc8c6656aa4ce66c291b75d91a97ca66518208737914e49f5635d245aaf",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "060_length_model_cutover.py": {
+      "sha256": "737e6a8f9296f71f2b6a2be1536e59212e162e381f77c28d10e39a33e1c13a34",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "061_daily_plans.py": {
+      "sha256": "1df8b77281826574eef4df06eade67e886bbd9a8976abfc1f8f9e2a471793c9b",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "062_stock_transaction_completed_operations.py": {
+      "sha256": "59390ae725c2554bb7b6c018169c5dfef14618f8204bb136923a5e7b31bbe832",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "063_work_task_skipped_stage.py": {
+      "sha256": "cd647043d0601545c67e94ff63015cd38aa28c4966843738db7f0b6e85f0f9ce",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "064_plan_position_validation_overridden.py": {
+      "sha256": "4c263d1f3a94d3f92ffd98c9798c1cd3ffe1bc638f4152d9f74aa5878bc9cf0a",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "065_route_stage_transit_normalization.py": {
+      "sha256": "9776edc5f517c4e5cfee31166dad263f95fa788f3576aa9f4ed43f0b5e199c9a",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "066_route_signature_backfill.py": {
+      "sha256": "c6303ad0a025822fca5990721d028e0d459e7e69b08a6098c1aaefe703a0dbcf",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "067_hanger_norm_key_normalization.py": {
+      "sha256": "683398e3e04b0ffb1383333cd13b170236fef2bd8b5821e8a35d695a90f284d2",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "068_route_stage_significance_from_reference.py": {
+      "sha256": "362ebeafa762e7dcc7b1efd2458fdedb756b10b00553d2679edfc5d7cb9387c6",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "069_route_signature_recalculation.py": {
+      "sha256": "b33ee56c5691a1e6e193c702a6524a4f2356813fd9daf489c523659d4c7632e4",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "070_production_plan_archive.py": {
+      "sha256": "b79cfc4eef0a59b7c1f93cb5d6affbf5ee24e2bcc56fab623347d4ea2dad71d2",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "071_route_code_identity.py": {
+      "sha256": "ec193e276bb8381e6aedba732e77a132c7b1acc2a92901d475badce289a407a4",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "072_stock_import_history.py": {
+      "sha256": "68203e310c04bc579e9ae32e61ed4b4aeae9ecc8ff5329ec3860e8ea42529163",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "073_stock_import_rows_tx_set_null.py": {
+      "sha256": "6f2f9f77b270850a4eeb65933b9c34623ac850322c412ac6d1c8c8b5bdf5e1d0",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "074_stock_balance_completed_operations.py": {
+      "sha256": "17cc2dd4bf0ecdc98f57fdca43a63419edc18485c640f73ed5b03b0e27697335",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "075_import_batch_soft_delete.py": {
+      "sha256": "47adaa4088e80eb4e912f1e6d885f26222de0a781d9c30e1cb701bcff323223a",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "076_stock_import_batch_fk_types.py": {
+      "sha256": "b324c1b8944d4406ef7c85d36bea43a11701b8551c31117bcc28282034bbe382",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "077_ready_transfer_indexes.py": {
+      "sha256": "7fa6c8f9a0b9c05c3b26d1c02bfae7fc8200b2b441852b3500af460c8e52775f",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "078_hot_path_indexes.py": {
+      "sha256": "b608d56b5e33d89f410890813561645e62a342ae6ab32c08873e260225217bd0",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "079_plan_position_validation_warnings.py": {
+      "sha256": "e7efb36e39a698fc93b3d0aaaea470487efcf4ff68c3412a43066970fdff0fc8",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "080_stock_dimensions_ops_indexes.py": {
+      "sha256": "db3a209bd28027dfa6bacb149794b705cd70d64ee1cb7bdbafb32998bb12cb6b",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "081_drop_stock_dimensions_gin.py": {
+      "sha256": "1caf6535fa74269d345ce15c92cf903e9bd58ffe7286e6b420767862bdc764fc",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "082_plan_position_validation_warnings_backfill.py": {
+      "sha256": "03657260b308559ad558d6fd208aa74dd9c093309142315f462aeb10d2c2a595",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "083_normalize_als_sku_spelling.py": {
+      "sha256": "2868bd4dcd985091688346be2c52785171d2361c104be45beeac9918606fc539",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "084_issue_source_selection.py": {
+      "sha256": "d9c1cb2fe610ed87c37b6881e181067cabf4bb3932019adebd929784b05a5a6e",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "085_section_operation_updated_at.py": {
+      "sha256": "d079659308a7630b2f80c972955aeb9d8583e57984b892367bddbc47e273b57b",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "086_product_1c_codes_source_fields.py": {
+      "sha256": "acb3b76dfb1141271e374df4b3f080734937dab3822553cd0e673ad3618dc279",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "087_product_drawing_slot.py": {
+      "sha256": "a148f198c92870b2c316153ebab68080dba000e4b3cf90310bf6eb0e989e481e",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "088_product_1c_skipped.py": {
+      "sha256": "cb9e916b346eced167dfb0da6a240ba00ed39dfce9f0544af3d1dd15e04856ad",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "089_als_sku_without_dash.py": {
+      "sha256": "5942eb3fe54c500c3eb40b6d76894c1f07dd0b9b5372ec3d761f423be6b93b06",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "090_osv_profile_articles.py": {
+      "sha256": "bf904735d72cc38f49259a4a04be9e86d9b64fb9044ed00a98fb9c6e29bbe45d",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "091_product_source_names.py": {
+      "sha256": "30503ced126cce76bbc05839f5c498619017f0e01ecf2e0557c354ed7a8980a6",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "092_plan_position_route_resolved.py": {
+      "sha256": "4781efca7657eb24e12345d964caf2ddfdb1399a2fab09292b3c10e886d9e51a",
+      "reason": "legacy до контракта (снимок 2026-12-10)"
+    },
+    "093_sh_profile_star_sku.py": {
+      "sha256": "6b75283bc46c4e444c3f431adb68dcdefb5af21e6fd1296fffb5a933d9d5b64f",
+      "reason": "legacy; 2026-12-10 sha переснят: правка только docstring (код не менялся, ревизия применена в prod как #575)"
+    }
+  }
+}
