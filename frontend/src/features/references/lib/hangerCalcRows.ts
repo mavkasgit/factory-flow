@@ -522,6 +522,21 @@ export type PairedHangerCalcRow = {
 };
 
 /**
+ * Основная длина пары (#533): `primaryLength` первого артикула, если эта
+ * длина входит в общие длины пары. Иначе — минимальная общая, как раньше:
+ * подпись «основная» у пары означает длину A+B, и длина, которой у пары нет,
+ * основной быть не может.
+ */
+export function pairedPrimaryLength(
+  productA: Product,
+  lengths: readonly number[],
+): number | null {
+  const candidate = primaryLength(productA);
+  if (candidate != null && lengths.includes(candidate)) return candidate;
+  return lengths[0] ?? null;
+}
+
+/**
  * Вьюмодели парных строк: одна строка на пару, внутри — подстроки по длинам
  * пары (ADR-0050). Режим пары выведенный (#150): авто (совместный расчёт) —
  * только если оба артикула в режиме auto; иначе ручное N из словаря пары на
@@ -535,7 +550,7 @@ export function buildPairedHangerCalcRows(
 ): PairedHangerCalcRow[] {
   return pairs.map((pair) => {
     const lengths = pair.lengths;
-    const primaryLengthMm = lengths[0] ?? null;
+    const primaryLengthMm = pairedPrimaryLength(pair.productA, lengths);
     const auto = pairModeAuto(pair.productA, pair.productB);
     const incompatibleReason = incompatible.get(pair.pairId) ?? null;
     const perimeterSum =

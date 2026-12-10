@@ -385,6 +385,30 @@ describe("buildHangerCalcRows", () => {
     expect(row.limiter).toBe("size");
   });
 
+  it("регрессия #533: основная одиночной строки — is_primary, а не минимальная длина", () => {
+    // Правка пары не должна задеть одиночные строки: у них основную задаёт
+    // is_primary, и итог/лимитер строки берутся именно с неё.
+    const product = makeProduct({
+      id: 1,
+      perimeter_mm: 64.2,
+      mount_width_mm: 19.35,
+      lengths: [productLength(2700), productLength(3000, null, true)],
+    });
+    const calcMap: CalcMap = new Map([
+      [
+        1,
+        new Map([
+          ["2700", makeResult({ total: 30, limiter: "area" })],
+          ["3000", makeResult({ total: 55, limiter: "size" })],
+        ]),
+      ],
+    ]);
+    const [row] = buildHangerCalcRows([product], calcMap, new Map());
+    expect(row.primaryLength).toBe(3000);
+    expect(row.total).toBe(55);
+    expect(row.limiter).toBe("size");
+  });
+
   it("ручной артикул с устаревшим auto: итог — только manual (#64)", () => {
     const product = makeProduct({
       id: 6,
@@ -673,6 +697,84 @@ describe("buildPairedHangerCalcRows", () => {
     // Суммы пары идут в формулы совместного расчёта (Feature Envy fix).
     expect(row.perimeterSum).toBe(128.4);
     expect(row.widthSum).toBe(38.7);
+  });
+
+  it("основная длина пары — is_primary первого артикула, а не минимальная общая (#533)", () => {
+    const pair = makePair({
+      productA: makeProduct({
+        id: 1,
+        sku: "ЮП-A",
+        perimeter_mm: 64.2,
+        mount_width_mm: 19.35,
+        // Основная у A — 3000, хотя минимальная общая пары — 2700.
+        lengths: [productLength(2700), productLength(3000, null, true)],
+      }),
+      productB: makeProduct({
+        id: 2,
+        sku: "ЮП-B",
+        perimeter_mm: 64.2,
+        mount_width_mm: 19.35,
+        lengths: productLengths(2700, 3000),
+      }),
+      lengths: [2700, 3000],
+    });
+    const calcMap = new Map([
+      [
+        7,
+        new Map([
+          ["2700", makeResult({ total: 30, limiter: "area" })],
+          ["3000", makeResult({ total: 55, limiter: "size" })],
+        ]),
+      ],
+    ]);
+    const [row] = buildPairedHangerCalcRows([pair], calcMap, new Map());
+
+    expect(row.primaryLength).toBe(3000);
+    expect(row.lines.find((line) => line.lengthMm === 2700)?.isPrimary).toBe(false);
+    // Бейдж «основная» читает именно isPrimary подстроки.
+    expect(row.lines.find((line) => line.lengthMm === 3000)?.isPrimary).toBe(true);
+    // По этой же длине считаются ключи сортировки и попапера фильтров.
+    expect(row.total).toBe(55);
+    expect(row.limiter).toBe("size");
+  });
+
+  it("фолбэк #533: основной длины A нет среди общих — прежняя минимальная общая", () => {
+    // У A основная 2700 (is_primary), но у B такой длины нет: общие пары —
+    // только 3000 и 3500. Основной длины первого артикула среди них нет,
+    // поэтому остаётся минимальная общая — 3000, а не длина, которой у пары нет.
+    const pair = makePair({
+      productA: makeProduct({
+        id: 1,
+        sku: "ЮП-A",
+        perimeter_mm: 64.2,
+        mount_width_mm: 19.35,
+        lengths: [productLength(2700, null, true), productLength(3000), productLength(3500)],
+      }),
+      productB: makeProduct({
+        id: 2,
+        sku: "ЮП-B",
+        perimeter_mm: 64.2,
+        mount_width_mm: 19.35,
+        lengths: productLengths(3000, 3500),
+      }),
+      lengths: [3000, 3500],
+    });
+    const calcMap = new Map([
+      [
+        7,
+        new Map([
+          ["3000", makeResult({ total: 30, limiter: "area" })],
+          ["3500", makeResult({ total: 20, limiter: "size" })],
+        ]),
+      ],
+    ]);
+    const [row] = buildPairedHangerCalcRows([pair], calcMap, new Map());
+
+    expect(row.primaryLength).toBe(3000);
+    expect(row.lines.find((line) => line.lengthMm === 3000)?.isPrimary).toBe(true);
+    expect(row.lines.find((line) => line.lengthMm === 3500)?.isPrimary).toBe(false);
+    expect(row.total).toBe(30);
+    expect(row.limiter).toBe("area");
   });
 
   it("ручная пара: итог — ручное N из словаря пары на основной длине", () => {
