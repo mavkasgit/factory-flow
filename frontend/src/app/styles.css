@@ -273,3 +273,14 @@
     }
   }
 }
+
+/* xyflow 13 ставит `color-scheme: light dark` внутри @layer xyflow, поэтому
+   канвас берёт схему ОС, а не тему профиля. Наша нелейерная пара возвращает
+   управление классу `.dark` на <html>. */
+.react-flow {
+  color-scheme: light;
+}
+
+.dark .react-flow {
+  color-scheme: dark;
+}
