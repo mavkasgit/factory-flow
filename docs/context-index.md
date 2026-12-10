@@ -23,7 +23,7 @@
 | [`excel-import-10-unique-scenarios.md`](excel-import-10-unique-scenarios.md) | Импорт Excel | Сценарии и валидация |
 | [`catalog-excel-format.md`](catalog-excel-format.md) | **Справочник сырья (Excel)** | Формат импорта/выгрузки, round-trip, нормы, «Фото» |
 | [`catalog/ktm-profile-register.md`](catalog/ktm-profile-register.md) | **Реестр профилей KTM** | Одна строка на артикул: все данные прод-БД, фото, связи, уверенность, подтверждено/опровергнуто. Обновление: `npm run docs:profiles` |
-| [`catalog/discrepancies-decisions.md`](catalog/discrepancies-decisions.md) | **Расхождения: очередь решений** | 13 открытых КПЗ-расхождений по группам + 10 N-расхождений (5 после #511), одна рекомендация на пункт |
+| [`catalog/discrepancies-decisions.md`](catalog/discrepancies-decisions.md) | **Расхождения: очередь решений** | 13 открытых КПЗ-расхождений по группам + 10 N-расхождений (5 после #511) + 6 спорных источников чертежа (#578), одна рекомендация на пункт |
 | [`excel-import-route-passport.md`](excel-import-route-passport.md) | Импорт плана | Парсинг маршрутов из Excel |
 | [`plan-import-spec.md`](plan-import-spec.md) | **Импорт плана** | Спека ускорения/стабилизации импорта, коды строк, apply/rollback |
 | [`stock-import-history-spec.md`](stock-import-history-spec.md) | **Импорт остатков** | Реестр батчей, просмотр, откат, удаление из списка (#232) |

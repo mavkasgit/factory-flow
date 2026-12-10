@@ -15,6 +15,10 @@
 | `dimensions/dimensions-reconciled.csv` | сверка периметров/габаритов: архив, плакат, лучшее значение, источник |
 | `decisions-applied.csv` | применённые решения по спорным артикулам |
 
+`drawings-candidates/` — превью спорных архивных чертежей для раздела C
+[`discrepancies-decisions.md`](../../docs/catalog/discrepancies-decisions.md);
+в сборке реестра не участвуют, это доказательства для страницы решений.
+
 ## Происхождение этой копии
 
 Оригинал жил в `data/tmp/poster-photos/audit` (каталог `data/` в gitignore) и
