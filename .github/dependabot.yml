@@ -46,6 +46,11 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    ignore:
+      # TS 7 не поддержан typescript-eslint (<6.1.0) — вернуться, когда выйдет поддержка.
+      - dependency-name: "typescript"
+        update-types:
+          - version-update:semver-major
     groups:
       npm-frontend-minor-patch:
         applies-to: version-updates
