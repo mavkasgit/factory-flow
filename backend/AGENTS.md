@@ -40,6 +40,8 @@ backend/app/
   автогенерацию, `npm run db:migrate` проверяет файл до подключения к БД,
   `npm run migrations:check` делает то же отдельно. Поля шапки, правила и
   baseline истории - [`docs/quality/migrations.md`](../docs/quality/migrations.md).
+  Карта групп ревизий, служебные таблицы и односторонний legacy -
+  [`alembic/versions/README.md`](alembic/versions/README.md).
 - **Удалённая уже применённая ревизия.** `alembic stamp` не найдёт файл
   ревизии: выровняйте `alembic_version` SQL-ом (`update alembic_version set
   version_num='<предыдущая>'`) или временной заглушкой, затем проверьте

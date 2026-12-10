@@ -28,11 +28,12 @@ target_metadata = Base.metadata
 
 
 #: Служебные таблицы шагов пересчёта. Их создают миграции-пересчёты
-#: (`071_route_code_identity`, `218_hanger_norm_key_normalization` и т.п.) как
-#: временные артефакты, и на них опираются тесты (`tests/test_migrations.py`
+#: (`067_hanger_norm_key_normalization`, `068_route_stage_significance_from_reference`,
+#: `069_route_signature_recalculation`, `071_route_code_identity`) как протокол
+#: прогона, и на них опираются тесты (`tests/test_hanger_norm_key_migration_218.py`
 #: читает `hanger_norm_key_migration`). В моделях они не описаны намеренно —
 #: autogenerate не должен предлагать их удаление, иначе `alembic check` красный
-#: всегда (тикет #261).
+#: всегда (тикет #261). Карта — `alembic/versions/README.md`.
 MIGRATION_HELPER_TABLES = frozenset(
     {
         "route_signature_migration",
