@@ -3,11 +3,11 @@
 
 Реестр профилей — логический дамп каталога: артикулы со всеми полями,
 длины (включая raw_length_mm и is_primary), размеры, флаги обработки,
-пары с ручными нормами и пути фото. Скрипт разворачивает его обратно в
-таблицы каталога:
+пары с ручными нормами, пути фото, коды 1С и внешние наименования. Скрипт
+разворачивает его обратно в таблицы каталога:
 
   products, product_lengths, product_dimensions, product_processing_flags,
-  product_pairs, product_compositions.
+  product_pairs, product_compositions, product_1c_codes, product_source_names.
 
 **Границы.** Скрипт восстанавливает только каталог. Планы, задания, остатки,
 маршруты, импорт-историю, пользователей и прочие доменные данные он не
@@ -105,7 +105,19 @@ from (
       from product_compositions pc
       join products cp on cp.id = pc.component_product_id
       where pc.product_id = p.id
-    ), '[]'::json) as composition
+    ), '[]'::json) as composition,
+    coalesce((
+      select json_agg(json_build_object('code', c.code, 'source', c.source) order by c.code)
+      from product_1c_codes c where c.product_id = p.id
+    ), '[]'::json) as codes,
+    coalesce((
+      select json_agg(json_build_object(
+        'name_raw', s.name_raw,
+        'name_norm', s.name_norm,
+        'source', s.source
+      ) order by s.name_norm)
+      from product_source_names s where s.product_id = p.id
+    ), '[]'::json) as source_names
   from products p
 ) t;
 """
@@ -145,6 +157,8 @@ CATALOG_CLEAR = (
     "DELETE FROM product_dimensions;\n"
     "DELETE FROM product_lengths;\n"
     "DELETE FROM product_pairs;\n"
+    "DELETE FROM product_1c_codes;\n"
+    "DELETE FROM product_source_names;\n"
 )
 
 
@@ -186,6 +200,8 @@ def raw_row(product: dict, adds: set[str]) -> dict:
         "dimensions": product["dimensions"],
         "processing_flags": product["processing_flags"],
         "composition": product["composition"],
+        "codes": product["1c_codes"],
+        "source_names": product["source_names"],
     }
     for key in NULLABLE_TEXT:
         if rec[key] == "":
@@ -232,6 +248,11 @@ def build_plan(register_path: Path, meta_path: Path) -> dict:
         pairs[key] = parse_pair_quantity(rel.get("note") or "")
 
     compositions = [(r["id"], c) for r in rows for c in r["composition"]]
+    codes = [(r["id"], c) for r in rows for c in r["codes"]]
+    source_names = [(r["id"], s) for r in rows for s in r["source_names"]]
+    all_codes = [entry["code"] for _, entry in codes]
+    if len(set(all_codes)) != len(all_codes):
+        raise SystemExit("в реестре повторяется код 1С: код уникален, восстановление остановлено")
 
     return {
         "rows": rows,
@@ -244,6 +265,8 @@ def build_plan(register_path: Path, meta_path: Path) -> dict:
             for (a, b), qty in pairs.items()
         ],
         "compositions": compositions,
+        "codes": codes,
+        "source_names": source_names,
         "expected_fingerprint": doc.get("db_fingerprint"),
     }
 
@@ -412,6 +435,19 @@ def emit_sql(plan: dict, allow_prune: bool = False) -> str:
             f"{a}, {b}, {sql_json(qty)});"
         )
 
+    for product_id, entry in plan["codes"]:
+        out.append(
+            "INSERT INTO product_1c_codes (product_id, code, source) VALUES ("
+            f"{product_id}, {sql_literal(entry['code'])}, {sql_literal(entry['source'])});"
+        )
+
+    for product_id, entry in plan["source_names"]:
+        out.append(
+            "INSERT INTO product_source_names (product_id, name_raw, name_norm, source) VALUES ("
+            f"{product_id}, {sql_literal(entry['name_raw'])}, "
+            f"{sql_literal(entry['name_norm'])}, {sql_literal(entry['source'])});"
+        )
+
     out.append(
         "SELECT setval(pg_get_serial_sequence('products', 'id'),"
         " (SELECT max(id) FROM products));"
@@ -519,6 +555,17 @@ async def apply(dsn: str, plan: dict, allow_prune: bool = False) -> None:
                     " VALUES ($1,$2,$3::jsonb)",
                     a, b, json.dumps(qty, ensure_ascii=False),
                 )
+            for product_id, entry in plan["codes"]:
+                await conn.execute(
+                    "INSERT INTO product_1c_codes (product_id, code, source) VALUES ($1,$2,$3)",
+                    product_id, entry["code"], entry["source"],
+                )
+            for product_id, entry in plan["source_names"]:
+                await conn.execute(
+                    "INSERT INTO product_source_names (product_id, name_raw, name_norm, source)"
+                    " VALUES ($1,$2,$3,$4)",
+                    product_id, entry["name_raw"], entry["name_norm"], entry["source"],
+                )
             await conn.execute(
                 "SELECT setval(pg_get_serial_sequence('products', 'id'), (SELECT max(id) FROM products))"
             )
@@ -557,7 +604,11 @@ def main() -> int:
     local = fingerprint(rows)
     print(f"реестр: {args.register}")
     print(f"артикулов {len(rows)}, длин {len(plan['lengths'])}, размеров {len(plan['dimensions'])}")
-    print(f"флагов {len(plan['flags'])}, связей флагов {len(plan['flag_links'])}, пар {len(plan['pairs'])}")
+    print(
+        f"флагов {len(plan['flags'])}, связей флагов {len(plan['flag_links'])}, "
+        f"пар {len(plan['pairs'])}, кодов 1С {len(plan['codes'])}, "
+        f"внешних наименований {len(plan['source_names'])}"
+    )
     print(f"отпечаток из реестра {plan['expected_fingerprint']}, пересчёт по реестру {local}")
     if local != plan["expected_fingerprint"]:
         raise SystemExit("реестр сам не сходится с собственным отпечатком — разбираться до записи")

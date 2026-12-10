@@ -2,9 +2,10 @@
 // Проверка: каждое фото из реестра каталога есть в архиве git.
 //
 // `docs/catalog/ktm-profile-register.json` хранит пути фото (`photo_full`,
-// `photo_thumb`), а байты лежат в `assets/catalog-photos/` (единственная копия
-// в git). Без этой проверки реестр может ссылаться на файл, которого никто не
-// хранит: после сноса `data/` такие ссылки уже приводили к пустым карточкам.
+// `photo_thumb`) и чертежей (`drawing_full`), а байты лежат в
+// `assets/catalog-photos/` (единственная копия в git). Без этой проверки реестр
+// может ссылаться на файл, которого никто не хранит: после сноса `data/` такие
+// ссылки уже приводили к пустым карточкам и потерянным чертежам.
 //
 // Шаг гейта `catalog-photos` зовёт `--strict` (нехватка — exit 1). Без флага
 // команда остаётся отчётом: читает, называет, но не роняет сборку.
@@ -22,7 +23,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const DEFAULT_REGISTER = join(ROOT, "docs", "catalog", "ktm-profile-register.json");
 const DEFAULT_ARCHIVE = join(ROOT, "assets", "catalog-photos");
-const PHOTO_KEYS = ["photo_full", "photo_thumb"];
+const PHOTO_KEYS = ["photo_full", "photo_thumb", "drawing_full"];
 
 function flagValue(args, name, fallback) {
   const index = args.indexOf(name);

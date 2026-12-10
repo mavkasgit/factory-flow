@@ -96,6 +96,9 @@ def _expected_counts(document: dict) -> dict[str, int]:
         "lengths": sum(len(product["lengths"]) for product in document["products"]),
         "dimensions": sum(len(product["dimensions"]) for product in document["products"]),
         "pairs": len(pair_keys),
+        "codes": sum(len(product["1c_codes"]) for product in document["products"]),
+        "source_names": sum(len(product["source_names"]) for product in document["products"]),
+        "drawings": sum(1 for product in document["products"] if product["drawing_full"]),
     }
 
 
@@ -136,13 +139,20 @@ async def _fetch_counts(url: str) -> dict[str, int]:
               (select count(*) from products) as products,
               (select count(*) from product_lengths) as lengths,
               (select count(*) from product_dimensions) as dimensions,
-              (select count(*) from product_pairs) as pairs
+              (select count(*) from product_pairs) as pairs,
+              (select count(*) from product_1c_codes) as codes,
+              (select count(*) from product_source_names) as source_names,
+              (select count(*) from products
+                where drawing_full is not null and drawing_full <> '') as drawings
             """
         )
     finally:
         await conn.close()
     assert row is not None
-    return {key: int(row[key]) for key in ("products", "lengths", "dimensions", "pairs")}
+    return {
+        key: int(row[key])
+        for key in ("products", "lengths", "dimensions", "pairs", "codes", "source_names", "drawings")
+    }
 
 
 async def _fetch_product_rows(url: str, sql: str) -> list[dict]:
@@ -277,14 +287,22 @@ def _register_copy_with_drawing(tmp_path: Path, product_id: int) -> Path:
 
 
 async def _seed_dependent_state(url: str, product_id: int) -> None:
+    """Строка вне каталога, связанная с products внешним ключом.
+
+    Раньше пробой служила строка `product_1c_codes`, но теперь коды 1С — часть
+    реестра и восстанавливаются вместе с ним. Отдельная таблица доказывает
+    ровно то, что нужно: `TRUNCATE products ... CASCADE` снёс бы её, а явный
+    `DELETE` каталоговых таблиц — нет.
+    """
     conn = await asyncpg.connect(_plain_dsn(url))
     try:
-        # Строка вне каталога: `TRUNCATE ... CASCADE` снёс бы её вместе с products.
         await conn.execute(
-            "INSERT INTO product_1c_codes (product_id, code, source)"
-            " VALUES ($1, 'PROBE-RESTORE', 'probe') ON CONFLICT (code) DO NOTHING",
-            product_id,
+            "CREATE TABLE IF NOT EXISTS restore_probe ("
+            " id bigserial PRIMARY KEY,"
+            " product_id bigint NOT NULL REFERENCES products(id) ON DELETE CASCADE)"
         )
+        await conn.execute("DELETE FROM restore_probe")
+        await conn.execute("INSERT INTO restore_probe (product_id) VALUES ($1)", product_id)
     finally:
         await conn.close()
 
@@ -293,8 +311,8 @@ async def _dependent_state(url: str, product_id: int) -> tuple[int, str | None, 
     conn = await asyncpg.connect(_plain_dsn(url))
     try:
         row = await conn.fetchrow(
-            "SELECT (SELECT count(*) FROM product_1c_codes"
-            "  WHERE product_id = $1 AND code = 'PROBE-RESTORE') AS probe,"
+            "SELECT (SELECT count(*) FROM restore_probe"
+            "  WHERE product_id = $1) AS probe,"
             " drawing_full, visual_origin FROM products WHERE id = $1",
             product_id,
         )
@@ -309,8 +327,10 @@ def test_restore_keeps_dependents_and_carries_drawing_slots(
 ) -> None:
     """Ломает ровно два бага: `TRUNCATE ... CASCADE` и потерю `drawing_full`.
 
-    Тест последний в модуле: он меняет строку каталога в общей БД фикстуры,
-    поэтому отпечаток из соседних тестов должен быть снят до него.
+    Пробой служит таблица вне реестра, связанная с `products` внешним ключом:
+    восстановление чистит только каталоговые таблицы, поэтому строка обязана
+    пережить прогон. Тест последний в модуле: он меняет строку каталога в общей
+    БД фикстуры, поэтому отпечаток из соседних тестов должен быть снят до него.
     """
     url = restored_catalog["target_url"]
     product_id = int(_register()["products"][0]["id"])
@@ -329,6 +349,6 @@ def test_restore_keeps_dependents_and_carries_drawing_slots(
     asyncio.run(_apply_sql(url, sql_path.read_text(encoding="utf-8")))
 
     probe, drawing, origin = asyncio.run(_dependent_state(url, product_id))
-    assert probe == 1, "строка product_1c_codes исчезла — это CASCADE, а не каталог"
+    assert probe == 1, "строка вне каталога исчезла — это CASCADE, а не каталог"
     assert drawing == "products/probe_drawing.png"
     assert origin == "own"

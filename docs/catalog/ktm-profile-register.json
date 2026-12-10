@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-10T11:22:24+00:00",
-  "db_fingerprint": "5b523144e9acd354",
+  "generated_at": "2026-12-10T12:03:19+00:00",
+  "db_fingerprint": "d201c2ff37455528",
   "review_fingerprint": "eadd2afb3886af83",
   "db": {
     "container": "ktm2000-postgres-prod",
@@ -1041,6 +1041,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -1204,6 +1206,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -1350,6 +1354,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -1496,6 +1502,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -1642,6 +1650,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -1786,6 +1796,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -1925,6 +1937,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -2064,6 +2078,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -2205,6 +2221,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -2353,6 +2371,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -2516,6 +2536,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -2678,6 +2700,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "resolved",
@@ -2839,6 +2863,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -2998,6 +3024,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -3173,6 +3201,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -3320,6 +3350,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -3465,6 +3497,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -3588,6 +3622,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -3729,6 +3765,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -3876,6 +3914,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -4009,8 +4049,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/АТ-7121_full.jpg",
       "photo_thumb": "products/АТ-7121_thumb.jpg",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/АТ-7121_21_drawing.png",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "615x878",
@@ -4041,6 +4081,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -4214,6 +4256,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -4363,6 +4407,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -4520,6 +4566,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "resolved",
@@ -4667,6 +4715,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -4825,6 +4875,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "resolved",
@@ -4996,6 +5048,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -5193,6 +5247,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "05-wall-panels",
       "review_status": "open",
@@ -5388,6 +5444,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -5580,6 +5638,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -5777,6 +5837,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -5948,6 +6010,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -6120,6 +6184,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -6318,6 +6384,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -6481,6 +6549,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -6661,6 +6731,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -6825,6 +6897,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "resolved",
@@ -6974,6 +7048,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -7147,6 +7223,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "05-wall-panels",
       "review_status": "open",
@@ -7306,6 +7384,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -7452,6 +7532,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -7623,6 +7705,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -7786,6 +7870,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -7980,6 +8066,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "resolved",
@@ -8137,6 +8225,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -8302,6 +8392,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "06-joints-kants",
       "review_status": "open",
@@ -8509,6 +8601,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "14323",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "06-joints-kants",
       "review_status": "open",
@@ -8678,6 +8777,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -8852,6 +8953,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -9000,6 +9103,14 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [
+        {
+          "name_raw": "ЮП-2464-1",
+          "name_norm": "юп-2464-1",
+          "source": "migrated_alias"
+        }
+      ],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -9145,6 +9256,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -9292,6 +9405,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "06-joints-kants",
       "review_status": "open",
@@ -9441,6 +9556,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "06-joints-kants",
       "review_status": "open",
@@ -9600,6 +9717,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "06-joints-kants",
       "review_status": "open",
@@ -9777,6 +9896,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -9921,6 +10042,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -10057,8 +10180,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/ЮП-2630_full.jpg",
       "photo_thumb": "products/ЮП-2630_thumb.jpg",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/ЮП-2630_57_drawing.png",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "604x846",
@@ -10093,6 +10216,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "resolved",
@@ -10261,6 +10386,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -10402,6 +10529,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -10555,6 +10684,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -10711,6 +10842,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -10827,8 +10960,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/ЮП-272_full.jpg",
       "photo_thumb": "products/ЮП-272_thumb.jpg",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/ЮП-272_62_drawing.jpg",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "614x894",
@@ -10859,6 +10992,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -11022,6 +11157,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "resolved",
@@ -11170,6 +11307,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "resolved",
@@ -11318,6 +11457,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "02-corners",
       "review_status": "open",
@@ -11476,6 +11617,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -11639,6 +11782,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "resolved",
@@ -11800,6 +11945,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -11964,6 +12111,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -12119,6 +12268,14 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [
+        {
+          "name_raw": "Стык Т-образный 23мм",
+          "name_norm": "стык т-образный 23мм",
+          "source": "migrated_alias"
+        }
+      ],
       "audit_group": "09-discrepancies",
       "base_audit_group": "06-joints-kants",
       "review_status": "open",
@@ -12324,6 +12481,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -12506,6 +12665,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "resolved",
@@ -12667,6 +12828,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -12838,6 +13001,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -13035,6 +13200,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -13204,6 +13371,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -13356,6 +13525,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -13513,6 +13684,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -13662,6 +13835,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -13819,6 +13994,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -13990,6 +14167,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -14136,6 +14315,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -14285,6 +14466,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -14441,6 +14624,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -14609,6 +14794,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "02-corners",
       "review_status": "open",
@@ -14776,6 +14963,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -14934,6 +15123,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -15073,6 +15264,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -15228,6 +15421,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -15368,6 +15563,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -15517,6 +15714,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -15643,6 +15842,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -15787,6 +15988,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -15935,6 +16138,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -16109,6 +16314,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -16257,6 +16464,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -16438,6 +16647,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -16578,6 +16789,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -16735,6 +16948,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -16892,6 +17107,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -17038,6 +17255,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -17220,6 +17439,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "14312",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -17364,6 +17590,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -17523,6 +17751,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "05-wall-panels",
       "base_audit_group": "05-wall-panels",
       "review_status": "",
@@ -17672,6 +17902,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -17872,6 +18104,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "12598",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -18014,6 +18253,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -18157,6 +18398,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "06-joints-kants",
       "base_audit_group": "06-joints-kants",
       "review_status": "",
@@ -18349,6 +18592,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "resolved",
@@ -18531,6 +18776,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -18717,8 +18964,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/110_full.jpg",
       "photo_thumb": "products/110_111_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/110_111_drawing.jpg",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1081x1484",
@@ -18754,6 +19001,117 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "15736",
+          "source": "changeset"
+        },
+        {
+          "code": "15738",
+          "source": "changeset"
+        },
+        {
+          "code": "15742",
+          "source": "changeset"
+        },
+        {
+          "code": "15744",
+          "source": "changeset"
+        },
+        {
+          "code": "15794",
+          "source": "changeset"
+        },
+        {
+          "code": "15808",
+          "source": "changeset"
+        },
+        {
+          "code": "15810",
+          "source": "changeset"
+        },
+        {
+          "code": "17201",
+          "source": "changeset"
+        },
+        {
+          "code": "203",
+          "source": "changeset"
+        },
+        {
+          "code": "213",
+          "source": "changeset"
+        },
+        {
+          "code": "215",
+          "source": "changeset"
+        },
+        {
+          "code": "217",
+          "source": "changeset"
+        },
+        {
+          "code": "219",
+          "source": "changeset"
+        },
+        {
+          "code": "255",
+          "source": "changeset"
+        },
+        {
+          "code": "257",
+          "source": "changeset"
+        },
+        {
+          "code": "2807",
+          "source": "changeset"
+        },
+        {
+          "code": "284",
+          "source": "changeset"
+        },
+        {
+          "code": "288",
+          "source": "changeset"
+        },
+        {
+          "code": "290",
+          "source": "changeset"
+        },
+        {
+          "code": "292",
+          "source": "changeset"
+        },
+        {
+          "code": "304",
+          "source": "changeset"
+        },
+        {
+          "code": "308",
+          "source": "changeset"
+        },
+        {
+          "code": "310",
+          "source": "changeset"
+        },
+        {
+          "code": "5004",
+          "source": "changeset"
+        },
+        {
+          "code": "9936",
+          "source": "changeset"
+        },
+        {
+          "code": "9938",
+          "source": "changeset"
+        },
+        {
+          "code": "9940",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -18907,8 +19265,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/120_full.jpg",
       "photo_thumb": "products/120_112_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/120_112_drawing.png",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1080x1479",
@@ -18944,6 +19302,89 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "15830",
+          "source": "changeset"
+        },
+        {
+          "code": "15838",
+          "source": "changeset"
+        },
+        {
+          "code": "15846",
+          "source": "changeset"
+        },
+        {
+          "code": "15850",
+          "source": "changeset"
+        },
+        {
+          "code": "15856",
+          "source": "changeset"
+        },
+        {
+          "code": "18112",
+          "source": "changeset"
+        },
+        {
+          "code": "1895",
+          "source": "changeset"
+        },
+        {
+          "code": "1908",
+          "source": "changeset"
+        },
+        {
+          "code": "342",
+          "source": "changeset"
+        },
+        {
+          "code": "397",
+          "source": "changeset"
+        },
+        {
+          "code": "399",
+          "source": "changeset"
+        },
+        {
+          "code": "415",
+          "source": "changeset"
+        },
+        {
+          "code": "449",
+          "source": "changeset"
+        },
+        {
+          "code": "453",
+          "source": "changeset"
+        },
+        {
+          "code": "457",
+          "source": "changeset"
+        },
+        {
+          "code": "463",
+          "source": "changeset"
+        },
+        {
+          "code": "475",
+          "source": "changeset"
+        },
+        {
+          "code": "491",
+          "source": "changeset"
+        },
+        {
+          "code": "497",
+          "source": "changeset"
+        },
+        {
+          "code": "505",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -19111,6 +19552,21 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "2859",
+          "source": "changeset"
+        },
+        {
+          "code": "2863",
+          "source": "changeset"
+        },
+        {
+          "code": "2865",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -19258,6 +19714,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -19392,8 +19850,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/2212_full.jpg",
       "photo_thumb": "products/2212_116_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/2212_116_drawing.jpg",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "286x395",
@@ -19429,6 +19887,85 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "19319",
+          "source": "changeset"
+        },
+        {
+          "code": "19902",
+          "source": "changeset"
+        },
+        {
+          "code": "20084",
+          "source": "changeset"
+        },
+        {
+          "code": "20704",
+          "source": "changeset"
+        },
+        {
+          "code": "20709",
+          "source": "changeset"
+        },
+        {
+          "code": "20744",
+          "source": "changeset"
+        },
+        {
+          "code": "20747",
+          "source": "changeset"
+        },
+        {
+          "code": "20749",
+          "source": "changeset"
+        },
+        {
+          "code": "20751",
+          "source": "changeset"
+        },
+        {
+          "code": "20753",
+          "source": "changeset"
+        },
+        {
+          "code": "20809",
+          "source": "changeset"
+        },
+        {
+          "code": "2916",
+          "source": "changeset"
+        },
+        {
+          "code": "2917",
+          "source": "changeset"
+        },
+        {
+          "code": "2922",
+          "source": "changeset"
+        },
+        {
+          "code": "4597",
+          "source": "changeset"
+        },
+        {
+          "code": "5962",
+          "source": "changeset"
+        },
+        {
+          "code": "9758",
+          "source": "changeset"
+        },
+        {
+          "code": "9762",
+          "source": "changeset"
+        },
+        {
+          "code": "9764",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -19598,6 +20135,21 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "1996",
+          "source": "changeset"
+        },
+        {
+          "code": "1998",
+          "source": "changeset"
+        },
+        {
+          "code": "2932",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -19785,6 +20337,21 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "621",
+          "source": "changeset"
+        },
+        {
+          "code": "630",
+          "source": "changeset"
+        },
+        {
+          "code": "632",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "resolved",
@@ -19959,6 +20526,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -20105,6 +20674,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -20266,6 +20837,17 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "2949",
+          "source": "changeset"
+        },
+        {
+          "code": "2950",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -20465,6 +21047,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -20611,6 +21195,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -20757,6 +21343,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -20907,6 +21495,21 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "2004",
+          "source": "changeset"
+        },
+        {
+          "code": "2007",
+          "source": "changeset"
+        },
+        {
+          "code": "645",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -21044,8 +21647,8 @@
       "n_auto_by_raw": false,
       "photo_full": "products/314_127_full.png",
       "photo_thumb": "products/314_127_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/314_127_drawing.jpg",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "887x1220",
@@ -21081,6 +21684,53 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "10118",
+          "source": "changeset"
+        },
+        {
+          "code": "17147",
+          "source": "changeset"
+        },
+        {
+          "code": "17153",
+          "source": "changeset"
+        },
+        {
+          "code": "19003",
+          "source": "changeset"
+        },
+        {
+          "code": "19029",
+          "source": "changeset"
+        },
+        {
+          "code": "2024",
+          "source": "changeset"
+        },
+        {
+          "code": "20755",
+          "source": "changeset"
+        },
+        {
+          "code": "20757",
+          "source": "changeset"
+        },
+        {
+          "code": "4601",
+          "source": "changeset"
+        },
+        {
+          "code": "659",
+          "source": "changeset"
+        },
+        {
+          "code": "8350",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -21254,6 +21904,77 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "18675",
+          "source": "changeset"
+        },
+        {
+          "code": "21563",
+          "source": "changeset"
+        },
+        {
+          "code": "21565",
+          "source": "changeset"
+        },
+        {
+          "code": "22452",
+          "source": "changeset"
+        },
+        {
+          "code": "22549",
+          "source": "changeset"
+        },
+        {
+          "code": "22551",
+          "source": "changeset"
+        },
+        {
+          "code": "22553",
+          "source": "changeset"
+        },
+        {
+          "code": "22555",
+          "source": "changeset"
+        },
+        {
+          "code": "22557",
+          "source": "changeset"
+        },
+        {
+          "code": "22559",
+          "source": "changeset"
+        },
+        {
+          "code": "22561",
+          "source": "changeset"
+        },
+        {
+          "code": "22563",
+          "source": "changeset"
+        },
+        {
+          "code": "22565",
+          "source": "changeset"
+        },
+        {
+          "code": "22567",
+          "source": "changeset"
+        },
+        {
+          "code": "22569",
+          "source": "changeset"
+        },
+        {
+          "code": "22571",
+          "source": "changeset"
+        },
+        {
+          "code": "722",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -21391,6 +22112,17 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "3064",
+          "source": "changeset"
+        },
+        {
+          "code": "747",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -21543,6 +22275,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -21696,6 +22430,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -21832,8 +22568,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/3414_full.jpg",
       "photo_thumb": "products/3414_132_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/3414_132_drawing.png",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1082x1488",
@@ -21869,6 +22605,65 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "10010",
+          "source": "changeset"
+        },
+        {
+          "code": "15905",
+          "source": "changeset"
+        },
+        {
+          "code": "18098",
+          "source": "changeset"
+        },
+        {
+          "code": "18763",
+          "source": "changeset"
+        },
+        {
+          "code": "19497",
+          "source": "changeset"
+        },
+        {
+          "code": "19501",
+          "source": "changeset"
+        },
+        {
+          "code": "19694",
+          "source": "changeset"
+        },
+        {
+          "code": "3106",
+          "source": "changeset"
+        },
+        {
+          "code": "3107",
+          "source": "changeset"
+        },
+        {
+          "code": "3915",
+          "source": "changeset"
+        },
+        {
+          "code": "787",
+          "source": "changeset"
+        },
+        {
+          "code": "791",
+          "source": "changeset"
+        },
+        {
+          "code": "795",
+          "source": "changeset"
+        },
+        {
+          "code": "797",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -22016,6 +22811,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -22169,6 +22966,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -22316,6 +23115,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -22469,6 +23270,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -22630,6 +23433,29 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "2333",
+          "source": "changeset"
+        },
+        {
+          "code": "3176",
+          "source": "changeset"
+        },
+        {
+          "code": "3178",
+          "source": "changeset"
+        },
+        {
+          "code": "3181",
+          "source": "changeset"
+        },
+        {
+          "code": "969",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -22786,6 +23612,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -22957,6 +23785,25 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "1020",
+          "source": "changeset"
+        },
+        {
+          "code": "1022",
+          "source": "changeset"
+        },
+        {
+          "code": "2351",
+          "source": "changeset"
+        },
+        {
+          "code": "2353",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "resolved",
@@ -23139,6 +23986,17 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "1030",
+          "source": "changeset"
+        },
+        {
+          "code": "3920",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "resolved",
@@ -23306,6 +24164,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -23471,6 +24331,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -23656,6 +24518,81 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "10599",
+          "source": "changeset"
+        },
+        {
+          "code": "10603",
+          "source": "changeset"
+        },
+        {
+          "code": "15951",
+          "source": "changeset"
+        },
+        {
+          "code": "15957",
+          "source": "changeset"
+        },
+        {
+          "code": "15967",
+          "source": "changeset"
+        },
+        {
+          "code": "15973",
+          "source": "changeset"
+        },
+        {
+          "code": "17454",
+          "source": "changeset"
+        },
+        {
+          "code": "17463",
+          "source": "changeset"
+        },
+        {
+          "code": "18465",
+          "source": "changeset"
+        },
+        {
+          "code": "18501",
+          "source": "changeset"
+        },
+        {
+          "code": "22575",
+          "source": "changeset"
+        },
+        {
+          "code": "22577",
+          "source": "changeset"
+        },
+        {
+          "code": "22579",
+          "source": "changeset"
+        },
+        {
+          "code": "22581",
+          "source": "changeset"
+        },
+        {
+          "code": "6995",
+          "source": "changeset"
+        },
+        {
+          "code": "6997",
+          "source": "changeset"
+        },
+        {
+          "code": "6999",
+          "source": "changeset"
+        },
+        {
+          "code": "7001",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -23784,8 +24721,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/664_full.jpg",
       "photo_thumb": "products/664_144_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/664_144_drawing.jpg",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "296x405",
@@ -23821,6 +24758,93 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "1109",
+          "source": "changeset"
+        },
+        {
+          "code": "1115",
+          "source": "changeset"
+        },
+        {
+          "code": "1160",
+          "source": "changeset"
+        },
+        {
+          "code": "1162",
+          "source": "changeset"
+        },
+        {
+          "code": "16018",
+          "source": "changeset"
+        },
+        {
+          "code": "16024",
+          "source": "changeset"
+        },
+        {
+          "code": "16034",
+          "source": "changeset"
+        },
+        {
+          "code": "16040",
+          "source": "changeset"
+        },
+        {
+          "code": "17389",
+          "source": "changeset"
+        },
+        {
+          "code": "18752",
+          "source": "changeset"
+        },
+        {
+          "code": "18767",
+          "source": "changeset"
+        },
+        {
+          "code": "18772",
+          "source": "changeset"
+        },
+        {
+          "code": "18776",
+          "source": "changeset"
+        },
+        {
+          "code": "20713",
+          "source": "changeset"
+        },
+        {
+          "code": "20768",
+          "source": "changeset"
+        },
+        {
+          "code": "20774",
+          "source": "changeset"
+        },
+        {
+          "code": "20777",
+          "source": "changeset"
+        },
+        {
+          "code": "20779",
+          "source": "changeset"
+        },
+        {
+          "code": "3263",
+          "source": "changeset"
+        },
+        {
+          "code": "7539",
+          "source": "changeset"
+        },
+        {
+          "code": "7546",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -23952,8 +24976,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/80_full_v2.jpg",
       "photo_thumb": "products/80_145_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/031_191_drawing.png",
+      "visual_origin": "alias",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1587x2392",
@@ -23989,6 +25013,85 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "15923",
+          "source": "changeset"
+        },
+        {
+          "code": "15931",
+          "source": "changeset"
+        },
+        {
+          "code": "15943",
+          "source": "changeset"
+        },
+        {
+          "code": "15949",
+          "source": "changeset"
+        },
+        {
+          "code": "18463",
+          "source": "changeset"
+        },
+        {
+          "code": "18520",
+          "source": "changeset"
+        },
+        {
+          "code": "22589",
+          "source": "changeset"
+        },
+        {
+          "code": "22591",
+          "source": "changeset"
+        },
+        {
+          "code": "22593",
+          "source": "changeset"
+        },
+        {
+          "code": "22595",
+          "source": "changeset"
+        },
+        {
+          "code": "22597",
+          "source": "changeset"
+        },
+        {
+          "code": "22599",
+          "source": "changeset"
+        },
+        {
+          "code": "33",
+          "source": "changeset"
+        },
+        {
+          "code": "38",
+          "source": "changeset"
+        },
+        {
+          "code": "5042",
+          "source": "changeset"
+        },
+        {
+          "code": "6129",
+          "source": "changeset"
+        },
+        {
+          "code": "63",
+          "source": "changeset"
+        },
+        {
+          "code": "7735",
+          "source": "changeset"
+        },
+        {
+          "code": "7748",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -24165,6 +25268,29 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "1479",
+          "source": "changeset"
+        },
+        {
+          "code": "1481",
+          "source": "changeset"
+        },
+        {
+          "code": "1483",
+          "source": "changeset"
+        },
+        {
+          "code": "1495",
+          "source": "changeset"
+        },
+        {
+          "code": "2610",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -24321,6 +25447,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "15753",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -24467,6 +25600,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "15754",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -24613,6 +25753,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "15756",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -24759,6 +25906,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "14308",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -24924,6 +26078,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "15758",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -25058,6 +26219,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -25210,6 +26373,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -25362,6 +26527,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -25495,6 +26662,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -25647,6 +26816,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "14192",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "07-tubes-variants",
       "review_status": "open",
@@ -25877,6 +27053,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "12608",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -26105,6 +27288,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "16703",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -26333,6 +27523,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "12624",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -26561,6 +27758,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "16701",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -26779,6 +27983,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "resolved",
@@ -26947,6 +28153,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -27094,6 +28302,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -27259,6 +28469,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -27426,6 +28638,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -27596,6 +28810,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -27785,6 +29001,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -27963,6 +29181,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -28122,6 +29342,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -28281,6 +29503,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -28466,6 +29690,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -28649,6 +29875,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -28798,6 +30026,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -28946,6 +30176,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -29105,6 +30337,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "resolved",
@@ -29266,6 +30500,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -29412,6 +30648,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -29581,6 +30819,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -29758,6 +30998,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -29916,6 +31158,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -30156,6 +31400,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -30396,6 +31642,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -30636,6 +31884,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "resolved",
@@ -30878,6 +32128,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -31134,6 +32386,19 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "14920",
+          "source": "1c_osv"
+        }
+      ],
+      "source_names": [
+        {
+          "name_raw": "Ш-15,6*8,8",
+          "name_norm": "ш-15.6*8.8",
+          "source": "migrated_alias"
+        }
+      ],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -31273,6 +32538,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -31431,6 +32698,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -31589,6 +32858,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -31747,6 +33018,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -31894,8 +33167,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/031_191_full_v2.jpg",
       "photo_thumb": "products/031_191_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/031_191_drawing.png",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1587x2392",
@@ -31926,6 +33199,14 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [
+        {
+          "name_raw": "31",
+          "name_norm": "31",
+          "source": "migrated_alias"
+        }
+      ],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "resolved",
@@ -32091,6 +33372,17 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "1773",
+          "source": "changeset"
+        },
+        {
+          "code": "1781",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -32249,6 +33541,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -32416,6 +33710,21 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "1955",
+          "source": "changeset"
+        },
+        {
+          "code": "2907",
+          "source": "changeset"
+        },
+        {
+          "code": "570",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -32624,6 +33933,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "02-corners",
       "review_status": "open",
@@ -32780,6 +34091,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -32934,6 +34247,17 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "5248",
+          "source": "changeset"
+        },
+        {
+          "code": "5852",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -33136,6 +34460,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -33368,6 +34694,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "1436",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -33529,6 +34862,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -33706,6 +35041,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "04-plinths",
       "base_audit_group": "04-plinths",
       "review_status": "",
@@ -33853,8 +35190,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/033_205_full.jpg",
       "photo_thumb": "products/033_205_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/033_205_drawing.png",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1634x1420",
@@ -33885,6 +35222,25 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "102",
+          "source": "changeset"
+        },
+        {
+          "code": "1739",
+          "source": "changeset"
+        },
+        {
+          "code": "2733",
+          "source": "changeset"
+        },
+        {
+          "code": "7900",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -34048,8 +35404,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/035_206_full.png",
       "photo_thumb": "products/035_206_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/035_206_drawing.jpg",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1062x1460",
@@ -34080,6 +35436,21 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "112",
+          "source": "changeset"
+        },
+        {
+          "code": "114",
+          "source": "changeset"
+        },
+        {
+          "code": "126",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -34257,8 +35628,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/318_207_full.png",
       "photo_thumb": "products/318_207_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/ЮП-2387_219_drawing.jpg",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "549x732",
@@ -34294,6 +35665,85 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "15875",
+          "source": "changeset"
+        },
+        {
+          "code": "18712",
+          "source": "changeset"
+        },
+        {
+          "code": "19268",
+          "source": "changeset"
+        },
+        {
+          "code": "19462",
+          "source": "changeset"
+        },
+        {
+          "code": "19464",
+          "source": "changeset"
+        },
+        {
+          "code": "19579",
+          "source": "changeset"
+        },
+        {
+          "code": "19776",
+          "source": "changeset"
+        },
+        {
+          "code": "20011",
+          "source": "changeset"
+        },
+        {
+          "code": "2053",
+          "source": "changeset"
+        },
+        {
+          "code": "2070",
+          "source": "changeset"
+        },
+        {
+          "code": "2072",
+          "source": "changeset"
+        },
+        {
+          "code": "22619",
+          "source": "changeset"
+        },
+        {
+          "code": "2996",
+          "source": "changeset"
+        },
+        {
+          "code": "3002",
+          "source": "changeset"
+        },
+        {
+          "code": "3006",
+          "source": "changeset"
+        },
+        {
+          "code": "4585",
+          "source": "changeset"
+        },
+        {
+          "code": "668",
+          "source": "changeset"
+        },
+        {
+          "code": "7343",
+          "source": "changeset"
+        },
+        {
+          "code": "9766",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -34482,6 +35932,8 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -34678,6 +36130,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "7103",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -34876,6 +36335,17 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "14471",
+          "source": "changeset"
+        },
+        {
+          "code": "6608",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -35037,6 +36507,25 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "11264",
+          "source": "changeset"
+        },
+        {
+          "code": "11266",
+          "source": "changeset"
+        },
+        {
+          "code": "11701",
+          "source": "changeset"
+        },
+        {
+          "code": "9411",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "09-discrepancies",
       "base_audit_group": "03-tile",
       "review_status": "open",
@@ -35199,6 +36688,13 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "9768",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -35366,6 +36862,17 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "14337",
+          "source": "changeset"
+        },
+        {
+          "code": "15547",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "03-tile",
       "base_audit_group": "03-tile",
       "review_status": "",
@@ -35534,6 +37041,17 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "1505",
+          "source": "changeset"
+        },
+        {
+          "code": "1509",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -35681,6 +37199,37 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "728",
+          "source": "changeset"
+        },
+        {
+          "code": "730",
+          "source": "changeset"
+        },
+        {
+          "code": "732",
+          "source": "changeset"
+        },
+        {
+          "code": "734",
+          "source": "changeset"
+        },
+        {
+          "code": "736",
+          "source": "changeset"
+        },
+        {
+          "code": "741",
+          "source": "changeset"
+        },
+        {
+          "code": "743",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "01-thresholds",
       "base_audit_group": "01-thresholds",
       "review_status": "",
@@ -35848,6 +37397,25 @@
       "source": "excel_catalog_import",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "859",
+          "source": "changeset"
+        },
+        {
+          "code": "861",
+          "source": "changeset"
+        },
+        {
+          "code": "865",
+          "source": "changeset"
+        },
+        {
+          "code": "873",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "02-corners",
       "base_audit_group": "02-corners",
       "review_status": "",
@@ -35977,8 +37545,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/ЮП-2387_full.jpg",
       "photo_thumb": "products/ЮП-2387_thumb.jpg",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/ЮП-2387_219_drawing.jpg",
+      "visual_origin": "own",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1109x1551",
@@ -36009,6 +37577,8 @@
       "source": "manual",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -36148,6 +37718,8 @@
       "source": "manual",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -36264,6 +37836,8 @@
       "source": "manual",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -36405,6 +37979,13 @@
       "source": "",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "11884",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -36555,6 +38136,8 @@
       "source": "",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -36697,6 +38280,8 @@
       "source": "manual",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -36831,6 +38416,17 @@
       "source": "1c_osv",
       "processing_flags": [],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "13923",
+          "source": "1c_osv"
+        },
+        {
+          "code": "14235",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "07-tubes-variants",
       "base_audit_group": "07-tubes-variants",
       "review_status": "",
@@ -36958,8 +38554,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/70_226_full.png",
       "photo_thumb": "products/70_226_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/035_206_drawing.jpg",
+      "visual_origin": "alias",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1062x1460",
@@ -36995,6 +38591,193 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "1180",
+          "source": "changeset"
+        },
+        {
+          "code": "1185",
+          "source": "changeset"
+        },
+        {
+          "code": "1189",
+          "source": "changeset"
+        },
+        {
+          "code": "1199",
+          "source": "changeset"
+        },
+        {
+          "code": "1223",
+          "source": "changeset"
+        },
+        {
+          "code": "1244",
+          "source": "changeset"
+        },
+        {
+          "code": "1248",
+          "source": "changeset"
+        },
+        {
+          "code": "1252",
+          "source": "changeset"
+        },
+        {
+          "code": "1254",
+          "source": "changeset"
+        },
+        {
+          "code": "1256",
+          "source": "changeset"
+        },
+        {
+          "code": "1260",
+          "source": "changeset"
+        },
+        {
+          "code": "1264",
+          "source": "changeset"
+        },
+        {
+          "code": "1268",
+          "source": "changeset"
+        },
+        {
+          "code": "1274",
+          "source": "changeset"
+        },
+        {
+          "code": "1278",
+          "source": "changeset"
+        },
+        {
+          "code": "1282",
+          "source": "changeset"
+        },
+        {
+          "code": "1286",
+          "source": "changeset"
+        },
+        {
+          "code": "1288",
+          "source": "changeset"
+        },
+        {
+          "code": "16058",
+          "source": "changeset"
+        },
+        {
+          "code": "16060",
+          "source": "changeset"
+        },
+        {
+          "code": "16062",
+          "source": "changeset"
+        },
+        {
+          "code": "16064",
+          "source": "changeset"
+        },
+        {
+          "code": "16074",
+          "source": "changeset"
+        },
+        {
+          "code": "16078",
+          "source": "changeset"
+        },
+        {
+          "code": "16080",
+          "source": "changeset"
+        },
+        {
+          "code": "17525",
+          "source": "changeset"
+        },
+        {
+          "code": "17527",
+          "source": "changeset"
+        },
+        {
+          "code": "17529",
+          "source": "changeset"
+        },
+        {
+          "code": "17648",
+          "source": "changeset"
+        },
+        {
+          "code": "17650",
+          "source": "changeset"
+        },
+        {
+          "code": "17652",
+          "source": "changeset"
+        },
+        {
+          "code": "17683",
+          "source": "changeset"
+        },
+        {
+          "code": "18337",
+          "source": "changeset"
+        },
+        {
+          "code": "18341",
+          "source": "changeset"
+        },
+        {
+          "code": "19677",
+          "source": "changeset"
+        },
+        {
+          "code": "20449",
+          "source": "changeset"
+        },
+        {
+          "code": "2474",
+          "source": "changeset"
+        },
+        {
+          "code": "2476",
+          "source": "changeset"
+        },
+        {
+          "code": "2492",
+          "source": "changeset"
+        },
+        {
+          "code": "2504",
+          "source": "changeset"
+        },
+        {
+          "code": "4937",
+          "source": "changeset"
+        },
+        {
+          "code": "4945",
+          "source": "changeset"
+        },
+        {
+          "code": "7180",
+          "source": "changeset"
+        },
+        {
+          "code": "7184",
+          "source": "changeset"
+        },
+        {
+          "code": "7186",
+          "source": "changeset"
+        },
+        {
+          "code": "9933",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",
@@ -37153,8 +38936,8 @@
       "n_auto_by_raw": true,
       "photo_full": "products/72_227_full.jpg",
       "photo_thumb": "products/72_227_thumb.png",
-      "drawing_full": "",
-      "visual_origin": "",
+      "drawing_full": "products/033_205_drawing.png",
+      "visual_origin": "alias",
       "photo_full_exists": true,
       "photo_thumb_exists": true,
       "photo_full_px": "1634x1420",
@@ -37190,6 +38973,185 @@
         }
       ],
       "composition": [],
+      "1c_codes": [
+        {
+          "code": "10020",
+          "source": "changeset"
+        },
+        {
+          "code": "10022",
+          "source": "changeset"
+        },
+        {
+          "code": "10024",
+          "source": "changeset"
+        },
+        {
+          "code": "1330",
+          "source": "changeset"
+        },
+        {
+          "code": "1338",
+          "source": "changeset"
+        },
+        {
+          "code": "1355",
+          "source": "changeset"
+        },
+        {
+          "code": "1365",
+          "source": "changeset"
+        },
+        {
+          "code": "1369",
+          "source": "changeset"
+        },
+        {
+          "code": "1371",
+          "source": "changeset"
+        },
+        {
+          "code": "1392",
+          "source": "changeset"
+        },
+        {
+          "code": "1396",
+          "source": "changeset"
+        },
+        {
+          "code": "1398",
+          "source": "changeset"
+        },
+        {
+          "code": "1410",
+          "source": "changeset"
+        },
+        {
+          "code": "1414",
+          "source": "changeset"
+        },
+        {
+          "code": "1416",
+          "source": "changeset"
+        },
+        {
+          "code": "1418",
+          "source": "changeset"
+        },
+        {
+          "code": "1420",
+          "source": "changeset"
+        },
+        {
+          "code": "1422",
+          "source": "changeset"
+        },
+        {
+          "code": "1424",
+          "source": "changeset"
+        },
+        {
+          "code": "1426",
+          "source": "changeset"
+        },
+        {
+          "code": "1432",
+          "source": "changeset"
+        },
+        {
+          "code": "15975",
+          "source": "changeset"
+        },
+        {
+          "code": "15981",
+          "source": "changeset"
+        },
+        {
+          "code": "15983",
+          "source": "changeset"
+        },
+        {
+          "code": "15991",
+          "source": "changeset"
+        },
+        {
+          "code": "17274",
+          "source": "changeset"
+        },
+        {
+          "code": "17276",
+          "source": "changeset"
+        },
+        {
+          "code": "17280",
+          "source": "changeset"
+        },
+        {
+          "code": "17286",
+          "source": "changeset"
+        },
+        {
+          "code": "17490",
+          "source": "changeset"
+        },
+        {
+          "code": "17656",
+          "source": "changeset"
+        },
+        {
+          "code": "17658",
+          "source": "changeset"
+        },
+        {
+          "code": "17660",
+          "source": "changeset"
+        },
+        {
+          "code": "18339",
+          "source": "changeset"
+        },
+        {
+          "code": "19679",
+          "source": "changeset"
+        },
+        {
+          "code": "19683",
+          "source": "changeset"
+        },
+        {
+          "code": "20082",
+          "source": "changeset"
+        },
+        {
+          "code": "20474",
+          "source": "changeset"
+        },
+        {
+          "code": "2512",
+          "source": "changeset"
+        },
+        {
+          "code": "2521",
+          "source": "changeset"
+        },
+        {
+          "code": "2545",
+          "source": "changeset"
+        },
+        {
+          "code": "7188",
+          "source": "changeset"
+        },
+        {
+          "code": "7190",
+          "source": "changeset"
+        },
+        {
+          "code": "7192",
+          "source": "changeset"
+        }
+      ],
+      "source_names": [],
       "audit_group": "08-unknown-missing",
       "base_audit_group": "08-unknown-missing",
       "review_status": "",

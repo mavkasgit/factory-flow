@@ -192,7 +192,19 @@ def load_db() -> tuple[list[dict], list[dict]]:
           from product_compositions pc
           join products cp on cp.id = pc.component_product_id
           where pc.product_id = p.id
-        ), '[]'::json) as composition
+        ), '[]'::json) as composition,
+        coalesce((
+          select json_agg(json_build_object('code', c.code, 'source', c.source) order by c.code)
+          from product_1c_codes c where c.product_id = p.id
+        ), '[]'::json) as codes,
+        coalesce((
+          select json_agg(json_build_object(
+            'name_raw', s.name_raw,
+            'name_norm', s.name_norm,
+            'source', s.source
+          ) order by s.name_norm)
+          from product_source_names s where s.product_id = p.id
+        ), '[]'::json) as source_names
       from products p
     ) t;
     """
@@ -1055,6 +1067,8 @@ def build():
             "source": item.get("source") or "",
             "processing_flags": item.get("processing_flags") or [],
             "composition": item.get("composition") or [],
+            "1c_codes": item.get("codes") or [],
+            "source_names": item.get("source_names") or [],
             "audit_group": group,
             "base_audit_group": base_group,
             "review_status": review_status,

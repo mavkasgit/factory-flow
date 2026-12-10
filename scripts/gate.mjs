@@ -110,7 +110,7 @@ const STEPS = [
     // Поэтому шаг входит и в docs-скоуп pre-push, в отличие от data-шагов.
     command: "node scripts/check-catalog-photos.mjs --strict",
     ci: null,
-    what: " каждое фото из реестра каталога есть в assets/catalog-photos",
+    what: " каждое фото и чертёж из реестра каталога есть в assets/catalog-photos",
   },
   {
     name: "catalog-register",
