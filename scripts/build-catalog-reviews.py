@@ -24,10 +24,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from reviews import aliases as aliases_page
 from reviews import cli, common, index, template, visual
+from reviews import drawings as drawings_page
 from reviews import lengths as lengths_page
 from reviews import skipped as skipped_page
 
-CHOICES = ("all", "visual", "skipped", "aliases", "lengths")
+CHOICES = ("all", "visual", "drawings", "skipped", "aliases", "lengths")
 
 
 def filter_found(page: str, markup: str) -> list[dict]:
@@ -44,7 +45,9 @@ def filter_found(page: str, markup: str) -> list[dict]:
 
 
 def main() -> int:
-    parser = cli.parser("HTML-обзоры каталога: изображения, реестр ОСВ, алиасы, нерешённые вопросы")
+    parser = cli.parser(
+        "HTML-обзоры каталога: изображения, спорные чертежи, реестр ОСВ, алиасы, нерешённые вопросы"
+    )
     parser.add_argument(
         "--only",
         choices=CHOICES,
@@ -53,6 +56,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     want_visual = args.only in ("all", "visual")
+    want_drawings = args.only in ("all", "drawings")
     want_skipped = args.only in ("all", "skipped")
     want_aliases = args.only in ("all", "aliases")
     want_lengths = args.only in ("all", "lengths")
@@ -65,6 +69,7 @@ def main() -> int:
     found: list[dict] = []
 
     visual_stats: dict = {}
+    drawings_stats: dict = {}
     skipped_stats: dict = {}
     alias_stats: dict = {}
     lengths_stats: dict = {}
@@ -89,6 +94,21 @@ def main() -> int:
         else:
             markup, _ = visual.render(products, truth, register, visual_found)
             found.extend(filter_found("visual-review", markup))
+
+    if want_drawings:
+        rows = drawings_page.load()
+        drawings_found = drawings_page.problems(rows, products)
+        found.extend(drawings_found)
+        if not args.check:
+            drawings_stats = drawings_page.write(args.out, rows, drawings_found, products)
+        else:
+            markup, drawings_stats = drawings_page.render(rows, drawings_found, products)
+            found.extend(filter_found("drawings-review", markup))
+        print(
+            f"чертежи: источников {drawings_stats.get('sources', 0)}, "
+            f"артикулов {drawings_stats.get('skus', 0)}, замечаний {len(drawings_found)}"
+        )
+        cli.show_problems(drawings_found)
 
     if want_skipped:
         rows, source = common.load_skipped()
@@ -151,6 +171,8 @@ def main() -> int:
 
     if want_visual:
         cli.written(args.out, visual_stats)
+    if want_drawings:
+        cli.written(args.out, drawings_stats)
     if want_skipped:
         cli.written(args.out, skipped_stats)
     if want_aliases:
@@ -158,7 +180,9 @@ def main() -> int:
     if want_lengths:
         cli.written(args.out, lengths_stats)
     if args.only == "all":
-        path = index.write(args.out, visual_stats, skipped_stats, alias_stats, lengths_stats)
+        path = index.write(
+            args.out, visual_stats, skipped_stats, alias_stats, lengths_stats, drawings_stats
+        )
         print(f"  {'index.html':<22} {path.stat().st_size / 1024:8.0f} КБ")
     print(f"готово: {args.out}")
     return 0

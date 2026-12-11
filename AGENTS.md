@@ -35,6 +35,7 @@ npm run verify:sync            # Сверка shared-файлов из scripts/s
 npm run docs:reviews           # HTML-обзоры каталога в data/reviews: изображения, спорные алиасы и чертежи, реестр исключений ОСВ, нерешённые вопросы
 npm run docs:reviews:check     # Проверки обзоров: разметка ↔ карточка ↔ storage, граф алиасов, реестр ↔ каталог (exit 1)
 npm run docs:reviews:aliases   # Только страница спорных алиасов и чертежей (alias-review.html)
+npm run docs:reviews:drawings  # Только страница решений по спорным источникам чертежа (drawings-review.html)
 npm run docs:reviews:lengths   # Только страница нерешённых вопросов: чертёж, длины и спорное место по артикулу
 ```
 

@@ -15,9 +15,11 @@ def render(
     skipped_stats: dict,
     alias_stats: dict | None = None,
     lengths_stats: dict | None = None,
+    drawings_stats: dict | None = None,
 ) -> str:
     alias_stats = alias_stats or {}
     lengths_stats = lengths_stats or {}
+    drawings_stats = drawings_stats or {}
     kinds = visual_stats.get("kinds", {})
     body = f"""
 <div class="sum">
@@ -26,6 +28,7 @@ def render(
   {template.chip("плакатов", kinds.get("plakat", 0))}
   {template.chip("без изображения", kinds.get("none", 0))}
   {template.chip("расхождений", visual_stats.get("problems", 0))}
+  {template.chip("спорных источников чертежа", drawings_stats.get("sources", 0))}
   {template.chip("групп алиасов", alias_stats.get("groups", 0))}
   {template.chip("конфликтов периметра", alias_stats.get("conflicts", 0))}
   {template.chip("нерешённых пунктов", lengths_stats.get("blocks", 0))}
@@ -38,6 +41,13 @@ def render(
     <div class="note">Что на картинке — чертёж, плакат или фото; какие взяты
     у алиаса; у кого изображения нет и с чего начинать съёмку.</div>
     <div class="links"><a href="{visual_stats.get('file', 'visual-review.html')}">открыть</a></div>
+  </div></article>
+  <article class="card"><div class="body" style="padding:16px">
+    <div class="sku">Чертежи: решения по источникам</div>
+    <div class="note">Где архивный чертёж нельзя поставить в слот: старое издание,
+    чужой артикул или спецификация вместо чертежа. Файл, sha256, расхождение
+    с карточкой и чего не хватает.</div>
+    <div class="links"><a href="{drawings_stats.get('file', 'drawings-review.html')}">открыть</a></div>
   </div></article>
   <article class="card"><div class="body" style="padding:16px">
     <div class="sku">Спорные алиасы и чертежи</div>
@@ -72,10 +82,12 @@ def write(
     skipped_stats: dict,
     alias_stats: dict | None = None,
     lengths_stats: dict | None = None,
+    drawings_stats: dict | None = None,
 ) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     path = out / PAGE
     path.write_text(
-        render(visual_stats, skipped_stats, alias_stats, lengths_stats), encoding="utf-8"
+        render(visual_stats, skipped_stats, alias_stats, lengths_stats, drawings_stats),
+        encoding="utf-8",
     )
     return path

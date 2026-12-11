@@ -100,6 +100,8 @@
 Ниже — 6 артикулов, где ставить чертёж нельзя без решения. Превью лежат в
 [`assets/catalog-audit/drawings-candidates/`](../../assets/catalog-audit/drawings-candidates/);
 в реестр и в сборку они не входят, это доказательства для этой страницы.
+Та же сводка с картинками и таблицей доказательств собирается в HTML:
+`data/reviews/drawings-review.html` (`npm run docs:reviews:drawings`).
 
 ### C1. `ЮП-2910`, `ЮП-3473` — в архиве старое издание
 

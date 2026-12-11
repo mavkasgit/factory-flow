@@ -17,6 +17,7 @@ from . import decisions as decisions_mod
 PAGE = "visual-review.html"
 SIBLING = "skipped-review.html"
 ALIASES = "alias-review.html"
+DRAWINGS = "drawings-review.html"
 TITLE = "Изображения каталога: что на картинке и где пробелы"
 
 # Надпись на проверенной группе: что именно общее — лист/плакат, чертёж или фото.
@@ -563,6 +564,7 @@ def render(
     subtitle = (
         f"Прод-каталог · сгенерировано {template.stamp()} · "
         f'<a class="nav" href="{ALIASES}">спорные алиасы и чертежи →</a> · '
+        f'<a class="nav" href="{DRAWINGS}">чертежи: решения по источникам →</a> · '
         f'<a class="nav" href="{SIBLING}">реестр исключений ОСВ →</a>'
     )
     return template.page(

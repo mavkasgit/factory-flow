@@ -28,6 +28,7 @@
     "docs:reviews": "python scripts/build-catalog-reviews.py",
     "docs:reviews:check": "python scripts/build-catalog-reviews.py --check",
     "docs:reviews:visual": "python scripts/build-visual-review.py",
+    "docs:reviews:drawings": "python scripts/build-drawings-review.py",
     "docs:reviews:skipped": "python scripts/build-skipped-review.py",
     "docs:reviews:aliases": "python scripts/build-alias-review.py",
     "docs:reviews:lengths": "python scripts/build-lengths-review.py",
